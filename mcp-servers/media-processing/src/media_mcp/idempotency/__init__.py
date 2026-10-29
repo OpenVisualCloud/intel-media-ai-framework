@@ -1,0 +1,1 @@
+"""Application idempotency boundaries."""

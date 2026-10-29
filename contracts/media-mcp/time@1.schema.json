@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "ArtifactTimeRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end_ns": {
+          "exclusiveMinimum": 0,
+          "title": "End Ns",
+          "type": "integer"
+        },
+        "start_ns": {
+          "minimum": 0,
+          "title": "Start Ns",
+          "type": "integer"
+        },
+        "time_domain": {
+          "const": "artifact",
+          "default": "artifact",
+          "title": "Time Domain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start_ns",
+        "end_ns"
+      ],
+      "title": "ArtifactTimeRange",
+      "type": "object"
+    },
+    "SourceTimeRange": {
+      "additionalProperties": false,
+      "description": "A half-open span of the source's own timeline, measured in integer nanoseconds.",
+      "properties": {
+        "discontinuity": {
+          "default": false,
+          "description": "On a returned range, whether a timeline break was measured inside it. Several tools refuse a requested range that sets it.",
+          "title": "Discontinuity",
+          "type": "boolean"
+        },
+        "end_ns": {
+          "description": "Where the span ends, in nanoseconds, and must be greater than start_ns. Excluded from the span, so [0, 1000000000) is the first second.",
+          "exclusiveMinimum": 0,
+          "title": "End Ns",
+          "type": "integer"
+        },
+        "start_ns": {
+          "description": "Where the span starts, in nanoseconds from the start of the source. One second is 1000000000. Included in the span.",
+          "minimum": 0,
+          "title": "Start Ns",
+          "type": "integer"
+        },
+        "time_domain": {
+          "const": "source",
+          "default": "source",
+          "description": "Always \"source\": these times are the source's own, not an output file's.",
+          "title": "Time Domain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start_ns",
+        "end_ns"
+      ],
+      "title": "SourceTimeRange",
+      "type": "object"
+    }
+  },
+  "$id": "urn:imf:media-mcp:time:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A contract family this repository owns, published so a caller can read what its tools return. Every field traces to a requirement rather than to convenience. Time is integer nanoseconds in half-open ranges, and the time domain is always explicit: a source range and an artifact-relative range are different types so neither can be substituted for the other.",
+  "title": "Media time ranges",
+  "x-media-mcp-contract": {
+    "entry_points": {
+      "ArtifactTimeRange": "#/$defs/ArtifactTimeRange",
+      "SourceTimeRange": "#/$defs/SourceTimeRange"
+    },
+    "family": "media-mcp",
+    "version": "1"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "profile_id": "person-pose-v1",
+  "profile_version": 1,
+  "role": "pose_estimation",
+  "model_family": "yolo26s-pose",
+  "precision": "FP32",
+  "source": {
+    "provider": "Ultralytics",
+    "revision": "yolo26s-pose.pt@v8.4.0",
+    "license": "AGPL-3.0",
+    "license_url": "https://ultralytics.com/license",
+    "model_card_url": "https://github.com/ultralytics/assets/releases/tag/v8.4.0"
+  },
+  "files": [
+    {
+      "role": "network",
+      "path": "person-pose-v1/yolo26s-pose.xml",
+      "url": null,
+      "size_bytes": 469386,
+      "sha256": "6d329d17bcf2e0cdefad2419766aa19ec3437ab92443433a568e753ba3371788"
+    },
+    {
+      "role": "weights",
+      "path": "person-pose-v1/yolo26s-pose.bin",
+      "url": null,
+      "size_bytes": 41439508,
+      "sha256": "909220052c9ca497b83a0f773b78c361006e97c939c21e64dfd7e477933e8811"
+    },
+    {
+      "role": "metadata",
+      "path": "person-pose-v1/metadata.yaml",
+      "url": null,
+      "size_bytes": 146,
+      "sha256": "9afb011c016bb167bb2800ca0d1f6d37d751ff5a757f6ee46ea9d9e788176f3a"
+    }
+  ],
+  "model_proc": null,
+  "input": {
+    "kind": "dynamic",
+    "layout": "NCHW",
+    "color_order": "BGR"
+  },
+  "fingerprint": {
+    "digest": "b52012e1ede4eaffe53c715bc1317713a8ec51142f3ba284e3bbc104f6e2a15d",
+    "model_type": "YOLO",
+    "labels": [
+      "person"
+    ]
+  },
+  "inference": {
+    "device": "CPU",
+    "preprocessing_backend": "auto",
+    "batch_size": 1,
+    "inference_interval": 1,
+    "threshold": 0.25
+  },
+  "compatibility": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "gstreamer": "1.28.2",
+    "dl_streamer": "2026.2.0"
+  },
+  "pin": "toolchain"
+}

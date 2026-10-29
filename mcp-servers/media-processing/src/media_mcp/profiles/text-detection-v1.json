@@ -1,0 +1,59 @@
+{
+  "profile_id": "text-detection-v1",
+  "profile_version": 1,
+  "role": "text_detection",
+  "model_family": "horizontal-text-detection-0001",
+  "precision": "FP32",
+  "source": {
+    "provider": "Open Model Zoo",
+    "revision": "2023.0/models_bin/1",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/openvinotoolkit/open_model_zoo/blob/master/LICENSE",
+    "model_card_url": "https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/horizontal-text-detection-0001"
+  },
+  "files": [
+    {
+      "role": "network",
+      "path": "horizontal-text-detection-0001/FP32/horizontal-text-detection-0001.xml",
+      "url": "https://storage.openvinotoolkit.org/repositories/open_model_zoo/2023.0/models_bin/1/horizontal-text-detection-0001/FP32/horizontal-text-detection-0001.xml",
+      "size_bytes": 695929,
+      "sha256": "e7bea8290eeed821301151df0bd83a2cce45712ca6431a784246662bac19d9d1"
+    },
+    {
+      "role": "weights",
+      "path": "horizontal-text-detection-0001/FP32/horizontal-text-detection-0001.bin",
+      "url": "https://storage.openvinotoolkit.org/repositories/open_model_zoo/2023.0/models_bin/1/horizontal-text-detection-0001/FP32/horizontal-text-detection-0001.bin",
+      "size_bytes": 7753440,
+      "sha256": "320ae81f8222012f96deeaa1a042f329bf1157288867f360a31c8bede57d1b96"
+    }
+  ],
+  "model_proc": {
+    "path": "model-proc/horizontal-text-detection-0001.json",
+    "sha256": "6802e7ce5e0b22f053eed7f896ba00c176e55b9bdb405eeb4cdb8a22b68b8d1f"
+  },
+  "input": {
+    "kind": "static",
+    "width": 704,
+    "height": 704,
+    "layout": "NCHW",
+    "color_order": "BGR"
+  },
+  "fingerprint": {
+    "digest": "a7552c93da20ec8c252324ac9685160b800f7d7da33c3c2a1b9f7c583debebf0",
+    "model_type": null,
+    "labels": ["text"]
+  },
+  "inference": {
+    "device": "CPU",
+    "preprocessing_backend": "opencv",
+    "batch_size": 1,
+    "inference_interval": 1,
+    "threshold": 0.3
+  },
+  "compatibility": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "gstreamer": "1.28.2",
+    "dl_streamer": "2026.2.0"
+  },
+  "pin": "content_hash"
+}

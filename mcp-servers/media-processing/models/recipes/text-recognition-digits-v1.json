@@ -1,0 +1,47 @@
+{
+  "profile_id": "text-recognition-digits-v1",
+  "profile_version": 1,
+  "engine": "fetch_then_derive",
+  "inputs": [
+    {
+      "name": "inference.onnx",
+      "url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx",
+      "size_bytes": 16534782,
+      "sha256": "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"
+    },
+    {
+      "name": "inference.yml",
+      "url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.yml",
+      "size_bytes": 148345,
+      "sha256": "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e"
+    }
+  ],
+  "derivation": {
+    "script": "make_digit_model.py",
+    "arguments": [
+      "{inputs}/inference.onnx",
+      "{inputs}/inference.yml",
+      "{output}",
+      "--width",
+      "320"
+    ]
+  },
+  "draft": {
+    "role": "text_recognition",
+    "model_family": "PP-OCRv5_mobile_rec_digits",
+    "precision": "FP32",
+    "pin": "upstream_revision",
+    "layout": "NCHW",
+    "color_order": "BGR",
+    "preprocessing_backend": "ie",
+    "precision_hint": "f32",
+    "model_proc": "model-proc/ppocr5_digits.json",
+    "upstream": {
+      "provider": "PaddlePaddle",
+      "revision": "PP-OCRv5_mobile_rec ONNX (inference.onnx and inference.yml) at huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx commit ed152b8b495f84de93cda5709d768548a9127622, each pinned by size and SHA-256 in models/recipes/text-recognition-digits-v1.json; reduced to a 12-column digits head (blank, 0-9, other) and converted to FP32 OpenVINO IR in the pinned image by acquisition/in_image/make_digit_model.py",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/blob/ed152b8b495f84de93cda5709d768548a9127622/README.md",
+      "model_card_url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx"
+    }
+  }
+}

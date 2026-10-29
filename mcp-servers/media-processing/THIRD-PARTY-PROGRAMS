@@ -1,0 +1,162 @@
+Third-party terms for the programs and assets this repository distributes, or that a copy of it
+carries onward. No model weights of any kind are distributed here; each entry below records where
+bytes come from and on whose terms, so that bytes acquired later can be shown to be the right ones.
+
+This repository uses no assets admitted for internal evaluation only.
+
+Open Model Zoo person-vehicle-bike-detection-crossroad-0078 sample asset
+Committed test fixture: tests/media/h264-omz-crossroad-1f.mp4
+Copyright (c) Intel Corporation
+License: Apache License 2.0
+License: https://github.com/openvinotoolkit/open_model_zoo/blob/master/LICENSE
+Asset: https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/person-vehicle-bike-detection-crossroad-0078
+
+**The model of that name was retired from the profile catalog on 2026-08-27**; what remains in use is
+the sample PNG published beside it, which is the source picture the committed one-frame video fixture
+was generated from. That fixture's own manifest records the asset URL, the generating pipeline, and
+the resulting checksum. No model weights of any kind were ever distributed here.
+
+Open Model Zoo horizontal-text-detection-0001
+Committed profile: text-detection-v1
+Copyright (c) Intel Corporation
+License: Apache License 2.0
+License: https://github.com/openvinotoolkit/open_model_zoo/blob/master/LICENSE
+Model card: https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/horizontal-text-detection-0001
+
+Acquired and verified from that same versioned Open Model Zoo storage: a committed URL, size and
+SHA-256 per file, with the origin re-validated after any redirect. Its vendored
+model-proc file is committed here on the same terms and, measured 2026-08-27, IS byte-identical to
+the copy the pinned image ships for this model. The weights are not distributed in this repository
+or application image. No tool consumes this profile yet: it is the text
+detection half of a frame-OCR capability that is not built. The recognition half is
+text-recognition-v1, recorded below.
+
+Ultralytics YOLO26s, exported to OpenVINO IR
+Committed profile: coco-detection-v1
+Upstream weights: ultralytics/assets release v8.4.0, asset yolo26s.pt
+Declared model metadata license: AGPL-3.0 License (https://ultralytics.com/license)
+Model card: https://github.com/ultralytics/assets/releases/tag/v8.4.0
+
+Neither the upstream weights nor the exported OpenVINO IR is distributed in this repository or
+application image, and no part of this repository is a derivative work of them. Acquisition runs
+DL Streamer's own download-and-export script inside the pinned image, which fetches the upstream
+release asset and converts it; the resulting FP32 IR, and a canonical metadata sidecar derived
+beside it, are admitted into the ignored local cache only after matching sizes, SHA-256 values,
+and a behaviour fingerprint recorded in the committed profile document.
+
+Two things about these terms are recorded here rather than resolved. AGPL-3.0 is what Ultralytics
+declares for the model metadata, while this repository's own licence is Apache-2.0. Redistribution
+or product use of these weights, or of output attributed to them, therefore needs the same rights
+review every other model here needs, and running one locally for mechanics testing is not that
+review. Training-data rights, redistribution, and external-use approval are unresolved, and use is
+restricted to internal mechanics evaluation pending rights review.
+
+No upstream statement corroborates the exported bytes. The export toolchain is version-pinned by
+the image digest and by the exporter version the script installs, and it is not hash-pinned, so the
+first acquisition is trust-on-first-use. Every later one verifies against the committed document.
+
+Ultralytics YOLO26s-pose, exported to OpenVINO IR
+Committed profile: person-pose-v1
+Upstream weights: ultralytics/assets release v8.4.0, asset yolo26s-pose.pt
+Declared model metadata license: AGPL-3.0 License (https://ultralytics.com/license)
+Model card: https://github.com/ultralytics/assets/releases/tag/v8.4.0
+
+Acquired as coco-detection-v1 is: DL Streamer's own download-and-export script runs inside the
+pinned image, and the FP32 IR it produces, with a canonical metadata sidecar derived beside it, is
+admitted into the ignored local cache only after matching the sizes, SHA-256 values and behaviour
+fingerprint in the committed document. The sidecar records the 736x1280 size the profile runs at,
+which its recipe declares. Neither the upstream weights nor the exported IR is distributed in this
+repository or application image, and no part of this repository is a derivative work of them.
+
+The same two things as for coco-detection-v1 are recorded here rather than resolved. AGPL-3.0 is
+what Ultralytics declares, while this repository's own licence is Apache-2.0, so redistribution or
+product use of these weights, or of output attributed to them, needs a rights review. Running the
+model locally for mechanics testing is not that review. Training-data rights, redistribution and
+external-use approval are unresolved, and use is restricted to internal mechanics evaluation
+pending that review. The first acquisition is trust-on-first-use: the export toolchain is
+version-pinned by the image digest and the exporter version the script installs, not hash-pinned.
+
+Open Model Zoo person-reidentification-retail-0277
+Committed profile: person-reid-v1
+Copyright (c) Intel Corporation
+License: Apache License 2.0
+License: https://github.com/openvinotoolkit/open_model_zoo/blob/master/LICENSE
+Model card: https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/person-reidentification-retail-0277
+
+Acquired and verified from the versioned Open Model Zoo storage (2023.0/models_bin/1): a committed
+URL, size and SHA-256 per file, with the origin re-validated after any redirect. The weights are not
+distributed in this repository or application image. The training data's terms, re-identification
+of real people in footage, quality and product use are not reviewed here.
+
+PaddlePaddle PaddleOCR PP-OCRv4 ch_PP-OCRv4_rec_infer, converted by Intel to FP32 OpenVINO IR
+Committed profile: text-recognition-v1
+Upstream project: https://github.com/PaddlePaddle/PaddleOCR
+License: Apache License 2.0, as declared by PaddleOCR and by the LICENSE.txt shipped for this
+model inside the archive below
+License: https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE
+
+The bytes are Intel's IR conversion inside the Git LFS file models/license-plate-reader.zip of
+https://github.com/open-edge-platform/edge-ai-resources. DL Streamer's own download script fetches
+it inside the pinned image from the moving raw/main reference, with TLS verification turned off
+(curl -k), and keeps only the recognition network and weights. When measured on 2026-10-09 that
+reference was equal to commit 6d452bf87bb1707630f747774d2d15caa1a6f7aa. The GitHub API reports no
+licence for that repository itself. The archive also holds a YOLOv8n detector under AGPL-3.0 and a
+use-restricted dataset licence; the script deletes them, and nothing here takes them.
+
+Neither the converted IR nor the original Paddle weights are distributed in this repository or
+application image. The pin is the weakest class: nothing corroborates the bytes beyond the committed
+sizes, SHA-256 values and behaviour fingerprint, so the first acquisition is trust-on-first-use.
+Jersey digits are read by text-recognition-digits-v1, recorded below, not by this profile.
+Training-data rights, quality and product use are not reviewed here.
+
+The recognizer's alphabet is distributed here, which its weights are not. The profile vendors
+src/media_mcp/profiles/model-proc/ch_PP-OCRv4_rec_infer.json, and its character_dict is the 6,623
+lines of ppocr/utils/ppocr_keys_v1.txt from PaddleOCR v2.7.0 (commit
+19ad3d9557f2769f9df2984e391e328b441837f7; SHA-256 of the file
+28b2362ad4ab2dc38769aa72feb535e3a9ddb3fd2a7585a05920e6393b1dc7f7), unchanged and in order, under
+the same Apache License 2.0. The rest of that file is configuration written here. Nothing else from
+PaddleOCR is copied.
+
+PaddlePaddle PaddleOCR PP-OCRv5_mobile_rec, published as ONNX, reduced here to a digits head
+Committed profile: text-recognition-digits-v1, committed by the repository owner on 2026-10-13 for
+internal demo use
+Upstream: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx
+Revision: commit ed152b8b495f84de93cda5709d768548a9127622
+License: Apache License 2.0, as declared by the model card's front matter (license: apache-2.0) at
+that commit. The repository holds no separate licence file.
+License: https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/blob/ed152b8b495f84de93cda5709d768548a9127622/README.md
+Upstream project: https://github.com/PaddlePaddle/PaddleOCR
+
+Preparation fetches inference.onnx (16,534,782 bytes, SHA-256
+da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092) and inference.yml (148,345 bytes,
+SHA-256 5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e) from that commit, with the
+origin re-validated after any redirect and size and hash verified before use. It then runs
+acquisition/in_image/make_digit_model.py in the pinned image with networking disabled. That program
+keeps the CTC blank and the ten digit columns of the published 18,385-class head, adds one "other"
+column, fixes the input at 48x320 and saves FP32 OpenVINO IR. The result is a modified form of the
+published model. Neither the ONNX, the dictionary nor the derived IR is distributed in this repository
+or application image. The inputs are content-pinned; the derived IR is produced locally, so its first
+acquisition is trust-on-first-use even though the same image rebuilds it byte for byte.
+
+The profile's vendored model-proc, src/media_mcp/profiles/model-proc/ppocr5_digits.json, holds
+the ten digits 0-9 as its character_dict and PaddleOCR's (x - 127.5) / 127.5 normalisation, written here.
+Nothing else from PaddleOCR is copied. Training-data rights and product use beyond internal demos are
+not reviewed here. Its quality is open: reading thresholds are re-derived at dev calibration.
+
+Python packages
+
+The application image installs the Python packages pinned in requirements-deploy.txt, from wheels
+verified against the hashes recorded there. Each installed package carries its own licence files in
+its installed metadata. The entries below are the packages whose wheels also carry native libraries
+built by someone else, so their terms are more than the package's own.
+
+opencv-python-headless 4.13.0.92
+Used by: the track_objects tool, for camera-motion estimation and torso colour measurement
+Upstream: https://github.com/opencv/opencv-python
+OpenCV license: Apache License 2.0
+License: https://github.com/opencv/opencv/blob/4.x/LICENSE
+The Linux wheel also redistributes FFmpeg (LGPL-2.1), libvpx, libaom, libavif, libpng, OpenBLAS,
+libgfortran, libquadmath, OpenSSL 1.1.1 (libssl and libcrypto), libdrm, zlib and bzip2, each under
+its own terms.
+The wheel's LICENSE-3RD-PARTY.txt, installed beside it, holds the full text of each, and the wheel's
+sboms directory lists the bundled components.

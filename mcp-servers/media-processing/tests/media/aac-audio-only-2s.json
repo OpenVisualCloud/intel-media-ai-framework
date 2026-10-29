@@ -1,0 +1,19 @@
+{
+  "file": "aac-audio-only-2s.mp4",
+  "sha256": "0772ba5edba5f44b3e777e9a4ab88de0c2413d2707e65d90a36b19e4d8ead86f",
+  "size_bytes": 33488,
+  "duration_ns": 2021111111,
+  "seekable": true,
+  "video": null,
+  "audio": {
+    "codec_caps": "audio/mpeg, mpegversion=(int)4",
+    "channels": 2,
+    "sample_rate_hz": 48000,
+    "bitrate_bps": 127872
+  },
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "audiotestsrc num-buffers=96 samplesperbuffer=1000 wave=sine ! audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved ! avenc_aac bitrate=128000 ! aacparse ! mp4mux faststart=true ! filesink location=aac-audio-only-2s.mp4"
+  }
+}

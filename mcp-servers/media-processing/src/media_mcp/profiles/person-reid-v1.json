@@ -1,0 +1,56 @@
+{
+  "profile_id": "person-reid-v1",
+  "profile_version": 1,
+  "role": "person_reidentification",
+  "model_family": "person-reidentification-retail-0277",
+  "precision": "FP32",
+  "source": {
+    "provider": "Open Model Zoo",
+    "revision": "2023.0/models_bin/1",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/openvinotoolkit/open_model_zoo/blob/master/LICENSE",
+    "model_card_url": "https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/person-reidentification-retail-0277"
+  },
+  "files": [
+    {
+      "role": "network",
+      "path": "person-reidentification-retail-0277/FP32/person-reidentification-retail-0277.xml",
+      "url": "https://storage.openvinotoolkit.org/repositories/open_model_zoo/2023.0/models_bin/1/person-reidentification-retail-0277/FP32/person-reidentification-retail-0277.xml",
+      "size_bytes": 451948,
+      "sha256": "5adcc4ff114737479ee16c1a7f525a7e8e1487d86c7ee7a1b50fcd68ee71f596"
+    },
+    {
+      "role": "weights",
+      "path": "person-reidentification-retail-0277/FP32/person-reidentification-retail-0277.bin",
+      "url": "https://storage.openvinotoolkit.org/repositories/open_model_zoo/2023.0/models_bin/1/person-reidentification-retail-0277/FP32/person-reidentification-retail-0277.bin",
+      "size_bytes": 8357492,
+      "sha256": "1968d1f91878813b632441c65c9d9147010d225828ae6acdbda364a2e3337315"
+    }
+  ],
+  "model_proc": null,
+  "input": {
+    "kind": "static",
+    "width": 128,
+    "height": 256,
+    "layout": "NCHW",
+    "color_order": "BGR"
+  },
+  "fingerprint": {
+    "digest": "d1074ea465fd3e61800a3b05e00ad8cc591ca99bf6fd5f954b6e27fe47fd6cc9",
+    "model_type": null,
+    "labels": []
+  },
+  "inference": {
+    "device": "CPU",
+    "preprocessing_backend": "opencv",
+    "batch_size": 1,
+    "inference_interval": 1,
+    "threshold": null
+  },
+  "compatibility": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "gstreamer": "1.28.2",
+    "dl_streamer": "2026.2.0"
+  },
+  "pin": "content_hash"
+}

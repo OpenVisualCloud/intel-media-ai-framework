@@ -1,0 +1,27 @@
+{
+  "profile_id": "person-pose-v1",
+  "profile_version": 1,
+  "engine": "dlstreamer_samples",
+  "arguments": [
+    "samples/download_public_models.sh",
+    "yolo26s-pose"
+  ],
+  "produces": "public/yolo26s-pose/FP32",
+  "derives": "yolo26_pose_metadata",
+  "image_size": {"height": 736, "width": 1280},
+  "draft": {
+    "role": "pose_estimation",
+    "model_family": "yolo26s-pose",
+    "precision": "FP32",
+    "pin": "toolchain",
+    "layout": "NCHW",
+    "color_order": "BGR",
+    "upstream": {
+      "provider": "Ultralytics",
+      "revision": "yolo26s-pose.pt@v8.4.0",
+      "license": "AGPL-3.0",
+      "license_url": "https://ultralytics.com/license",
+      "model_card_url": "https://github.com/ultralytics/assets/releases/tag/v8.4.0"
+    }
+  }
+}

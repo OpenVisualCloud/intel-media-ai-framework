@@ -1,0 +1,6 @@
+{
+  "time_domain": "source",
+  "start_ns": 10000000000,
+  "end_ns": 12500000000,
+  "discontinuity": false
+}

@@ -1,0 +1,33 @@
+{
+  "file": "h264-omz-crossroad-1f.mp4",
+  "sha256": "2ec3aeef49b18ba4e51b944c813a1aa49e498f28d889ffb98303101c6e69257b",
+  "size_bytes": 49747,
+  "duration_ns": 1000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 1280,
+    "height": 434,
+    "frames": 1,
+    "source_pts_ns": 0
+  },
+  "audio": null,
+  "source_asset": {
+    "url": "https://raw.githubusercontent.com/openvinotoolkit/open_model_zoo/master/models/intel/person-vehicle-bike-detection-crossroad-0078/assets/person-vehicle-bike-detection-crossroad-0078.png",
+    "sha256": "3b96c5235ea75921f7602253e5a93a08eff9a9e2da0593aced2e7e0d143ec442",
+    "license": "Apache-2.0",
+    "modifications": "Scaled to 1280x434 and encoded as a one-frame H.264 MP4."
+  },
+  "expected_inference": {
+    "profile_id": "coco-detection-v1",
+    "threshold": 0.5,
+    "required_label": "car",
+    "required_label_id": 2,
+    "confidence_floor": 0.8
+  },
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "filesrc location=person-vehicle-bike-detection-crossroad-0078.png ! pngdec ! videoconvert ! videoscale ! imagefreeze num-buffers=1 ! video/x-raw,width=1280,height=434,framerate=1/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc ! h264parse ! mp4mux faststart=true ! filesink location=h264-omz-crossroad-1f.mp4"
+  }
+}

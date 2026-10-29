@@ -1,0 +1,112 @@
+{
+  "$defs": {
+    "FrameEvidence": {
+      "additionalProperties": false,
+      "description": "What supports a claim about this frame, so a downstream answer can cite it.\n\nSeparate from lineage on purpose: lineage says how the image was produced, evidence says which\nsource and which instant an observation about it refers to.",
+      "properties": {
+        "artifact_id": {
+          "description": "The image being cited, matching the artifact reference on this frame.",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "source_id": {
+          "description": "The source these bytes came from, matching the result's own source.source_id. This is the join key when a frame is stored beside audio or a clip from the same video.",
+          "minLength": 1,
+          "title": "Source Id",
+          "type": "string"
+        },
+        "source_pts_ns": {
+          "description": "The instant in the source this frame is evidence about, in nanoseconds.",
+          "minimum": 0,
+          "title": "Source Pts Ns",
+          "type": "integer"
+        },
+        "time_domain": {
+          "const": "source",
+          "default": "source",
+          "description": "Always \"source\": the timestamp below is the original video's, not an offset into any produced file.",
+          "title": "Time Domain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_id",
+        "artifact_id",
+        "source_pts_ns"
+      ],
+      "title": "FrameEvidence",
+      "type": "object"
+    },
+    "SourceTimeRange": {
+      "additionalProperties": false,
+      "description": "A half-open span of the source's own timeline, measured in integer nanoseconds.",
+      "properties": {
+        "discontinuity": {
+          "default": false,
+          "description": "On a returned range, whether a timeline break was measured inside it. Several tools refuse a requested range that sets it.",
+          "title": "Discontinuity",
+          "type": "boolean"
+        },
+        "end_ns": {
+          "description": "Where the span ends, in nanoseconds, and must be greater than start_ns. Excluded from the span, so [0, 1000000000) is the first second.",
+          "exclusiveMinimum": 0,
+          "title": "End Ns",
+          "type": "integer"
+        },
+        "start_ns": {
+          "description": "Where the span starts, in nanoseconds from the start of the source. One second is 1000000000. Included in the span.",
+          "minimum": 0,
+          "title": "Start Ns",
+          "type": "integer"
+        },
+        "time_domain": {
+          "const": "source",
+          "default": "source",
+          "description": "Always \"source\": these times are the source's own, not an output file's.",
+          "title": "Time Domain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start_ns",
+        "end_ns"
+      ],
+      "title": "SourceTimeRange",
+      "type": "object"
+    },
+    "TranscriptEvidence": {
+      "additionalProperties": false,
+      "description": "What to cite when a segment is stored or reported.",
+      "properties": {
+        "artifact_id": {
+          "description": "The audio artifact this segment came from, matching the result's `audio_artifact.artifact_id`. Cite it rather than the video, because it is the bytes a model actually heard.",
+          "minLength": 1,
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "source_range": {
+          "$ref": "#/$defs/SourceTimeRange",
+          "description": "The span in the **original video's** timeline, in integer nanoseconds, half-open. Already mapped from the audio's own timeline, so no offset arithmetic is needed on your side. **This is the field to index**: it is what joins a spoken line to a frame, a clip or an event over the same moment."
+        }
+      },
+      "required": [
+        "artifact_id",
+        "source_range"
+      ],
+      "title": "TranscriptEvidence",
+      "type": "object"
+    }
+  },
+  "$id": "urn:imf:media-mcp:evidence:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A contract family this repository owns, published so a caller can read what its tools return. Every field traces to a requirement rather than to convenience. Evidence says what supports an observation and is never interchangeable with lineage, which says how the observation was produced.",
+  "title": "Evidence references",
+  "x-media-mcp-contract": {
+    "entry_points": {
+      "FrameEvidence": "#/$defs/FrameEvidence",
+      "TranscriptEvidence": "#/$defs/TranscriptEvidence"
+    },
+    "family": "media-mcp",
+    "version": "1"
+  }
+}

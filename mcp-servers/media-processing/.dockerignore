@@ -1,0 +1,30 @@
+.git
+.models
+# The workspace bind-mount target: videos and published artifacts, wanted by no COPY line.
+.workspace
+# Model export scratch: virtual environments, pip caches, candidate bytes admitted to nothing, and
+# the proposal drafts written beside them. Excluded for the same reason `.models` is — no COPY line
+# wants it, and model bytes are kept out of the image and its build context: gigabytes of unadmitted
+# bytes have no business reaching the daemon.
+#
+# The trailing `*` is load-bearing and matches `.gitignore`'s: dockerignore patterns are *matched*
+# rather than treated as prefixes, so a bare name leaves `BUILD_ROOT=.model-build-2` — which the
+# reproducibility procedure uses — fully visible to the daemon. `tests/unit/test_model_acquisition.py`
+# holds the two files to the same set of roots.
+.model-build*
+# Host-side model acquisition. Nothing in the image reads it, and it must never become importable
+# there: the runtime learns what a profile is from the committed documents, never from acquisition.
+acquisition
+.venv
+.package-build-venv
+# The wheelhouse download in progress, the wheelhouse held aside during the swap, or whichever of the
+# two an interrupted run left behind. `.wheels` itself is deliberately absent from this file —
+# `COPY .wheels/ /wheels/` is how the image gets its dependencies — so the suffix is anchored: a bare
+# `.wheels*` would hide the wheelhouse and break every build. Globbed on the stem because both names are
+# derived from the Makefile's WHEELHOUSE and an override renames them with it.
+.wheels*.staging
+.wheels*.previous
+__pycache__
+.pytest_cache
+*.egg-info
+dist

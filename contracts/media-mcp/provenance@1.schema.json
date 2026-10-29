@@ -1,0 +1,324 @@
+{
+  "$defs": {
+    "ExecutionMetrics": {
+      "additionalProperties": false,
+      "description": "What the run cost. For your logs rather than your logic.",
+      "properties": {
+        "elapsed_ns": {
+          "description": "Wall-clock time the operation took, in nanoseconds.",
+          "minimum": 0,
+          "title": "Elapsed Ns",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "elapsed_ns"
+      ],
+      "title": "ExecutionMetrics",
+      "type": "object"
+    },
+    "ExecutionRef": {
+      "additionalProperties": false,
+      "description": "What produced this answer, so a stored result stays traceable to the code that made it.",
+      "properties": {
+        "configuration": {
+          "description": "Which server configuration was in force, identified the same way.",
+          "title": "Configuration",
+          "type": "string"
+        },
+        "model_profile": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which pinned model profile answered, present only when reproducibility is model_bound. Null for every deterministic tool.",
+          "title": "Model Profile"
+        },
+        "pipeline": {
+          "description": "Which internal pipeline ran, identified for support rather than for branching.",
+          "title": "Pipeline",
+          "type": "string"
+        },
+        "reproducibility": {
+          "description": "\"deterministic\" means the same input yields the same output forever. \"model_bound\" means a model was involved, so the same call can answer differently if the model changes — never cache a model_bound answer as though it were a fact about the source.",
+          "enum": [
+            "deterministic",
+            "model_bound"
+          ],
+          "title": "Reproducibility",
+          "type": "string"
+        },
+        "tool_contract": {
+          "description": "The tool and its contract version, as name@x.y.z. Caller-visible rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump stops an older call replaying and renames what it produces.",
+          "title": "Tool Contract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_contract",
+        "pipeline",
+        "configuration",
+        "reproducibility"
+      ],
+      "title": "ExecutionRef",
+      "type": "object"
+    },
+    "ExternalExecutionLineage": {
+      "additionalProperties": false,
+      "description": "How a hosted model produced this answer, so a stored observation stays re-derivable.\n\nPublished as `provenance@1`. The model revision may be null, because a transcription route\nthat reports no revision could otherwise be satisfied only by inventing a value, and the lineage\nstates its reproducibility, so a consumer holding a `model_bound` result can tell that from the\nresult itself.",
+      "properties": {
+        "configuration": {
+          "description": "Which server configuration was in force, identified for support rather than for branching.",
+          "minLength": 1,
+          "title": "Configuration",
+          "type": "string"
+        },
+        "contract_version": {
+          "description": "The version of the **external** contract this reply was validated against, which moves independently of tool_contract: our tool version and the shape the endpoint answers in are separate facts.",
+          "minLength": 1,
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "model": {
+          "description": "Which model answered, as the reply named it rather than as the alias we asked for, so a gateway routing a capability to a specific model is visible here.",
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_profile": {
+          "description": "The capability alias this deployment resolved, from operator configuration. A capability name, never a URL and never a raw model identifier.",
+          "minLength": 1,
+          "title": "Model Profile",
+          "type": "string"
+        },
+        "model_revision": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which revision of it, or null where the route reports none. **Persist this on every vector row**: a revision change invalidates the embedding. Null is reported rather than a synthesized value, because a made-up revision is worse than an absent one for exactly the consumer who keys re-embedding on it.",
+          "title": "Model Revision"
+        },
+        "reproducibility": {
+          "const": "model_bound",
+          "description": "Always \"model_bound\". **Never cache this answer as ground truth about the media**: the same call can answer differently if the model changes. No model-backed result may claim determinism, which is why this admits exactly one value.",
+          "title": "Reproducibility",
+          "type": "string"
+        },
+        "tool_contract": {
+          "description": "The tool and its contract version, as name@x.y.z. Store this on every row: it scopes idempotency replay and is hashed into artifact identifiers.",
+          "minLength": 1,
+          "title": "Tool Contract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_version",
+        "tool_contract",
+        "model",
+        "model_revision",
+        "model_profile",
+        "configuration",
+        "reproducibility"
+      ],
+      "title": "ExternalExecutionLineage",
+      "type": "object"
+    },
+    "ExternalServiceLineage": {
+      "additionalProperties": false,
+      "description": "Lineage for a call to an external service that runs no model.\n\nModel-backed external calls use the richer lineage models in `transcript` and `caption`,\nwhich additionally require model, revision, profile, and prompt identity.",
+      "properties": {
+        "contract_version": {
+          "minLength": 1,
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "service": {
+          "minLength": 1,
+          "title": "Service",
+          "type": "string"
+        },
+        "service_revision": {
+          "minLength": 1,
+          "title": "Service Revision",
+          "type": "string"
+        },
+        "tool_contract": {
+          "minLength": 1,
+          "title": "Tool Contract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_version",
+        "tool_contract",
+        "service",
+        "service_revision"
+      ],
+      "title": "ExternalServiceLineage",
+      "type": "object"
+    },
+    "SummaryExecutionLineage": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_version": {
+          "minLength": 1,
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_profile": {
+          "minLength": 1,
+          "title": "Model Profile",
+          "type": "string"
+        },
+        "model_revision": {
+          "minLength": 1,
+          "title": "Model Revision",
+          "type": "string"
+        },
+        "prompt_profile": {
+          "minLength": 1,
+          "title": "Prompt Profile",
+          "type": "string"
+        },
+        "prompt_profile_sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Prompt Profile Sha256",
+          "type": "string"
+        },
+        "prompt_profile_version": {
+          "minLength": 1,
+          "title": "Prompt Profile Version",
+          "type": "string"
+        },
+        "reproducibility": {
+          "const": "model_bound",
+          "default": "model_bound",
+          "title": "Reproducibility",
+          "type": "string"
+        },
+        "tool_contract": {
+          "minLength": 1,
+          "title": "Tool Contract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_version",
+        "tool_contract",
+        "model",
+        "model_revision",
+        "model_profile",
+        "prompt_profile",
+        "prompt_profile_version",
+        "prompt_profile_sha256"
+      ],
+      "title": "SummaryExecutionLineage",
+      "type": "object"
+    },
+    "VisualExecutionLineage": {
+      "additionalProperties": false,
+      "description": "How a description was produced, so a stored observation can be reproduced or invalidated.\n\nModel *and* prompt, because a caption is a function of both: changing either changes the text, and\na consumer that re-embeds descriptions has to be able to see that it did. Lineage is per call —\none model and one prompt describe every image in a batch — and never says anything about the\nframes, which is evidence's job.\n\nPublished inside the sealed `provenance` document, so it carries no pipeline or configuration\nidentity: no GStreamer graph runs for a hosted call, and naming one would be lineage describing\nnothing.",
+      "properties": {
+        "contract_version": {
+          "description": "Which reading of the endpoint's reply produced this, as route@revision. **Not the endpoint's own version**, which it does not publish: it names the route and the reply shape this server requires, and it moves when those rules change.",
+          "minLength": 1,
+          "title": "Contract Version",
+          "type": "string"
+        },
+        "model": {
+          "description": "Which model answered, as the reply itself named it rather than the capability that was asked for — so a gateway routing to another model is visible here.",
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_profile": {
+          "description": "The capability alias that was asked for, such as image-captioning. A capability name, never a URL and never a raw model identifier, which is reported above as what answered.",
+          "minLength": 1,
+          "title": "Model Profile",
+          "type": "string"
+        },
+        "model_revision": {
+          "description": "Which build of that model answered. **Persist this on every vector row**: a revision change invalidates an embedding. As fine as the reply allows, which on a route reporting no build identity is the model identity itself — never a synthesized placeholder.",
+          "minLength": 1,
+          "title": "Model Revision",
+          "type": "string"
+        },
+        "prompt_profile": {
+          "description": "The approved prompt alias used, which applied to every image in the call. No raw prompt text is ever accepted, so this plus the version and checksum below is the whole record of what the model was asked.",
+          "minLength": 1,
+          "title": "Prompt Profile",
+          "type": "string"
+        },
+        "prompt_profile_sha256": {
+          "description": "Checksum of the exact prompt text, as sha256: followed by 64 lowercase hexadecimal characters. It covers every text the profile can send, so it changes when the whole-image instruction or the region instruction does.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Prompt Profile Sha256",
+          "type": "string"
+        },
+        "prompt_profile_version": {
+          "description": "The prompt's version. A prompt change changes the text, so it invalidates an embedding as surely as a model change does.",
+          "minLength": 1,
+          "title": "Prompt Profile Version",
+          "type": "string"
+        },
+        "reproducibility": {
+          "const": "model_bound",
+          "default": "model_bound",
+          "description": "Always \"model_bound\". A model produced this text, so the same call can answer differently — never cache a description as though it were a fact about the source.",
+          "title": "Reproducibility",
+          "type": "string"
+        },
+        "tool_contract": {
+          "description": "The tool and its contract version, as name@x.y.z. Caller-visible rather than bookkeeping: it scopes idempotency replay, and a prompt change bumps it.",
+          "minLength": 1,
+          "title": "Tool Contract",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract_version",
+        "tool_contract",
+        "model",
+        "model_revision",
+        "model_profile",
+        "prompt_profile",
+        "prompt_profile_version",
+        "prompt_profile_sha256"
+      ],
+      "title": "VisualExecutionLineage",
+      "type": "object"
+    }
+  },
+  "$id": "urn:imf:media-mcp:provenance:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A contract family this repository owns, published so a caller can read what its tools return. Every field traces to a requirement rather than to convenience. Lineage identifies the tool contract, pipeline or external tool, configuration, model profile, and prompt profile that produced a result, and states whether the result is deterministic or model-bound. `ExternalExecutionLineage` declares itself model-bound and admits a null model revision, because the transcription route reports none and a synthesized one is worse than an absent one for the consumer who keys re-embedding on it.",
+  "title": "Execution lineage",
+  "x-media-mcp-contract": {
+    "entry_points": {
+      "ExecutionMetrics": "#/$defs/ExecutionMetrics",
+      "ExecutionRef": "#/$defs/ExecutionRef",
+      "ExternalExecutionLineage": "#/$defs/ExternalExecutionLineage",
+      "ExternalServiceLineage": "#/$defs/ExternalServiceLineage",
+      "SummaryExecutionLineage": "#/$defs/SummaryExecutionLineage",
+      "VisualExecutionLineage": "#/$defs/VisualExecutionLineage"
+    },
+    "family": "media-mcp",
+    "version": "1"
+  }
+}

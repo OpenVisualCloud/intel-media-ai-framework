@@ -1,0 +1,9 @@
+{
+  "contract_version": "interim-1",
+  "tool_contract": "transcribe_audio@interim-1",
+  "model": "example-asr",
+  "model_revision": "",
+  "model_profile": "balanced-cpu",
+  "configuration": "transcribe-audio-config-v1",
+  "reproducibility": "model_bound"
+}

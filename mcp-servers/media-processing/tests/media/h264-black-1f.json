@@ -1,0 +1,20 @@
+{
+  "file": "h264-black-1f.mp4",
+  "sha256": "af0c037c8c3dd5e46b98b080489dc25119b0e120f1f6e8a81dcbc04aa7e2aafb",
+  "size_bytes": 2137,
+  "duration_ns": 1000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 640,
+    "height": 640,
+    "frames": 1,
+    "source_pts_ns": 0
+  },
+  "audio": null,
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "videotestsrc num-buffers=1 pattern=black ! video/x-raw,width=640,height=640,framerate=1/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc ! h264parse ! mp4mux faststart=true ! filesink location=h264-black-1f.mp4"
+  }
+}

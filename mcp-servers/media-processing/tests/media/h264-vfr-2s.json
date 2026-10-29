@@ -1,0 +1,22 @@
+{
+  "file": "h264-vfr-2s.mp4",
+  "sha256": "c42ea691cf5f928e11521738c2bd03f2e1081e5b9e1b7a40250f1cb24ec1a952",
+  "size_bytes": 66793,
+  "duration_ns": 2000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 320,
+    "height": 240,
+    "variable_frame_rate": true,
+    "frame_rate_caps": "0/1",
+    "frames": 45,
+    "frame_duration_ns": [33333333, 33333334, 66666666, 66666667]
+  },
+  "audio": null,
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "concat name=segments ! videoconvert ! video/x-raw,format=I420 ! openh264enc gop-size=30 ! h264parse ! mp4mux faststart=true ! filesink location=h264-vfr-2s.mp4 videotestsrc num-buffers=30 pattern=smpte ! video/x-raw,width=320,height=240,framerate=30/1 ! segments. videotestsrc num-buffers=15 pattern=ball ! video/x-raw,width=320,height=240,framerate=15/1 ! segments."
+  }
+}

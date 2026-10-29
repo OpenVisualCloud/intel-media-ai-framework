@@ -1,0 +1,6 @@
+# Who owns which path, so a review reaches the person accountable for the code.
+#
+# One owner covers the whole repository today. When a second owner arrives, they add their own path
+# below this line, and the more specific entry wins.
+
+*   marek.kasiewicz@intel.com

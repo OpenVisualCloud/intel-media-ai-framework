@@ -1,0 +1,1 @@
+"""Authorized media source resolution."""

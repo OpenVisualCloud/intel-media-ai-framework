@@ -1,0 +1,96 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "media-processing-mcp-server"
+version = "0.1.0"
+description = "Deterministic media processing exposed through MCP"
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD-PARTY-PROGRAMS"]
+dependencies = [
+    "anyio>=4,<5",
+    # The inference client's HTTP transport. Already resolved through `mcp`, and declared directly
+    # because runtime code imports it: an import of a transitive dependency is one `mcp` release away
+    # from breaking, and the dependency-policy test exists to catch exactly that.
+    "httpx2>=2.10,<3",
+    "mcp==2.0.0",
+    "numpy==2.2.0",
+    # `track_objects`' camera-motion estimate and torso colour. Exactly pinned,
+    # because those numbers are compared across calls and an OpenCV release can move them; headless,
+    # because the server draws nothing. The image's DL Streamer loads its own native OpenCV from
+    # `/opt/opencv` in the same process, so a bump re-runs the coexistence integration node.
+    "opencv-python-headless==4.13.0.92",
+    "pydantic>=2.12,<3",
+    # The ASGI server the HTTP transport runs. Already resolved through `mcp`, and declared directly
+    # for the same reason `httpx2` is: `mcp/http.py` imports it, and an import of a transitive
+    # dependency is one `mcp` release away from breaking.
+    "uvicorn>=0.52,<1",
+]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.26,<5",
+    "markdown-it-py>=4,<5",
+    "pytest>=8.3,<9",
+    "pyyaml>=6,<7",
+    "ruff>=0.12,<1",
+]
+build = [
+    "hatchling>=1.27,<2",
+]
+
+[tool.uv]
+required-version = "==0.12.3"
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers"
+testpaths = ["tests"]
+# The repository root, so the host-side tooling that lives outside `src/` — `acquisition/` and
+# `scripts/` — imports the same way from a bare `pytest <node>` as it does from `python -m pytest`.
+# Without it only the Makefile's `python -m pytest` collects those modules, and every narrower command,
+# such as one test node, is a collection error.
+pythonpath = ["."]
+markers = [
+    "integration: requires the pinned GStreamer and DL Streamer container runtime",
+]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "C901", "PLR0912", "PLR0913", "PLR0915"]
+
+# The four ceilings below are a RATCHET, not a target: each is pinned to the worst function in the
+# repository (named beside it) so that shape cannot get worse. NEW CODE IS HELD TO RUFF'S DEFAULTS
+# INSTEAD — complexity 10, branches 12, statements 50, args 5 — so passing lint is not the standard
+# for new work. Next targets as the adapters decompose: 15, 15, 60, 8. After a refactor lowers the
+# worst function, re-pin the ceiling to the new worst one and name it beside the number.
+#
+# `max-args` re-pinned 2026-08-20 from 10 to 9 when `clip_video` landed: the per-tool native adapters
+# moved into one `MediaAdapters` value, so `create_server` lost a parameter instead of gaining one, and
+# the gain became headroom until the number followed it. **The same move happened again on 2026-08-26**,
+# for the same reason and with the same answer: `detect_objects` needed collaborators, `create_server`
+# was at the ceiling, and the two model-backed bundles moved into one `InferenceDependencies` value
+# rather than the signature growing a tenth parameter. `create_server` now sits at 8, so only one
+# function holds this ceiling and it is named below.
+#
+# Re-pinned 2026-08-20 (from 23 / 18 / 95) when the DL Streamer adapters moved onto the shared graph
+# runner in `pipelines/gst_graph.py`. **Every adapter now runs through that skeleton**, which is what
+# finally makes its "a teardown fix lands once" claim true. The runner was widened again on 2026-08-26,
+# for `detect_objects`: it had required a container boundary, and a still image has none.
+#
+# No adapter holds a shape ceiling any more. The three now sit outside the pipelines package, so the
+# next decomposition that would move them is elsewhere: artifact finalization, and the longest
+# teardown test.
+[tool.ruff.lint.mccabe]
+max-complexity = 13  # _finalize_many_sync, artifacts/workspace.py
+
+[tool.ruff.lint.pylint]
+max-branches = 13    # _finalize_many_sync, artifacts/workspace.py
+max-statements = 73  # test_extract_audio_releases_pipeline_resources, tests/fault/test_pipeline_cleanup.py
+max-args = 8         # create_server, the _register_* helpers, _sample_sync, gst_detections/gst_frames/gst_support
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/media_mcp"]

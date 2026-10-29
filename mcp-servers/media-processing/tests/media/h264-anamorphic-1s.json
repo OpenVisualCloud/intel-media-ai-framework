@@ -1,0 +1,22 @@
+{
+  "file": "h264-anamorphic-1s.mp4",
+  "sha256": "fc5168ebbeb5e7c585919c9892a5895f929a398905e7df17eb24cf986a2ea1c4",
+  "size_bytes": 9465,
+  "duration_ns": 1000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 720,
+    "height": 576,
+    "pixel_aspect_ratio": "16/15",
+    "display_aspect_ratio": "4/3",
+    "frame_rate": "25/1",
+    "frames": 25
+  },
+  "audio": null,
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "mp4mux faststart=true name=mux ! filesink location=h264-anamorphic-1s.mp4 videotestsrc num-buffers=25 pattern=ball ! video/x-raw,width=720,height=576,framerate=25/1,pixel-aspect-ratio=16/15 ! videoconvert ! video/x-raw,format=I420,pixel-aspect-ratio=16/15 ! openh264enc gop-size=25 ! h264parse ! queue ! mux.video_0"
+  }
+}

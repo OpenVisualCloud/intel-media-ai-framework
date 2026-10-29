@@ -1,0 +1,49 @@
+{
+  "$defs": {
+    "SourceIdentity": {
+      "additionalProperties": false,
+      "description": "Which bytes the answer is actually about, as verified rather than as requested.",
+      "properties": {
+        "sha256": {
+          "description": "The checksum the server verified before reading any media, echoed back so a stored result records which bytes it came from.",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "description": "How many bytes that source held.",
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "source_id": {
+          "description": "Opaque, stable handle for these exact bytes. **This is the key to correlate results across tools**: audio, frames and clips taken from one source all report the same value, and it changes when the bytes change.",
+          "title": "Source Id",
+          "type": "string"
+        },
+        "uri": {
+          "description": "The source this result describes, as workspace://inputs/<name>.",
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uri",
+        "source_id",
+        "sha256",
+        "size_bytes"
+      ],
+      "title": "SourceIdentity",
+      "type": "object"
+    }
+  },
+  "$id": "urn:imf:media-mcp:identity:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A contract family this repository owns, published so a caller can read what its tools return. Every field traces to a requirement rather than to convenience. A source is identified by its controlled URI, a stable identifier, and the checksum that was verified before any media was read.",
+  "title": "Source identity",
+  "x-media-mcp-contract": {
+    "entry_points": {
+      "SourceIdentity": "#/$defs/SourceIdentity"
+    },
+    "family": "media-mcp",
+    "version": "1"
+  }
+}

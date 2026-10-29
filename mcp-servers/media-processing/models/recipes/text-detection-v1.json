@@ -1,0 +1,6 @@
+{
+  "profile_id": "text-detection-v1",
+  "profile_version": 1,
+  "engine": "direct",
+  "bundles": ["default"]
+}

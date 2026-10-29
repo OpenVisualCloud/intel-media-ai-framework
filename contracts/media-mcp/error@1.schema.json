@@ -1,0 +1,65 @@
+{
+  "$defs": {
+    "StructuredError": {
+      "additionalProperties": false,
+      "description": "Why a call failed, in a vocabulary a caller may branch on.\n\nBranch on `code`. Cancellation is not a failure and carries no code at all, which is the one\ncase where this block appears with `code` null.",
+      "properties": {
+        "category": {
+          "description": "Which stage failed. A rough hint only: the same code arrives with different categories from different tools, so never branch on this instead of on code.",
+          "enum": [
+            "source",
+            "media",
+            "execution",
+            "artifact",
+            "inference",
+            "external",
+            "curation"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The failure code to branch on, from the closed registry this server publishes. Null only when the operation was cancelled, which is an outcome rather than a failure.",
+          "title": "Code"
+        },
+        "message": {
+          "description": "A human-readable explanation, safe to show a user. It never contains a host path, a credential, or a provider's own error text.",
+          "title": "Message",
+          "type": "string"
+        },
+        "retryable": {
+          "description": "Whether repeating the identical call could succeed. True for a capacity refusal or an expired deadline; false for anything about the source or the request, where a retry will fail the same way.",
+          "title": "Retryable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "category",
+        "message",
+        "retryable"
+      ],
+      "title": "StructuredError",
+      "type": "object"
+    }
+  },
+  "$id": "urn:imf:media-mcp:error:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A contract family this repository owns, published so a caller can read what its tools return. Every field traces to a requirement rather than to convenience. Every failure carries a registered code, a category, a policy-safe message, and whether a retry could succeed. Cancellation is a status and carries no code. The category is one of the seven the failure registry uses, so an unrecognised category is rejected rather than carried into evidence.",
+  "title": "Structured error",
+  "x-media-mcp-contract": {
+    "entry_points": {
+      "StructuredError": "#/$defs/StructuredError"
+    },
+    "family": "media-mcp",
+    "version": "1"
+  }
+}

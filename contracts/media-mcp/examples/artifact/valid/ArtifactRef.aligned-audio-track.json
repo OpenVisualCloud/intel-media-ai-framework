@@ -1,0 +1,14 @@
+{
+  "artifact_id": "art_audio_7c1a",
+  "uri": "workspace://artifacts/audio/quarter-01.wav",
+  "media_type": "audio/x-wav",
+  "size_bytes": 80000044,
+  "sha256": "sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+  "source_range": {
+    "time_domain": "source",
+    "start_ns": 0,
+    "end_ns": 2500000000000
+  },
+  "access_class": "workspace",
+  "immutable": true
+}

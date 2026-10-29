@@ -1,0 +1,165 @@
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+image:
+  repository: localhost/media-processing-mcp
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# The image's CMD is this server, so the chart no longer has to restate it. Kept explicit anyway:
+# it is one line, and a chart that names its entry point does not change behaviour when the image's
+# default does.
+command: ["python", "-m", "media_mcp"]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+service:
+  type: NodePort
+  port: 8765
+  targetPort: 8765
+  nodePort: 30822
+  annotations: {}
+
+# The server answers `GET /health` (see docs/using/transport.md), so these probes no longer need the
+# TCP-connect fallback the integration plan settled for. **They still use it**, because switching them
+# is a deployment change this repository has not measured on a cluster; a compose deployment already
+# uses the route. Moving them is open work, not a settled exemption.
+livenessProbe:
+  enabled: true
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+readinessProbe:
+  enabled: true
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+# ephemeral-storage is budgeted, not left implicit: decode scratch, staged source snapshots and
+# artifact read-backs all land in pod-local storage, and a pod with no limit is one the kubelet can
+# only discipline by evicting whatever it finds when the node hits DiskPressure. The limit sits above
+# staging.sizeLimit so the emptyDir's own bound is the one that trips first, naming the right cause.
+resources:
+  limits:
+    cpu: "2"
+    memory: 2Gi
+    ephemeral-storage: 12Gi
+  requests:
+    cpu: 250m
+    memory: 512Mi
+    ephemeral-storage: 1Gi
+
+deploymentStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+terminationGracePeriodSeconds: 30
+priorityClassName: ""
+podAnnotations:
+  prometheus.io/scrape: "false"
+
+# Matches the image's built-in `dlstreamer` user (uid/gid 1000, see Dockerfile's `USER dlstreamer`).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000
+  capabilities:
+    drop: ["ALL"]
+
+affinity: {}
+tolerations: []
+nodeSelector: {}
+
+# Persistent workspace: MEDIA_MCP_WORKSPACE_ROOT must name an existing directory, required at startup.
+# Backed by a hostPath volume (not a PVC) so video files can be dropped in directly via the node
+# filesystem (e.g. `cp file.mp4 <hostPath>/inputs/`), with no `kubectl cp` and no exec permission.
+# That is also what makes this single-node: the pod can only see files on the node it runs on. Default
+# is under /tmp, so it won't survive a node reboot — override via deploy.sh's WORKSPACE_HOST_PATH for
+# anything longer-lived.
+#
+# `DirectoryOrCreate` means the kubelet creates the path root:root when it is missing, which the pod
+# (uid 1000) then cannot write. deploy.sh creates and chowns it beforehand; a bare `helm install` has
+# to do the same by hand.
+workspace:
+  hostPath: /tmp/media-ai-framework-media-processing-workspace
+
+# Private, bounded scratch for verified source snapshots and artifact read-backs. Without it the server
+# stages into whatever the interpreter's temp directory is, which inside a container is the pod's
+# writable layer: a source is copied there in full on every call, up to the resolver's own 2 GiB
+# ceiling, against an ephemeral-storage budget nothing declares. The node then evicts pods under
+# DiskPressure instead of the offending call being refused. An emptyDir with a sizeLimit bounds it and
+# keeps it out of the workspace, where a staged file would be visible to anything reading artifacts.
+staging:
+  sizeLimit: 8Gi
+
+# Defaults for a bare `helm install`. deploy.sh replaces this whole list, because Helm's `--set`
+# substitutes an entire array rather than merging into it: it fills in MEDIA_MCP_HTTP_ALLOWED_HOSTS,
+# the proxy variables, and the hosted-model block, each from the environment it is deploying into.
+#
+# **These defaults bring a pod up; they do not make it reachable.** MEDIA_MCP_HTTP_ALLOWED_HOSTS below
+# is loopback only, and the Host header is matched exactly, so a caller arriving over the NodePort or
+# the in-cluster Service name is answered 421 while the pod stays happily Running — the probes are TCP
+# connects and cannot notice. Values cannot template the Service's own DNS name, so deploy.sh is what
+# enumerates every address a caller can arrive on. A bare `helm install` needs that list supplied too.
+#
+# No MEDIA_MCP_INFERENCE_* variable appears here, and that is a working deployment rather than an
+# incomplete one: with no endpoint configured the server serves every media-mechanics tool and simply
+# does not register `caption_image` or `transcribe_audio`. Naming an endpoint that cannot serve the
+# model is worse than naming none, because the tool is then advertised and fails on the first call.
+# Configuring one is deploy.sh's INFERENCE_BASE_URL and INFERENCE_VISION_MODEL, which the server
+# requires together.
+#
+# No MEDIA_MCP_MODEL_CACHE_ROOT either, and for a sharper reason: a cache root that is *set* must name
+# an existing directory or the server exits 2 at startup, so carrying the path here made every bare
+# `helm install` CrashLoopBackOff until someone had provisioned the cache. Unset is the documented
+# "deployment with fewer tools" case. deploy.sh sets it, having created the directory first.
+env:
+  - name: MEDIA_MCP_WORKSPACE_ROOT
+    value: "/workspace"
+  - name: MEDIA_MCP_TRANSPORT
+    value: "http"
+  - name: MEDIA_MCP_HTTP_HOST
+    value: "0.0.0.0"
+  - name: MEDIA_MCP_HTTP_PORT
+    value: "8765"
+  - name: MEDIA_MCP_HTTP_ALLOWED_HOSTS
+    value: "127.0.0.1:8765,localhost:8765"
+  - name: MEDIA_MCP_SOURCE_STAGING_ROOT
+    value: "/staging"
+  - name: http_proxy
+    value: ""
+  - name: https_proxy
+    value: ""
+  - name: no_proxy
+    value: "localhost,127.0.0.1,.svc.cluster.local"
+
+# The hosted endpoint's credential, which deploy.sh creates only when it has one to store. Marked
+# optional so the absence of that Secret is a deployment without a credential rather than a pod stuck
+# in CreateContainerConfigError: MEDIA_MCP_INFERENCE_API_KEY is itself optional, and a required
+# secretRef made `helm install` on its own impossible to bring up.
+envFrom:
+  - secretRef:
+      name: media-processing-mcp-secrets
+      optional: true

@@ -1,0 +1,114 @@
+{
+  "$defs": {
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "description": "A file this server produced, named rather than enclosed.\n\nMedia never travels inside a result. Read the bytes from the workspace yourself, at the URI\nbelow. An artifact is output only: passing one back as another call's `source` is refused.",
+      "properties": {
+        "access_class": {
+          "const": "workspace",
+          "default": "workspace",
+          "description": "Always \"workspace\": the bytes are reachable only through the workspace directory, and there is no download endpoint and no signed URL.",
+          "title": "Access Class",
+          "type": "string"
+        },
+        "artifact_id": {
+          "description": "Stable identifier for this artifact, derived from the source, the tool contract version, and the operation's inputs — so the same call over the same bytes names the same artifact, and a tool contract bump deliberately names a different one.",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "immutable": {
+          "const": true,
+          "default": true,
+          "description": "Always true. A published artifact is never rewritten, so its checksum stays valid and a repeated call under the same idempotency key returns this same reference.",
+          "title": "Immutable",
+          "type": "boolean"
+        },
+        "media_type": {
+          "description": "The IANA media type of the bytes, such as audio/wav, image/jpeg or video/mp4.",
+          "title": "Media Type",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "Checksum of the produced bytes, as sha256: followed by 64 lowercase hexadecimal characters. Note the prefix: a source's expected_sha256 carries none, because that one is a value you send and this one is a value you verify.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "description": "How many bytes the file holds, for a caller budgeting a read.",
+          "exclusiveMinimum": 0,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "source_range": {
+          "$ref": "#/$defs/SourceTimeRange",
+          "description": "Which part of the original source these bytes cover, in the source's own timeline. This is what correlates one artifact with another taken from the same source, and it is how audio and frames are lined up when neither carries the other's stream."
+        },
+        "uri": {
+          "description": "Where the bytes are, as workspace://artifacts/<name>, relative to the workspace directory you mounted. No host filesystem path is ever disclosed.",
+          "pattern": "^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$",
+          "title": "Uri",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "uri",
+        "media_type",
+        "size_bytes",
+        "sha256",
+        "source_range"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "SourceTimeRange": {
+      "additionalProperties": false,
+      "description": "A half-open span of the source's own timeline, measured in integer nanoseconds.",
+      "properties": {
+        "discontinuity": {
+          "default": false,
+          "description": "On a returned range, whether a timeline break was measured inside it. Several tools refuse a requested range that sets it.",
+          "title": "Discontinuity",
+          "type": "boolean"
+        },
+        "end_ns": {
+          "description": "Where the span ends, in nanoseconds, and must be greater than start_ns. Excluded from the span, so [0, 1000000000) is the first second.",
+          "exclusiveMinimum": 0,
+          "title": "End Ns",
+          "type": "integer"
+        },
+        "start_ns": {
+          "description": "Where the span starts, in nanoseconds from the start of the source. One second is 1000000000. Included in the span.",
+          "minimum": 0,
+          "title": "Start Ns",
+          "type": "integer"
+        },
+        "time_domain": {
+          "const": "source",
+          "default": "source",
+          "description": "Always \"source\": these times are the source's own, not an output file's.",
+          "title": "Time Domain",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start_ns",
+        "end_ns"
+      ],
+      "title": "SourceTimeRange",
+      "type": "object"
+    }
+  },
+  "$id": "urn:imf:media-mcp:artifact:1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A contract family this repository owns, published so a caller can read what its tools return. Every field traces to a requirement rather than to convenience. Derived media travels as an immutable checksum-bearing reference with its media type, size, and applicable source range. Bytes are never embedded in a result.",
+  "title": "Artifact reference",
+  "x-media-mcp-contract": {
+    "entry_points": {
+      "ArtifactRef": "#/$defs/ArtifactRef"
+    },
+    "family": "media-mcp",
+    "version": "1"
+  }
+}

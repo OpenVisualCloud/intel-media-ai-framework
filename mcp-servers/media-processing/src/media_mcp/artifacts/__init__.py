@@ -1,0 +1,1 @@
+"""Workspace artifact storage boundaries."""

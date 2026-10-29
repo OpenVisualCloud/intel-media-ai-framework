@@ -1,0 +1,128 @@
+{
+  "file": "h264-drawn-digits-2f.mp4",
+  "sha256": "5bb4aba777232cc4387b57bd976925af482d585d8ccb23eb9bc9c6d1a4bda5b6",
+  "size_bytes": 15944,
+  "duration_ns": 1000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 640,
+    "height": 360,
+    "frames": 2,
+    "source_pts_ns": [
+      0,
+      500000000
+    ]
+  },
+  "audio": null,
+  "drawn": {
+    "description": "Black OpenCV Hershey glyphs on white, synthetic. Boxes are pixel left, top, right, bottom.",
+    "frames": [
+      {
+        "source_pts_ns": 0,
+        "cells": "0123456789",
+        "pair": "27",
+        "word": "HOME"
+      },
+      {
+        "source_pts_ns": 500000000,
+        "cells": "9876543210",
+        "pair": "72",
+        "word": "AWAY"
+      }
+    ],
+    "cell_boxes": [
+      [
+        0,
+        40,
+        64,
+        120
+      ],
+      [
+        64,
+        40,
+        128,
+        120
+      ],
+      [
+        128,
+        40,
+        192,
+        120
+      ],
+      [
+        192,
+        40,
+        256,
+        120
+      ],
+      [
+        256,
+        40,
+        320,
+        120
+      ],
+      [
+        320,
+        40,
+        384,
+        120
+      ],
+      [
+        384,
+        40,
+        448,
+        120
+      ],
+      [
+        448,
+        40,
+        512,
+        120
+      ],
+      [
+        512,
+        40,
+        576,
+        120
+      ],
+      [
+        576,
+        40,
+        640,
+        120
+      ]
+    ],
+    "pair_box": [
+      70,
+      200,
+      170,
+      280
+    ],
+    "word_box": [
+      345,
+      200,
+      555,
+      280
+    ],
+    "loose_pair_box": [
+      40,
+      200,
+      200,
+      280
+    ]
+  },
+  "expected_inference": {
+    "profile_id": "text-recognition-v1",
+    "profile_version": 1,
+    "digits_mode": "each cell reads its digit at confidence 0.99 or more, except 0, which the recogniser reads as the letter o and digits mode therefore reports not_digits; the pair box reads 27 and 72",
+    "text_mode": "the word box reads HOME and AWAY; the loose pair box reads the pair with a trailing space, which digits mode reports not_digits"
+  },
+  "generator": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "gstreamer_version": "1.28.2",
+    "opencv_version": "4.11.0",
+    "command": "docker run --rm --network none -v \"$PWD/tests/media:/out\" --entrypoint python3 intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb /out/generate_drawn_digits.py /out/h264-drawn-digits-2f.mp4",
+    "pipeline": "appsrc caps=video/x-raw,format=BGR,width=640,height=360,framerate=2/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc ! h264parse ! mp4mux faststart=true ! filesink"
+  }
+}

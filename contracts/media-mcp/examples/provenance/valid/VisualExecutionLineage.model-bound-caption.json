@@ -1,0 +1,11 @@
+{
+  "contract_version": "interim-2",
+  "tool_contract": "describe_frame@interim-2",
+  "model": "example-vlm",
+  "model_revision": "2026.1",
+  "model_profile": "balanced-cpu",
+  "prompt_profile": "frame-description",
+  "prompt_profile_version": "3",
+  "prompt_profile_sha256": "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+  "reproducibility": "model_bound"
+}

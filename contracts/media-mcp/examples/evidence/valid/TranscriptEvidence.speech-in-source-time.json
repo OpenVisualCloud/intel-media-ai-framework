@@ -1,0 +1,8 @@
+{
+  "artifact_id": "art_audio_7c1a",
+  "source_range": {
+    "time_domain": "source",
+    "start_ns": 41200000000,
+    "end_ns": 45800000000
+  }
+}

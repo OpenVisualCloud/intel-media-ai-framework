@@ -1,0 +1,59 @@
+{
+  "profile_id": "text-recognition-v1",
+  "profile_version": 1,
+  "role": "text_recognition",
+  "model_family": "ch_PP-OCRv4_rec_infer",
+  "precision": "FP32",
+  "source": {
+    "provider": "PaddlePaddle",
+    "revision": "PP-OCRv4 ch_PP-OCRv4_rec_infer, as the OpenVINO IR in open-edge-platform/edge-ai-resources models/license-plate-reader.zip at raw/main (equal to commit 6d452bf87bb1707630f747774d2d15caa1a6f7aa when measured on 2026-10-09)",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE",
+    "model_card_url": "https://github.com/PaddlePaddle/PaddleOCR"
+  },
+  "files": [
+    {
+      "role": "network",
+      "path": "text-recognition-v1/ch_PP-OCRv4_rec_infer.xml",
+      "url": null,
+      "size_bytes": 227510,
+      "sha256": "4713bfc6603ef89c0ffc7bb0753bd6a7f424c236b97d5821cdc3980a497a41e7"
+    },
+    {
+      "role": "weights",
+      "path": "text-recognition-v1/ch_PP-OCRv4_rec_infer.bin",
+      "url": null,
+      "size_bytes": 10750692,
+      "sha256": "ef5b49a368580ff0fa4052ddd05154e3039678376509d123bb1f9bbc02df91cf"
+    }
+  ],
+  "model_proc": {
+    "path": "model-proc/ch_PP-OCRv4_rec_infer.json",
+    "sha256": "58f3c405714a288db14dcd38ff161ff94381e71553381f8ca9ecc5418a9ce775"
+  },
+  "input": {
+    "kind": "static",
+    "width": 192,
+    "height": 48,
+    "layout": "NCHW",
+    "color_order": "BGR"
+  },
+  "fingerprint": {
+    "digest": "582323478e98d103f4409bb2b1bae063850ca22b56a9823fb4ad67a420d2facf",
+    "model_type": "paddle_ocr",
+    "labels": []
+  },
+  "inference": {
+    "device": "CPU",
+    "preprocessing_backend": "ie",
+    "batch_size": 1,
+    "inference_interval": 1,
+    "threshold": null
+  },
+  "compatibility": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "gstreamer": "1.28.2",
+    "dl_streamer": "2026.2.0"
+  },
+  "pin": "toolchain"
+}

@@ -1,0 +1,45 @@
+{
+  "file": "h264-omz-text-1f.mp4",
+  "sha256": "747be46e9431d3ca994cbd202013c8c149f4fbad1037be30301b99ec8f7437a4",
+  "size_bytes": 36502,
+  "duration_ns": 1000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 984,
+    "height": 704,
+    "frames": 1,
+    "source_pts_ns": 0
+  },
+  "audio": null,
+  "source_asset": {
+    "url": "https://raw.githubusercontent.com/openvinotoolkit/open_model_zoo/master/models/intel/horizontal-text-detection-0001/assets/horizontal-text-detection-0001.png",
+    "sha256": "f31caef8d691d2ed1a7cac81361cc16863ed4436e3ee7d0ce6662b57ffab17a0",
+    "license": "Apache-2.0",
+    "modifications": "Encoded as a one-frame H.264 MP4. The source is 984x705; H.264 requires an even height, so the encoder negotiated 704 and the bottom row is dropped."
+  },
+  "expected_inference": {
+    "profile_id": "frame-ocr-poc-v1",
+    "threshold": 0.3,
+    "regions": 6,
+    "required_text": [
+      "OpenVINO",
+      "Yes",
+      "GAN",
+      "CatBoost"
+    ],
+    "known_misreads": {
+      "PyTorch": "PvTorch",
+      "we": ""
+    },
+    "undetected_at_threshold": [
+      "MONTREAL",
+      "BOREALIS"
+    ]
+  },
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "filesrc location=horizontal-text-detection-0001.png ! pngdec ! videoconvert ! videoscale ! imagefreeze num-buffers=1 ! video/x-raw,width=984,height=705,framerate=1/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc ! h264parse ! mp4mux faststart=true ! filesink location=h264-omz-text-1f.mp4"
+  }
+}

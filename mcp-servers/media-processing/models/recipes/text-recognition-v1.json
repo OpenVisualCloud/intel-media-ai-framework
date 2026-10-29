@@ -1,0 +1,25 @@
+{
+  "profile_id": "text-recognition-v1",
+  "profile_version": 1,
+  "engine": "dlstreamer_samples",
+  "arguments": [
+    "samples/download_public_models.sh",
+    "ch_PP-OCRv4_rec_infer"
+  ],
+  "produces": "public/ch_PP-OCRv4_rec_infer/FP32",
+  "draft": {
+    "role": "text_recognition",
+    "model_family": "ch_PP-OCRv4_rec_infer",
+    "precision": "FP32",
+    "pin": "toolchain",
+    "layout": "NCHW",
+    "color_order": "BGR",
+    "upstream": {
+      "provider": "PaddlePaddle",
+      "revision": "PP-OCRv4 ch_PP-OCRv4_rec_infer, as the OpenVINO IR in open-edge-platform/edge-ai-resources models/license-plate-reader.zip at raw/main (equal to commit 6d452bf87bb1707630f747774d2d15caa1a6f7aa when measured on 2026-10-09)",
+      "license": "Apache-2.0",
+      "license_url": "https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE",
+      "model_card_url": "https://github.com/PaddlePaddle/PaddleOCR"
+    }
+  }
+}

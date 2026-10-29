@@ -1,0 +1,24 @@
+{
+  "file": "h264-aac-2s.mp4",
+  "sha256": "c253369cc3f043781f8ca518ee31d38947139c4df850dd912540cb22914d6b49",
+  "size_bytes": 161517,
+  "duration_ns": 2021333333,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "width": 320,
+    "height": 240,
+    "frame_rate": "30/1",
+    "frames": 60
+  },
+  "audio": {
+    "codec_caps": "audio/mpeg, mpegversion=(int)4",
+    "channels": 2,
+    "sample_rate_hz": 48000
+  },
+  "generator": {
+    "image": "intel/dlstreamer@sha256:898397412eca116e5bde96a3d2e128889a6ae58bbff6b7200a13f12a9a6f18a9",
+    "gstreamer_version": "1.28.2",
+    "pipeline": "mp4mux name=mux faststart=true ! filesink location=h264-aac-2s.mp4 videotestsrc num-buffers=60 pattern=smpte ! video/x-raw,width=320,height=240,framerate=30/1 ! videoconvert ! video/x-raw,format=I420 ! openh264enc gop-size=30 ! h264parse ! queue ! mux.video_0 audiotestsrc num-buffers=96 samplesperbuffer=1000 wave=sine ! audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved ! avenc_aac bitrate=128000 ! aacparse ! queue ! mux.audio_0"
+  }
+}

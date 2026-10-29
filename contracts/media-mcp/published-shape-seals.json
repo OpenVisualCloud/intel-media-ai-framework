@@ -1,0 +1,8 @@
+{
+  "urn:imf:media-mcp:artifact:1": "sha256:b2637d24d98bd9858a30cde8997a42bf43e32d0f28e050c846024c48b184432a",
+  "urn:imf:media-mcp:error:1": "sha256:c4d37e019abcecefaf99913456e6c06d422c8ed679f5ae042602668dbdc4d99e",
+  "urn:imf:media-mcp:evidence:1": "sha256:b96fa070ac5f374de5566b11c7c0305ec521993b65e75988e089b8f860819e8d",
+  "urn:imf:media-mcp:identity:1": "sha256:bb7c4d2e0731aaff168899172f1bce26b5aff298b68c2f0fb8d78d02949bfd14",
+  "urn:imf:media-mcp:provenance:1": "sha256:e2ca7b12f89838c482d5fc742a201a243544e57f5b2c4757ff1429663bf4070e",
+  "urn:imf:media-mcp:time:1": "sha256:0900420d73c19a545f0390d50821cf1a09371755272ebbd9c86bed4d64650095"
+}

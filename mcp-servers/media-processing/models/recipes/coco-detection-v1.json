@@ -1,0 +1,31 @@
+{
+  "profile_id": "coco-detection-v1",
+  "profile_version": 1,
+  "engine": "dlstreamer_samples",
+  "arguments": [
+    "samples/download_public_models.sh",
+    "yolo26s"
+  ],
+  "produces": "public/yolo26s/FP32",
+  "derives": "yolo26_detect_metadata",
+  "bundles": ["default"],
+  "required_by": [
+    "tests/integration/test_detect_objects.py",
+    "tests/fault/test_detect_objects_cleanup.py"
+  ],
+  "draft": {
+    "role": "object_detection",
+    "model_family": "yolo26s",
+    "precision": "FP32",
+    "pin": "toolchain",
+    "layout": "NCHW",
+    "color_order": "BGR",
+    "upstream": {
+      "provider": "Ultralytics",
+      "revision": "yolo26s.pt@v8.4.0",
+      "license": "AGPL-3.0",
+      "license_url": "https://ultralytics.com/license",
+      "model_card_url": "https://github.com/ultralytics/assets/releases/tag/v8.4.0"
+    }
+  }
+}

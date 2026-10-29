@@ -1,0 +1,33 @@
+{
+  "file": "h264-bframes-4s.mp4",
+  "sha256": "8fe5adf0fe2e6de9bb39b1cc01592094e47bfda271308c7cf4b8cb826c4482bb",
+  "size_bytes": 82510,
+  "duration_ns": 4000000000,
+  "seekable": true,
+  "video": {
+    "codec_caps": "video/x-h264",
+    "profile": "high",
+    "b_frames": 2,
+    "keyframe_interval_frames": 30,
+    "width": 160,
+    "height": 120,
+    "frames": 120,
+    "frame_rate": "30/1",
+    "first_source_pts_ns": 66666666,
+    "composition_offset_ns": 66666666
+  },
+  "audio": null,
+  "timing": {
+    "description": "B-frames make the container's presentation timestamps run one composition offset ahead of stream time, so a key-unit seek to a keyframe's stream time starts at that keyframe's PTS and drops the frames before it. Measured in the pinned image: a seek to 3 s first decodes PTS 3066666666.",
+    "frame_pts_ns": {
+      "3000000000": 3000000000,
+      "3033333333": 3033333333
+    },
+    "key_unit_seek_to_3s_first_pts_ns": 3066666666
+  },
+  "generator": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "ffmpeg_version": "6.1.1-3ubuntu5",
+    "command": "ffmpeg -hide_banner -loglevel error -y -f lavfi -i \"testsrc2=size=160x120:rate=30:duration=4\" -c:v libx264 -threads 1 -profile:v high -bf 2 -g 30 -pix_fmt yuv420p -movflags +faststart h264-bframes-4s.mp4"
+  }
+}

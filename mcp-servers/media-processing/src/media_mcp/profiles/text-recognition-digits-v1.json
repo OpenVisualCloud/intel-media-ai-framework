@@ -1,0 +1,60 @@
+{
+  "profile_id": "text-recognition-digits-v1",
+  "profile_version": 1,
+  "role": "text_recognition",
+  "model_family": "PP-OCRv5_mobile_rec_digits",
+  "precision": "FP32",
+  "source": {
+    "provider": "PaddlePaddle",
+    "revision": "PP-OCRv5_mobile_rec ONNX (inference.onnx and inference.yml) at huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx commit ed152b8b495f84de93cda5709d768548a9127622, each pinned by size and SHA-256 in models/recipes/text-recognition-digits-v1.json; reduced to a 12-column digits head (blank, 0-9, other) and converted to FP32 OpenVINO IR in the pinned image by acquisition/in_image/make_digit_model.py",
+    "license": "Apache-2.0",
+    "license_url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/blob/ed152b8b495f84de93cda5709d768548a9127622/README.md",
+    "model_card_url": "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx"
+  },
+  "files": [
+    {
+      "role": "network",
+      "path": "text-recognition-digits-v1/ppocr5_digits.xml",
+      "url": null,
+      "size_bytes": 279581,
+      "sha256": "a61c2f26e77495ac41e210dce9105fe2c52d1d73a3f2ac21373f30fe8a64083f"
+    },
+    {
+      "role": "weights",
+      "path": "text-recognition-digits-v1/ppocr5_digits.bin",
+      "url": null,
+      "size_bytes": 16442640,
+      "sha256": "a6f939758eb2df1f97fd7b6d3cddb78fd603b157b0e859201c549402950d38f1"
+    }
+  ],
+  "model_proc": {
+    "path": "model-proc/ppocr5_digits.json",
+    "sha256": "55dadee85b127d0b36814c100900236cdd56f6bcc07cd3b99b1f4ed86f6cdeef"
+  },
+  "input": {
+    "kind": "static",
+    "width": 320,
+    "height": 48,
+    "layout": "NCHW",
+    "color_order": "BGR"
+  },
+  "fingerprint": {
+    "digest": "7af77c8834ded6e6f92cd4f071ace06bd29a3a929463c3ecfa4426fcea1df99b",
+    "model_type": null,
+    "labels": []
+  },
+  "inference": {
+    "device": "CPU",
+    "preprocessing_backend": "ie",
+    "batch_size": 1,
+    "inference_interval": 1,
+    "threshold": null,
+    "precision_hint": "f32"
+  },
+  "compatibility": {
+    "image": "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb",
+    "gstreamer": "1.28.2",
+    "dl_streamer": "2026.2.0"
+  },
+  "pin": "upstream_revision"
+}

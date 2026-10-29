@@ -1,0 +1,69 @@
+.venv/
+.package-build-venv/
+.wheels/
+# Where a wheelhouse download accumulates before it is renamed onto `.wheels/`, and where the wheelhouse
+# it replaces is held during that swap. Present only while a preparation target runs, or after one was
+# interrupted — see the Makefile's WHEELHOUSE_STAGING and WHEELHOUSE_PREVIOUS.
+#
+# Globbed on the *stem*, the way `.model-build*` is, because both names are derived from WHEELHOUSE and
+# an override renames them with it. The suffix stays anchored on purpose: `.wheels*` would also match
+# `.wheels`, and `.dockerignore` carries the same two patterns, where hiding the wheelhouse itself would
+# break `COPY .wheels/ /wheels/` — the failure this whole mechanism exists to prevent.
+.wheels*.staging/
+.wheels*.previous/
+.models/
+# A local workspace directory; nothing in this repository creates it. It holds inputs/ and every
+# artifact a containerised run publishes.
+.workspace/
+# Export scratch: the download scripts build multi-gigabyte virtual environments under $HOME and
+# write candidate model bytes that have not been admitted to anything. Never `.models`, which is
+# mounted read-only into every containerised run and carries an explicit published-mode policy.
+.model-build*/
+.agent-tasks/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+dist/
+*.py[cod]
+local-docs/
+.vscode/
+# Footage, frames and audio. Demo and evaluation footage shows real people, and its licence covers
+# copyright only, so pixels stay out of Git unless they are a generated, described fixture under
+# `tests/media/`. `tests/unit/test_media_guard.py` holds this list to its own suffix set, case-folded
+# here by bracket globs because camera files arrive as `.MP4` and `.JPG`. `.ts` is MPEG transport
+# stream, the HLS segment format; nothing in this server is TypeScript.
+*.[mM][pP]4
+*.[mM]4[vV]
+*.[mM][kK][vV]
+*.[mM][oO][vV]
+*.[wW][eE][bB][mM]
+*.[aA][vV][iI]
+*.[fF][lL][vV]
+*.[wW][mM][vV]
+*.[mM][pP][gG]
+*.[mM][pP][eE][gG]
+*.[tT][sS]
+*.[mM]2[tT][sS]
+*.[mM][tT][sS]
+*.[hH]264
+*.[hH]265
+*.[hH][eE][vV][cC]
+*.[iI][vV][fF]
+*.[yY]4[mM]
+*.[yY][uU][vV]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[pP][nN][gG]
+*.[bB][mM][pP]
+*.[wW][eE][bB][pP]
+*.[gG][iI][fF]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[wW][aA][vV]
+*.[mM][pP]3
+*.[mM]4[aA]
+*.[aA][aA][cC]
+*.[fF][lL][aA][cC]
+*.[oO][gG][gG]
+*.[oO][pP][uU][sS]
+!/tests/media/**

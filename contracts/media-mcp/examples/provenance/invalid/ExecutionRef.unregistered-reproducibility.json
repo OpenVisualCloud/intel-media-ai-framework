@@ -1,0 +1,6 @@
+{
+  "tool_contract": "sample_frames@1",
+  "pipeline": "filesrc ! qtdemux ! avdec_h264 ! videoconvert ! jpegenc",
+  "configuration": "sample-frames-config-v1",
+  "reproducibility": "probably"
+}

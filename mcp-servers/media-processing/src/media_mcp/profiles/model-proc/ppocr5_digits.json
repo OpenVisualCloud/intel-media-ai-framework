@@ -1,0 +1,34 @@
+{
+  "json_schema_version": "2.2.0",
+  "input_preproc": [
+    {
+      "format": "image",
+      "layer_name": "x",
+      "params": {
+        "color_space": "BGR",
+        "range": [
+          -1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "output_postproc": [
+    {
+      "converter": "paddle_ocr_ctc",
+      "character_dict": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "use_space_char": true
+    }
+  ]
+}
