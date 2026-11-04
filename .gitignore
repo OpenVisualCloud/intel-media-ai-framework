@@ -1,0 +1,28 @@
+# Python bytecode, caches and build output
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+
+# Local configuration and secrets. .env holds the generated database password and any gateway key;
+# the .env.* patterns also cover the temporary files mcp-servers/up.sh writes while it assembles one.
+.env
+.env.*
+!.env.example
+.up.lock
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store

@@ -1,0 +1,136 @@
+# Runs PostgreSQL with pgvector, video-curation-search and media-processing together.
+# Copy .env.example to .env and fill it in first (up.sh does this for you). media-processing's image
+# installs from a hash-verified wheelhouse, so run `make -C media-processing
+# prepare-python-wheels-container` once before building it.
+
+services:
+  pgvector-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgvector-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - mcp-net
+
+  # One-shot: applies the schema baseline to an empty database, or confirms its recorded checksum,
+  # and exits. A differing checksum fails it, and the server below does not start.
+  video-curation-search-schema:
+    image: pgvector/pgvector:pg16
+    depends_on:
+      pgvector-db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./video-curation-search/sql:/schema:ro
+    entrypoint:
+      - bash
+      - /schema/apply_schema.sh
+      - /schema/schema.sql
+      - -h
+      - pgvector-db
+      - -p
+      - "5432"
+      - -U
+      - ${POSTGRES_USER}
+      - -d
+      - ${POSTGRES_DB}
+    networks:
+      - mcp-net
+
+  video-curation-search:
+    build:
+      context: ./video-curation-search
+      dockerfile: deploy/Dockerfile
+      # A build container inherits no proxy from the host, and this image installs from PyPI.
+      args:
+        http_proxy: ${http_proxy:-}
+        https_proxy: ${https_proxy:-}
+        no_proxy: ${no_proxy:-}
+    env_file: .env
+    environment:
+      # PGVECTOR_PASSWORD reuses the single POSTGRES_PASSWORD set in .env.
+      PGHOST: pgvector-db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGVECTOR_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${VIDEO_SEARCH_PORT:-8000}:8000"
+    depends_on:
+      pgvector-db:
+        condition: service_healthy
+      video-curation-search-schema:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - mcp-net
+
+  media-processing:
+    # Compose names a container after its ID, not its service. Setting the hostname makes the server's
+    # default allowed-host list name the address a sibling actually dials; without it, an in-network
+    # caller reaching `media-processing:8765` is answered 421.
+    hostname: media-processing
+    image: media-processing-mcp:compose
+    build:
+      context: ./media-processing
+      dockerfile: deploy/Dockerfile
+    env_file: .env
+    environment:
+      MEDIA_MCP_WORKSPACE_ROOT: /workspace
+      MEDIA_MCP_MODEL_CACHE_ROOT: /models
+      MEDIA_MCP_SOURCE_STAGING_ROOT: /var/lib/media-mcp/source-staging
+      MEDIA_MCP_TRANSPORT: http
+      MEDIA_MCP_HTTP_HOST: 0.0.0.0
+      MEDIA_MCP_HTTP_PORT: "8765"
+      # No MEDIA_MCP_HTTP_ALLOWED_HOSTS: the server defaults it to its own hostname above plus the
+      # loopback pair, all at the port below. Publishing on a *different* host port is the one case
+      # that still needs the list, because the Host header carries that port. No command either: the
+      # image's CMD is this server.
+    user: "${MEDIA_CONTAINER_UID:-0}:${MEDIA_CONTAINER_GID:-0}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+      - /var/lib/media-mcp/source-staging:size=2304m,mode=0700,uid=${MEDIA_CONTAINER_UID:-0},gid=${MEDIA_CONTAINER_GID:-0}
+    volumes:
+      - ${MEDIA_WORKSPACE_HOST_PATH:-./media-processing/.workspace}:/workspace:rw
+      - ${MEDIA_MODEL_CACHE_HOST_PATH:-./media-processing/.models}:/models:ro
+    ports:
+      - "127.0.0.1:${MEDIA_PROCESSING_PORT:-8765}:8765"
+    healthcheck:
+      # --noproxy because env_file forwards http_proxy in, and curl would otherwise route even
+      # loopback through it and report a healthy server as unhealthy.
+      test: ["CMD", "curl", "-fsS", "--noproxy", "*", "-o", "/dev/null", "http://127.0.0.1:8765/health"]
+      # Poll fast while starting so `up --wait` stays quick, then back off: every check makes the
+      # server log a session line, which would otherwise crowd out `docker compose logs`.
+      interval: 60s
+      start_interval: 2s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - mcp-net
+
+networks:
+  mcp-net:
+    driver: bridge
+
+volumes:
+  pgvector-data:

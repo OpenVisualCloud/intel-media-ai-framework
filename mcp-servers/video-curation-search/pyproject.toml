@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "video-curation-search-mcp-server"
+version = "1.0.0"
+description = "Retrieval and indexing over video/audio moments, exposed through MCP"
+requires-python = ">=3.12,<3.13"
+# The dependency ranges are the only hand-edited input. uv.lock resolves them, indirect dependencies
+# included, and requirements.txt (the image) and requirements-dev.txt (tests) are hashed exports of
+# that lock; see docs/configuration.md for the commands that regenerate them.
+dependencies = [
+    "psycopg[binary,pool]>=3.1,<4",
+    # The pool extra names psycopg-pool without a version; search/db.py's per-checkout connection
+    # check needs 3.2 or newer.
+    "psycopg-pool>=3.2,<4",
+    "pgvector>=0.2.4,<1",
+    "httpx>=0.24,<1",
+    # fastmcp and mcp are pinned exactly, as a pair: fastmcp 4 requires mcp 2. Recreate an existing
+    # virtual environment instead of upgrading it in place: fastmcp 4 is split into fastmcp and
+    # fastmcp-slim, which share the fastmcp/ directory, and an in-place upgrade from fastmcp 2 leaves
+    # that directory incomplete.
+    "fastmcp==4.0.11",
+    "uvicorn>=0.30,<1",
+    "pyyaml>=6.0,<7",
+    # Direct: search_server.py imports mcp.types.ToolAnnotations to risk-tier each advertised tool.
+    "mcp==2.3.0",
+    # Direct: contracts.py declares the advertised argument and result schemas.
+    "pydantic>=2.7,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9",
+    # tests/integration/ only - spins up an ephemeral pgvector container per test session.
+    "testcontainers[postgres]>=4.15,<5",
+    # Runs the async test suite.
+    "anyio>=4.15,<5",
+    # tests/unit/test_dependency_lock.py reads the declared ranges.
+    "packaging>=24,<27",
+]
+
+[tool.uv]
+required-version = "==0.12.3"
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+# The media-processing contracts are on the path for tests only, so payloads are built and validated
+# by the upstream models themselves rather than hand-shaped; the runtime package never imports them.
+pythonpath = ["src", "../media-processing/src"]
+anyio_mode = "auto"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/search"]

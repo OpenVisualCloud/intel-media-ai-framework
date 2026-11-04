@@ -1,0 +1,126 @@
+# nameOverride/fullnameOverride fix this release's name (used by other resource names below).
+nameOverride: "video-curation-search-mcp"
+fullnameOverride: "video-curation-search-mcp"
+
+replicaCount: 1
+
+image:
+  repository: localhost/video-curation-search-mcp
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+command: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# ClusterIP: an authenticating gateway in front of the cluster is the only way in. NodePort is a local-testing override
+# (deploy.sh sets it with SERVICE_TYPE=NodePort); nodePort is rendered only for that type.
+service:
+  type: ClusterIP
+  port: 8000
+  targetPort: 8000
+  nodePort: 30820
+  annotations: {}
+
+# Liveness is a TCP check, so a database outage takes the pod out of its Service through readiness
+# without restarting it. Readiness calls /health, which answers 503 while Postgres is unreachable.
+livenessProbe:
+  enabled: true
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 10
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+readinessProbe:
+  enabled: true
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+
+resources:
+  limits:
+    cpu: "1"
+    memory: 1Gi
+  requests:
+    cpu: 250m
+    memory: 256Mi
+
+deploymentStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
+terminationGracePeriodSeconds: 30
+priorityClassName: ""
+podAnnotations:
+  prometheus.io/scrape: "false"
+podSecurityContext:
+  runAsNonRoot: true
+  fsGroup: 1000
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000
+  capabilities:
+    drop: ["ALL"]
+
+affinity: {}
+tolerations: []
+nodeSelector: {}
+
+# Non-secret connection details for the *existing* pgvector and LiteLLM gateway components. Rendered
+# into a ConfigMap (see templates/configmap.yaml) and volume-mounted over the image's baked-in
+# config.yaml (src/search/config.yaml) at the exact same path, so it overrides it without a rebuild.
+# deploy.sh overrides these per-environment.
+# Secrets (PGVECTOR_PASSWORD, LITELLM_MASTER_KEY) are NEVER put here -
+# they're injected via envFrom from a Secret created by deploy.sh.
+config:
+  PGHOST: "pgvector.pgvector.svc.cluster.local"
+  PGPORT: "5432"
+  PGDATABASE: "agentdb"
+  PGUSER: "agentuser"
+  LITELLM_BASE_URL: "http://genai-gateway-service.genai-gateway.svc.cluster.local:4000"
+  EMBEDDING_MODEL: "BAAI/bge-large-en-v1.5"
+  EMBEDDING_DIM: "1024"
+  RERANK_MODEL: "BAAI/bge-reranker-base"
+  DEFAULT_ALLOWED_CLASSIFICATIONS: "public,internal"
+  # Days a search trace is kept before `python -m search.purge_traces` may delete it. Empty (the
+  # default) disables the purge: nothing is deleted.
+  SEARCH_TRACE_RETENTION_DAYS: ""
+
+env:
+  - name: http_proxy
+    value: ""
+  - name: https_proxy
+    value: ""
+  - name: no_proxy
+    value: "localhost,127.0.0.1,.svc.cluster.local"
+
+envFrom:
+  - secretRef:
+      name: video-curation-secrets
+
+volumeMounts:
+  - name: config
+    mountPath: /app/src/search/config.yaml
+    subPath: config.yaml
+    readOnly: true
+
+volumes:
+  - name: config
+    configMap:
+      name: video-curation-search-mcp-config
