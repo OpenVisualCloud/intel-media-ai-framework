@@ -336,8 +336,12 @@ lint-python:
 test-one:
 	$(PYTHON) -m pytest $(TEST) --tb=short --maxfail=1
 
+# The host-side layers run in parallel under pytest-xdist; `-n auto` alone would start one worker per
+# core, and past ~16 the worker start-up costs more than it saves. `PYTEST_WORKERS=0` runs serially.
+PYTEST_WORKERS ?= auto --maxprocesses=16
+
 check-fast: check-python-dependencies
-	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol --tb=short -m "not integration"
+	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol --tb=short -m "not integration" -n $(PYTEST_WORKERS)
 
 # The chart renders and lints. Needs helm on the PATH.
 check-chart:

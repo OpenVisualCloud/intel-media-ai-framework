@@ -98,24 +98,44 @@ for key in "${!groups[@]}"; do
 done
 unlock_tools
 
-status=0
-for key in "${!groups[@]}"; do
+# The groups are independent, so they run concurrently, each on its share of the CPUs (pylint --jobs, pyright
+# --threads; pylint's own jobs=0 would start one process per CPU in every group). Each group's output is
+# buffered and printed whole, in a fixed order, so the log reads as if they had run one after another.
+mapfile -t keys < <(printf '%s\n' "${!groups[@]}" | sort)
+cpus=$(nproc 2>/dev/null || echo 1)
+share=$((cpus / ${#keys[@]}))
+[ "$share" -ge 1 ] || share=1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+pids=()
+for index in "${!keys[@]}"; do
+  key=${keys[$index]}
   project=${key%|*}
   kind=${key#*|}
   mapfile -t files < <(printf '%s' "${groups[$key]}")
   python=$(env_python "$project")
   label="(no uv project)"
   [ "$project" = "-" ] || label=${project#"$ROOT"/}
-  echo "== $tool: $label, $kind (${#files[@]} files)"
-  case "$tool" in
-    pylint)
-      extra=()
-      if [ "$kind" = tests ]; then extra+=("$TEST_DISABLE"); fi
-      "$python" -m pylint "${tool_args[@]}" "${extra[@]}" "${files[@]}" || status=1
-      ;;
-    pyright)
-      "$TOOLS_VENV/bin/pyright" --pythonpath "$python" "${tool_args[@]}" "${files[@]}" || status=1
-      ;;
-  esac
+  {
+    echo "== $tool: $label, $kind (${#files[@]} files)"
+    case "$tool" in
+      pylint)
+        extra=()
+        if [ "$kind" = tests ]; then extra+=("$TEST_DISABLE"); fi
+        "$python" -m pylint "${tool_args[@]}" --jobs="$share" "${extra[@]}" "${files[@]}"
+        ;;
+      pyright)
+        "$TOOLS_VENV/bin/pyright" --pythonpath "$python" --threads "$share" "${tool_args[@]}" "${files[@]}"
+        ;;
+    esac
+  } >"$work/$index.log" 2>&1 &
+  pids+=("$!")
+done
+
+status=0
+for index in "${!keys[@]}"; do
+  wait "${pids[$index]}" || status=1
+  cat "$work/$index.log"
 done
 exit "$status"

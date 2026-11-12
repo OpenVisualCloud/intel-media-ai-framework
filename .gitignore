@@ -32,3 +32,6 @@ venv/
 
 # Linters and their environments, installed by ./check.sh
 .tools/
+
+# Coverity check
+.coverity/

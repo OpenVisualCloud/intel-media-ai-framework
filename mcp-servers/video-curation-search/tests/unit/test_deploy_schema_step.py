@@ -37,7 +37,11 @@ echo "helm $*" >> "$CALLS"
 
 
 def _deploy(
-    tmp_path: Path, *, pg_pod: str, apply_exit: int = 0, apply_output: str = "",
+    tmp_path: Path,
+    *,
+    pg_pod: str,
+    apply_exit: int = 0,
+    apply_output: str = "",
     extra_env: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess, list[str]]:
     bin_dir = tmp_path / "bin"
@@ -59,7 +63,12 @@ def _deploy(
         **(extra_env or {}),
     }
     result = subprocess.run(
-        ["bash", str(_DEPLOY_SH)], env=env, capture_output=True, text=True, timeout=30,
+        ["bash", str(_DEPLOY_SH)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
     )
     return result, calls.read_text().splitlines()
 
@@ -93,7 +102,7 @@ def test_the_schema_step_runs_before_the_release(tmp_path):
     "apply_output",
     [
         "schema.sql differs from the baseline this database was created with; recreate the database",
-        "psql:/tmp/video-curation-search-schema.sql:12: ERROR:  relation \"source_asset\" already exists",
+        'psql:/tmp/video-curation-search-schema.sql:12: ERROR:  relation "source_asset" already exists',
     ],
 )
 def test_a_refused_schema_step_stops_the_deploy_before_the_release(tmp_path, apply_output):
@@ -131,7 +140,8 @@ def test_the_release_is_a_cluster_ip_service_by_default(tmp_path):
 
 def test_a_node_port_is_set_only_when_asked_for(tmp_path):
     result, calls = _deploy(
-        tmp_path, pg_pod="pgvector-0",
+        tmp_path,
+        pg_pod="pgvector-0",
         extra_env={"SERVICE_TYPE": "NodePort", "NODE_PORT": "30999"},
     )
 
@@ -149,15 +159,33 @@ def test_an_unknown_service_type_stops_the_deploy_before_anything_runs(tmp_path)
     assert calls == []
 
 
+def _compose_services() -> dict:
+    compose = yaml.safe_load((Path(__file__).parents[3] / "docker-compose.yaml").read_text())
+    assert isinstance(compose, dict), "docker-compose.yaml is not a YAML mapping"
+    return compose["services"]
+
+
 def test_the_compose_schema_container_runs_the_same_apply_script():
     """The Compose stack applies the schema through its own one-shot container, and the server there
     waits only for that container to exit successfully."""
-    compose = yaml.safe_load((Path(__file__).parents[3] / "docker-compose.yaml").read_text())
-    service = compose["services"]["video-curation-search-schema"]
+    services = _compose_services()
+    service = services["video-curation-search-schema"]
 
     assert "./video-curation-search/sql:/schema:ro" in service["volumes"]
     assert service["entrypoint"][:3] == ["bash", "/schema/apply_schema.sh", "/schema/schema.sql"]
-    server = compose["services"]["video-curation-search"]
+    server = services["video-curation-search"]
     assert server["depends_on"]["video-curation-search-schema"] == {
         "condition": "service_completed_successfully",
     }
+
+
+@pytest.mark.parametrize("name", sorted(_compose_services()))
+def test_every_compose_service_runs_least_privileged(name):
+    """Each container drops every capability, cannot gain more, and cannot write its root filesystem:
+    what the Helm charts' securityContext states, and what Coverity's container checkers require."""
+    service = _compose_services()[name]
+
+    assert service["cap_drop"] == ["ALL"]
+    assert "cap_add" not in service
+    assert "no-new-privileges:true" in service["security_opt"]
+    assert service["read_only"] is True

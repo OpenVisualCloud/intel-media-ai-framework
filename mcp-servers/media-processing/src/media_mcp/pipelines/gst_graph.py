@@ -133,24 +133,17 @@ class GraphSpec:
 
     def __post_init__(self) -> None:
         declared = {name for name, _ in self.elements}
-        required = _REQUIRED_ALIASES | (
-            _CONTAINER_ALIASES if self.opens_a_container else frozenset()
-        )
+        required = _REQUIRED_ALIASES | (_CONTAINER_ALIASES if self.opens_a_container else frozenset())
         missing = required - declared
         if missing:
-            raise ValueError(
-                f"{self.name}: a graph must declare {sorted(required)}, "
-                f"missing {sorted(missing)}"
-            )
+            raise ValueError(f"{self.name}: a graph must declare {sorted(required)}, missing {sorted(missing)}")
         if self.opens_a_container == (self.source_downstream is not None):
             raise ValueError(
                 f"{self.name}: set exactly one of demux_downstream and source_downstream; "
                 "a graph either opens a container or links its source straight into the chain"
             )
         if self.opens_a_container and self.demux_media_prefix is None:
-            raise ValueError(
-                f"{self.name}: a graph that opens a container needs demux_media_prefix"
-            )
+            raise ValueError(f"{self.name}: a graph that opens a container needs demux_media_prefix")
         aliases = [
             (field, alias)
             for field, alias in (
@@ -168,16 +161,11 @@ class GraphSpec:
             aliases.append(("seek_gate", self.seek_gate))
         for field_name, alias in aliases:
             if alias not in declared:
-                raise ValueError(
-                    f"{self.name}: {field_name} names {alias!r}, which is not a declared element"
-                )
+                raise ValueError(f"{self.name}: {field_name} names {alias!r}, which is not a declared element")
         for upstream, downstream in self.static_links:
             unknown = {upstream, downstream} - declared
             if unknown:
-                raise ValueError(
-                    f"{self.name}: static_links names {sorted(unknown)}, "
-                    "which are not declared elements"
-                )
+                raise ValueError(f"{self.name}: static_links names {sorted(unknown)}, which are not declared elements")
 
 
 @dataclass(frozen=True)
@@ -298,9 +286,7 @@ class SeekRequest:
 #: converts, scales and rate-converts the lead on its way to the detector. Media Mechanics, under
 #: Splitting and Cutting, records the measurements.
 KEY_UNIT_SEEK_LEAD_NS = 2_000_000_000
-_UNREACHABLE_START_MESSAGE = (
-    "The source cannot be positioned before the requested start without losing frames."
-)
+_UNREACHABLE_START_MESSAGE = "The source cannot be positioned before the requested start without losing frames."
 
 
 @dataclass
@@ -338,11 +324,7 @@ class SeekGate:
 
     @property
     def refused(self) -> bool:
-        return (
-            self.guards
-            and self.segment_start_ns is not None
-            and self.segment_start_ns > self.start_ns
-        )
+        return self.guards and self.segment_start_ns is not None and self.segment_start_ns > self.start_ns
 
     def segment(self, start_ns: int) -> None:
         """Record the first segment after the seek; a later one is the stream's own, not the seek's."""
@@ -468,6 +450,7 @@ class GraphOperation(Protocol):
         already queued and the bus read should be skipped this pass, or `completed_with(...)`
         when this operation has what it came for and the run should stop.
         """
+        ...
 
     def end_of_stream(self) -> None:
         """Raise unless running out of source is this operation's success condition.
@@ -533,7 +516,7 @@ class GraphRunner:
         deadline_ns = self._clock() + int(timeout_seconds * gst.SECOND)
         graph = _Graph(pipeline=pipeline, elements={}, lifecycle=lifecycle)
         bus_state = BusState()
-        failure = None
+        failure: Any = None
         gate = None
         try:
             linker = self._build(gst, graph, operation, stream_index)
@@ -571,9 +554,7 @@ class GraphRunner:
             dropped_before_start_count=0 if gate is None else gate.dropped_frame_count,
         )
 
-    def _teardown(
-        self, graph: _Graph, operation: GraphOperation, *, complete: bool
-    ) -> Exception | None:
+    def _teardown(self, graph: _Graph, operation: GraphOperation, *, complete: bool) -> BaseException | None:
         """Reach the terminal state, finish, then drop every native reference — whatever failed.
 
         Each drop runs even when an earlier step raised. A fault in the controller must not also
@@ -615,13 +596,11 @@ class GraphRunner:
         # reference past `elements.clear()`.
         demux_linker = DemuxStreamLinker(
             gst,
-            spec.demux_media_prefix,
+            str(spec.demux_media_prefix),
             stream_index,
-            lambda: elements[spec.demux_downstream].get_static_pad("sink"),
+            lambda: elements[str(spec.demux_downstream)].get_static_pad("sink"),
         )
-        elements.update(
-            (name, gst.ElementFactory.make(factory, name)) for name, factory in spec.elements
-        )
+        elements.update((name, gst.ElementFactory.make(factory, name)) for name, factory in spec.elements)
         if any(element is None for element in elements.values()):
             raise self._diagnostics.unavailable()
 
@@ -633,14 +612,15 @@ class GraphRunner:
         for upstream_name, downstream_name in spec.static_links:
             if not elements[upstream_name].link(elements[downstream_name]):
                 raise self._diagnostics.link_failed()
-        if spec.decoded is not None:
+        decoded = spec.decoded
+        if decoded is not None:
             # A remux has no second dynamic pad to wait for: nothing decodes, so nothing exposes a
             # raw pad, and listening for one would be waiting for an event that never comes.
             raw_linker = RawStreamLinker(
-                spec.decoded.media_prefix,
-                lambda: elements[spec.decoded.downstream].get_static_pad("sink"),
+                decoded.media_prefix,
+                lambda: elements[decoded.downstream].get_static_pad("sink"),
             )
-            decoder = elements[spec.decoded.decoder]
+            decoder = elements[decoded.decoder]
             lifecycle.track_handler(decoder, decoder.connect("pad-added", raw_linker.link))
         operation.attach(gst, elements, lifecycle)
         return gate
@@ -662,9 +642,7 @@ class GraphRunner:
             raise self._diagnostics.error_type("MEDIA_CORRUPT", _SOURCE_LINK_MESSAGE)
         if not spec.opens_a_container:
             return _StaticSourceGate()
-        lifecycle.track_handler(
-            elements["demux"], elements["demux"].connect("pad-added", demux_linker.link)
-        )
+        lifecycle.track_handler(elements["demux"], elements["demux"].connect("pad-added", demux_linker.link))
         return demux_linker
 
     def _start(
@@ -686,11 +664,7 @@ class GraphRunner:
         seek = operation.seek(gst)
         drain = _SinkDrain(
             operation,
-            appsinks=tuple(
-                graph.elements[alias]
-                for alias, factory in self._spec.elements
-                if factory == "appsink"
-            ),
+            appsinks=tuple(graph.elements[alias] for alias, factory in self._spec.elements if factory == "appsink"),
         )
         waiting = _Waiting(pipeline=pipeline, linker=linker, deadline_ns=deadline_ns)
         if seek is None:
@@ -739,9 +713,7 @@ class GraphRunner:
 
     def _seek(self, gst: Any, pipeline: Any, seek: SeekRequest) -> None:
         """Issue the flushing seek, reporting a refused one as the operation's own failure."""
-        flags = gst.SeekFlags.FLUSH | (
-            gst.SeekFlags.ACCURATE if seek.accurate else gst.SeekFlags.KEY_UNIT
-        )
+        flags = gst.SeekFlags.FLUSH | (gst.SeekFlags.ACCURATE if seek.accurate else gst.SeekFlags.KEY_UNIT)
         stop_type = gst.SeekType.NONE if seek.stop_ns is None else gst.SeekType.SET
         if not pipeline.seek(
             1.0,
@@ -754,9 +726,7 @@ class GraphRunner:
         ):
             raise self._diagnostics.seek_unavailable()
 
-    def _reach(
-        self, gst: Any, waiting: "_Waiting", state: Any, drain: "_SinkDrain | None" = None
-    ) -> None:
+    def _reach(self, gst: Any, waiting: "_Waiting", state: Any, drain: "_SinkDrain | None" = None) -> None:
         """Request `state` and wait for it boundedly, draining the sink between polls if given.
 
         The drain rides on the cancellation check because that is the one hook the shared wait
@@ -811,8 +781,9 @@ class GraphRunner:
             # deadline are both observed promptly and neither needs a sleep.
             slice_ns = min(remaining_ns, gst.SECOND // 10)
             consumption = operation.consume(slice_ns)
-            if consumption.completed_as is not None:
-                bus_state.outcome = consumption.completed_as
+            completed_as = consumption.completed_as
+            if completed_as is not None:
+                bus_state.outcome = completed_as
                 return
             if consumption.more_waiting:
                 continue

@@ -18,36 +18,36 @@ Two consequences of that arrangement are surprising enough to be worth stating w
   bound on how many images one call should carry.
 """
 
-from collections.abc import Iterable
 import json
 import re
+from collections.abc import Iterable
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, field_validator, model_validator
 
 from media_mcp.contracts.artifact import ArtifactRef
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
     StructuredError,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.detections import DetectionImageRef, NormalizedBox
 from media_mcp.contracts.frames import FrameEvidence
 
-
-_MIME_TOKEN = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
+#: RFC 2045 (and RFC 7230) `token`: one or more of the characters a MIME type or parameter may use.
+_MIME_TCHARS = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
 _DATA_URI_TOKEN = re.compile(
-    rf"(?<![A-Za-z0-9+._-])data:(?:{_MIME_TOKEN}/{_MIME_TOKEN})?"
-    rf"(?:;{_MIME_TOKEN}={_MIME_TOKEN})*(?:;base64)?,"
+    rf"(?<![A-Za-z0-9+._-])data:(?:{_MIME_TCHARS}/{_MIME_TCHARS})?"
+    rf"(?:;{_MIME_TCHARS}={_MIME_TCHARS})*(?:;base64)?,"
     r"(?:%[0-9A-Fa-f]{2}|[!$&'()*+,./:;=?@_~0-9A-Za-z-])*"
     r"(?=$|[\s<>\"\[\]{}`])",
     re.IGNORECASE,
@@ -342,16 +342,12 @@ class FrameObservation(ContractModel):
             if self.error is not None:
                 raise ValueError("a described image carries no error")
             if any(part is None for part in described):
-                raise ValueError(
-                    "a described image requires an observation id, a description, and evidence"
-                )
+                raise ValueError("a described image requires an observation id, a description, and evidence")
         else:
             if self.error is None:
                 raise ValueError("a failed image requires an error")
             if any(part is not None for part in described):
-                raise ValueError(
-                    "a failed image carries no observation id, description, or evidence"
-                )
+                raise ValueError("a failed image carries no observation id, description, or evidence")
         if self.evidence is not None and (
             self.evidence.artifact_id != self.frame_artifact.artifact_id
             or self.evidence.source_pts_ns != self.frame_artifact.source_range.start_ns
@@ -471,7 +467,7 @@ class CaptionImageData(ContractModel):
         max_length=MAX_CAPTION_IMAGES_PER_REQUEST,
         description=(
             "One entry per submitted image, **in submitted order and always the full length**, so a "
-            "caller can index into their own list. A failed entry is present with status \"error\" "
+            'caller can index into their own list. A failed entry is present with status "error" '
             "rather than omitted — omitting it would silently shift every later index."
         ),
     )
@@ -487,9 +483,7 @@ class CaptionImageData(ContractModel):
             len(self.observations) - len(described),
         ):
             raise ValueError("the counts must agree with the observations they summarize")
-        require_within_caption_text_budget(
-            entry.description for entry in described if entry.description is not None
-        )
+        require_within_caption_text_budget(entry.description for entry in described if entry.description is not None)
         return self
 
 
@@ -533,7 +527,5 @@ class CaptionImageResult(ResultContractModel):
         if self.data is not None:
             expected = "partial" if self.data.failed_count else "ok"
             if self.status != expected:
-                raise ValueError(
-                    f"{self.data.failed_count} failed images must be reported as {expected}"
-                )
+                raise ValueError(f"{self.data.failed_count} failed images must be reported as {expected}")
         return self

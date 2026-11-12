@@ -26,6 +26,8 @@ disable=
     missing-class-docstring,
     missing-function-docstring,
     too-few-public-methods,
+    too-many-instance-attributes,
+    too-many-locals,
     # Covered by ruff:
     line-too-long,
     trailing-whitespace,

@@ -43,6 +43,7 @@ Run them from the repository root without committing:
 ./check.sh --staged    # exactly what `git commit` checks
 ./check.sh --all       # the whole repository
 ./check.sh --hook pyright --all   # one hook; ./check.sh --help lists every option
+./check.sh --test      # the mcp-servers test suites, in parallel (pytest-xdist); needs Docker
 ```
 
 The first run installs everything under `.tools/` (git-ignored) and `~/.cache/pre-commit`. That covers uv,
@@ -65,14 +66,16 @@ requirements, markdownlint-cli, the pre-commit hook revisions and the GitHub Act
 regenerate the projects' exported `requirements*.txt` files: after merging a lock update, regenerate them as
 described at the top of that file.
 
-The same checks run in CI (`.github/workflows/pre-commit.yml`) on the files a pull request changes. They
-use the self-hosted `innersource.prod.amr.dind` runner, because the organization's IP allow list keeps
+The same checks run in CI (`.github/workflows/ci.yml`) on the files a pull request changes, and then
+`./check.sh --test` runs both projects' test suites in full: media-processing's unit, contract and
+protocol layers and all of video-curation-search, its pgvector integration tests included. They use the
+self-hosted `innersource.prod.amr.dind` runner, because the organization's IP allow list keeps
 GitHub-hosted runners from reaching this repository.
 
 ### Server checks
 
-Tests, packaging, the chart and the image are not in CI. Before opening a pull request, run them yourself
-from `mcp-servers/media-processing/`:
+Packaging, the chart, the image and media-processing's integration and fault layers are not in CI.
+Before opening a pull request, run them yourself from `mcp-servers/media-processing/`:
 
 ```bash
 make check-all    # lint, unit/contract/protocol tests, lock and package, chart, image, sign-off

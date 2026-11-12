@@ -25,6 +25,9 @@ including uncommitted and untracked files):
   --to-ref REF          end of the --from-ref range (default: HEAD)
   --files FILE...       exactly these files (must be the last option)
 
+  --coverity            run the Coverity static analysis check
+  --test                run the mcp-servers test suites in parallel (pytest-xdist)
+
 Other options:
   --hook ID             run only the hook with this id (e.g. pylint, pyright, ruff-format, trivy)
   --install-only        install the tools and the git hook, then stop
@@ -49,6 +52,8 @@ files=()
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --coverity) mode=coverity ;;
+    --test) mode=tests ;;
     --all) mode=all ;;
     --dir) mode=dir; directory=${2:?--dir needs a folder}; shift ;;
     --staged) mode=staged ;;
@@ -66,6 +71,15 @@ while [ "$#" -gt 0 ]; do
 done
 
 cd -P "$(git rev-parse --show-toplevel)"
+
+if [ "$mode" = coverity ]; then
+  rm -rf .coverity/*
+  coverity capture --dir .coverity/build --project-dir . --disable-build-command-inference
+  cov-analyze --dir .coverity/build/ --security --enable-default --webapp-security --enable-audit-checkers
+  cov-format-errors --dir .coverity/build/ --html-output .coverity/report
+  exit 0
+fi
+
 # shellcheck source=.github/linters/lib/tools.sh
 source .github/linters/lib/tools.sh
 
@@ -78,6 +92,42 @@ if [ "$mode" = dir ]; then
 fi
 
 check_uv_pin
+
+# The tests run in each project's lint environment (.tools/envs/<project>): its locked runtime and dev
+# dependencies, pytest-xdist included, so only uv and those environments are installed, not the linters.
+# Both suites always run, so one run reports every failure.
+if [ "$mode" = tests ]; then
+  lock_tools
+  ensure_project_env "$ROOT/mcp-servers/media-processing"
+  ensure_project_env "$ROOT/mcp-servers/video-curation-search"
+  unlock_tools
+  # video-curation-search's lock test runs the pinned uv from PATH, and skips when it finds none.
+  PATH="$(dirname "$UV"):$PATH"
+
+  # run_tests <project> <default workers> [pytest arguments...]: the project's suite, from its directory.
+  # Past ~16 workers start-up costs more than it saves.
+  run_tests() {
+    local project=$1 workers=${TEST_WORKERS:-$2}
+    shift 2
+    log "$project: pytest${*:+ $*}"
+    # shellcheck disable=SC2086 # $workers is a pytest-xdist option list.
+    (cd "mcp-servers/$project" && "$(project_env_dir "$project")/bin/python" -m pytest "$@" -n $workers)
+  }
+  status=0
+  # media-processing's host-side layers and its lock and manifest checks; integration and fault need the
+  # built image. Its tests also run the Makefile's own targets, so make is needed either way.
+  make_args=(PYTHON="$(project_env_dir media-processing)/bin/python" UV="$UV")
+  [ -z "${TEST_WORKERS:-}" ] || make_args+=(PYTEST_WORKERS="$TEST_WORKERS")
+  log "media-processing: make check-fast"
+  make -C mcp-servers/media-processing check-fast "${make_args[@]}" || status=1
+  run_tests video-curation-search "auto --maxprocesses=16" tests/unit tests/contract || status=1
+  # Each worker that runs an integration test starts its own pgvector container. Two finish about as fast as
+  # eight (the slowest tests set the pace), and eight at once overload the CI runner's Docker daemon: their
+  # removal at session end outlasted the Docker client's 60 s timeout.
+  run_tests video-curation-search 2 tests/integration || status=1
+  exit "$status"
+fi
+
 check_hook_pins
 lock_tools
 ensure_tools_venv

@@ -1,0 +1,7 @@
+# Coverity CLI project configuration (read from --project-dir).
+# tests/ holds deliberate fixtures (fake credentials for leak checks, a 0o777
+# bind-mount dir, SHA-1 cache keys) that are not shipped code; .venv/ is
+# third-party code installed locally; .coverity/ is coverity.sh's own output.
+capture:
+  files:
+    exclude-regex: (.*/)?(tests|\.venv|\.coverity)/.*

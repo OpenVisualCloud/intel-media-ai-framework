@@ -1,5 +1,5 @@
 # Checks run on `git commit` (installed by ./check.sh), by ./check.sh on demand, and in CI
-# (.github/workflows/pre-commit.yml). Every tool's configuration lives in .github/linters/.
+# (.github/workflows/ci.yml). Every tool's configuration lives in .github/linters/.
 #
 # Only the files a change touches are checked, so existing code is brought up to these rules as it is edited;
 # `./check.sh --all` reports the whole repository.

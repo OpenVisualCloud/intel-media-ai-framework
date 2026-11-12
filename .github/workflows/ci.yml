@@ -1,7 +1,7 @@
 # The pre-commit checks (.pre-commit-config.yaml, configured in .github/linters/) on the files a pull request
 # or a push to main changes. ./check.sh installs every tool on first use; the caches below make later runs
-# start in seconds.
-name: pre-commit
+# start in seconds. The same job then runs the mcp-servers test suites (./check.sh --test).
+name: CI
 
 on:
   pull_request:
@@ -12,11 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: pre-commit-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  pre-commit:
+  ci:
+    name: CI
     runs-on: innersource.prod.amr.dind
     timeout-minutes: 30
     steps:
@@ -70,6 +71,26 @@ jobs:
           else
             ./check.sh --from-ref HEAD^ --to-ref HEAD
           fi
+
+      # media-processing's suites run through its Makefile (make check-fast), and some of its tests run the
+      # Makefile's targets themselves; the runner image has no make. -E keeps the proxy variables, which apt
+      # honours; skipping the translation indexes shortens the update.
+      - name: Install make
+        if: ${{ !cancelled() }}
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          if ! command -v make >/dev/null 2>&1; then
+            sudo -E apt-get update -qq -o Acquire::Languages=none
+            sudo -E apt-get install -y -qq --no-install-recommends make
+          fi
+          make --version | head -1
+
+      # Every time and in full, since a change anywhere in a project can break its tests; and even when the
+      # checks above fail, so one run reports both. The project environments it uses are in the .tools cache.
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        run: ./check.sh --test
 
       - name: Save tools and hook environments
         if: always() && steps.tools-cache.outputs.cache-hit != 'true'

@@ -2,10 +2,24 @@
 # Copy .env.example to .env and fill it in first (up.sh does this for you). media-processing's image
 # installs from a hash-verified wheelhouse, so run `make -C media-processing
 # prepare-python-wheels-container` once before building it.
+#
+# Every service drops all capabilities, cannot gain privileges, and runs on a read-only root
+# filesystem with a size-limited tmpfs for what it must write, as the Helm charts do.
 
 services:
   pgvector-db:
     image: pgvector/pgvector:pg16
+    # The image's own postgres user, so the entrypoint needs no root capabilities to chown PGDATA and
+    # step down. A new named volume takes the 999:999 ownership the image gives that directory.
+    user: "999:999"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -24,6 +38,14 @@ services:
   # and exits. A differing checksum fails it, and the server below does not start.
   video-curation-search-schema:
     image: pgvector/pgvector:pg16
+    user: "999:999"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
     depends_on:
       pgvector-db:
         condition: service_healthy
@@ -55,6 +77,13 @@ services:
         http_proxy: ${http_proxy:-}
         https_proxy: ${https_proxy:-}
         no_proxy: ${no_proxy:-}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
     env_file: .env
     environment:
       # PGVECTOR_PASSWORD reuses the single POSTGRES_PASSWORD set in .env.
@@ -104,7 +133,13 @@ services:
       # loopback pair, all at the port below. Publishing on a *different* host port is the one case
       # that still needs the list, because the Host header carries that port. No command either: the
       # image's CMD is this server.
+    # Without capabilities, uid 0 on a rootful daemon cannot write a workspace another user owns, so
+    # the uid has to be the one up.sh writes to .env (`python -m acquisition.identity`).
     user: "${MEDIA_CONTAINER_UID:-0}:${MEDIA_CONTAINER_GID:-0}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     read_only: true
     tmpfs:
       - /tmp:size=256m

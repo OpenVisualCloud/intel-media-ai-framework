@@ -209,9 +209,9 @@ fi
 [[ -r .env ]] || die ".env exists but cannot be read (mode $(stat -c%a .env), owner $(stat -c%U .env)).
        It holds a password and any endpoint key, so it is written at mode 0600 for the user who ran
        this. Run as that user, or remove it and let this run write a new one."
-if grep -q '^POSTGRES_PASSWORD=change-me$' .env; then
-  die ".env still holds the example password, so it came from a hand copy of .env.example or from a run
-       that did not finish. Discard the database it would not match and start clean:
+if grep -Eq '^POSTGRES_PASSWORD=(change-me)?$' .env; then
+  die ".env still holds the example's empty (or older placeholder) password, so it came from a hand
+       copy of .env.example or from a run that did not finish. Discard the database it would not match and start clean:
          docker compose down -v && rm .env
        then run this again."
 fi
