@@ -1,0 +1,36 @@
+// pyright runs once per uv project, with --pythonpath pointing at that project's lint environment (see
+// bin/run-python-tool.sh). Editors (Pylance) read it through the root pyrightconfig.json, which extends it.
+// pyright reads this file as JSON with comments; paths are relative to it.
+//
+// Each execution environment also lists its project's lint environment (.tools/envs/<project>, created by
+// ./check.sh) in extraPaths, so an editor with a single interpreter still resolves each project's own locked
+// dependencies.
+{
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "stubPath": "stubs",
+  // stubs/gi and stubs/gstgva stand in for PyGObject and DL Streamer's bindings, which only the DL Streamer
+  // image provides, so "stub found but no source" is expected for them and is not reported.
+  "reportMissingModuleSource": "none",
+  "executionEnvironments": [
+    {
+      // Mirrors pytest's pythonpath = ["."]: acquisition/, publication/, scripts/ and examples/ import from
+      // the project root.
+      "root": "../../mcp-servers/media-processing",
+      "extraPaths": [
+        "../../mcp-servers/media-processing",
+        "../../mcp-servers/media-processing/src",
+        "../../.tools/envs/media-processing/lib/python3.12/site-packages"
+      ]
+    },
+    {
+      // Mirrors pytest's pythonpath = ["src", "../media-processing/src"].
+      "root": "../../mcp-servers/video-curation-search",
+      "extraPaths": [
+        "../../mcp-servers/video-curation-search/src",
+        "../../mcp-servers/media-processing/src",
+        "../../.tools/envs/video-curation-search/lib/python3.12/site-packages"
+      ]
+    }
+  ]
+}

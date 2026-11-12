@@ -23,6 +23,12 @@ venv/
 
 # Editors and operating systems
 .idea/
-.vscode/
+# Personal VS Code state stays local; the shared editor setup (lint and format with .github/linters) is tracked.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 *.swp
 .DS_Store
+
+# Linters and their environments, installed by ./check.sh
+.tools/

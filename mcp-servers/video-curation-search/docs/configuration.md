@@ -13,7 +13,7 @@ Non-secret settings (hosts, model names) come from
 
 ## Resolution order
 
-```
+```text
 os.environ[KEY]           ← always wins
   └─ config.yaml[KEY]     ← the file at /app/src/search/config.yaml in the image,
      └─ built-in default     which a ConfigMap volume-mounts OVER in Kubernetes
@@ -68,7 +68,7 @@ the pool's waiting queue; see `psycopg_pool.AsyncConnectionPool`). A caller beyo
 `PG_POOL_MAX_SIZE` therefore queues rather than being rejected outright, and within the acquire
 window one replica can serve about
 
-```
+```text
 PG_POOL_MAX_SIZE * (PG_POOL_ACQUIRE_TIMEOUT_S / average_connection_hold_seconds)
 ```
 
@@ -356,7 +356,8 @@ requirements files are hashed exports of that lock: `requirements.txt` is what
 `deploy/Dockerfile` installs (with `--require-hashes --no-deps`), and
 `requirements-dev.txt` adds the test dependencies. After changing a range, or to
 take newer releases within the ranges, regenerate all three with the uv version
-pinned in `pyproject.toml`, from `video-curation-search/`:
+pinned in `../media-processing/.github/bootstrap/requirements-uv.txt`, the repository's
+one uv pin (`pyproject.toml` only sets a minimum), from `video-curation-search/`:
 
 ```bash
 uv lock                      # add --upgrade-package <name> to move one package

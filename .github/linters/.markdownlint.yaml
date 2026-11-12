@@ -1,0 +1,11 @@
+# markdownlint (markdownlint-cli) for every Markdown file.
+default: true
+MD013:
+  line_length: 120
+  tables: false
+  code_blocks: false
+MD024: false
+# The docs write delimiter rows as |---|---|; require each table to be internally consistent instead of
+# padding every pipe.
+MD060:
+  style: consistent

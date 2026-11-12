@@ -1,0 +1,2 @@
+# hadolint for every Dockerfile. Warnings fail the check; info and style findings are reported only.
+failure-threshold: warning

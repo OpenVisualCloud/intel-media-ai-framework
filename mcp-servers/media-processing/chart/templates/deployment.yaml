@@ -99,6 +99,8 @@ spec:
               mountPath: /workspace
             - name: staging
               mountPath: /staging
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: workspace
           hostPath:
@@ -109,3 +111,7 @@ spec:
         - name: staging
           emptyDir:
             sizeLimit: {{ .Values.staging.sizeLimit }}
+        # Writable scratch under the read-only root filesystem (securityContext.readOnlyRootFilesystem).
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmp.sizeLimit }}

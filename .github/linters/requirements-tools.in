@@ -1,0 +1,15 @@
+# The tools environment (.tools/venv). Regenerate requirements-tools.txt from this directory with:
+#   ../../.tools/bin/uv pip compile --universal --python-version 3.12 --generate-hashes \
+#     requirements-tools.in --output-file requirements-tools.txt
+# Dependabot (the uv ecosystem in .github/dependabot.yml) recompiles it the same way.
+
+# pylint and its dependencies at the versions the project lint environments get.
+-c requirements-pylint.txt
+
+pre-commit==4.7.0
+pyright[nodejs]==1.1.414
+pylint==4.1.3
+# For editors (.vscode/settings.json). Their versions follow the hook revisions in .pre-commit-config.yaml, which
+# Dependabot bumps; ./check.sh fails in CI while the two differ.
+ruff==0.17.4
+shellcheck-py==0.11.0.1

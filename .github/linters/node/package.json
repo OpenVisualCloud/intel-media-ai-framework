@@ -1,0 +1,10 @@
+{
+  "//": "The Node.js tools of the pre-commit hooks (markdownlint, oxlint, prettier), installed with `npm ci` from package-lock.json into .tools/node by .github/linters/lib/tools.sh, on the tools environment's Node.js. Regenerate the lock from the repository root with: .tools/venv/lib/python3.12/site-packages/nodejs_wheel/bin/node .tools/venv/lib/python3.12/site-packages/nodejs_wheel/lib/node_modules/npm/bin/npm-cli.js install --package-lock-only --prefix .github/linters/node",
+  "name": "media-ai-framework-linters",
+  "private": true,
+  "dependencies": {
+    "markdownlint-cli": "0.50.0",
+    "oxlint": "1.90.0",
+    "prettier": "3.9.10"
+  }
+}

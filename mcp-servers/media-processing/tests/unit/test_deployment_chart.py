@@ -20,14 +20,17 @@ was established against a live deployment instead.
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
-import subprocess
+
+# Runs deploy.sh --help, this repository's own script, with fixed arguments.
+import subprocess  # nosec B404
+from pathlib import Path
+
+import pytest
+import yaml
 
 from media_mcp import configuration
 from media_mcp.configuration import ConfigurationError, ServerConfiguration
-import pytest
-import yaml
 
 ROOT = Path(__file__).parents[2]
 CHART = ROOT / "chart"
@@ -45,7 +48,9 @@ MOUNT_PATH = re.compile(r"^\s*mountPath:\s*(\S+)\s*$", re.MULTILINE)
 
 
 def values() -> dict:
-    return yaml.safe_load(VALUES.read_text(encoding="utf-8"))
+    loaded = yaml.safe_load(VALUES.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict), f"{VALUES} is not a YAML mapping"
+    return loaded
 
 
 def default_environment() -> dict[str, str]:
@@ -84,8 +89,7 @@ def test_every_variable_the_deployment_sets_is_one_the_server_reads() -> None:
             unknown[str(path.relative_to(ROOT))] = extra
 
     assert not unknown, (
-        "these files name MEDIA_MCP_ variables that src/media_mcp/configuration.py does not define: "
-        f"{unknown}"
+        f"these files name MEDIA_MCP_ variables that src/media_mcp/configuration.py does not define: {unknown}"
     )
 
 
@@ -100,11 +104,14 @@ def test_the_charts_default_environment_starts_a_server(tmp_path: Path) -> None:
     mounts = MOUNT_PATH.findall(DEPLOYMENT_TEMPLATE.read_text(encoding="utf-8"))
     assert mounts, "no mountPath found in the Deployment template; this check has stopped meaning anything"
 
-    environment = dict(default_environment())
+    # Matched against the chart's own values, never a substituted one: tmp_path lives under /tmp, which the
+    # pod also mounts, so matching a rewritten value would rewrite it a second time.
+    chart_environment = default_environment()
+    environment = dict(chart_environment)
     for mount in mounts:
         substitute = tmp_path / mount.lstrip("/")
         substitute.mkdir(parents=True, exist_ok=True)
-        for name, value in environment.items():
+        for name, value in chart_environment.items():
             if value == mount or value.startswith(f"{mount}/"):
                 environment[name] = str(substitute) + value[len(mount) :]
 
@@ -132,9 +139,7 @@ def test_every_directory_variable_names_a_path_the_pod_mounts(tmp_path: Path) ->
         and not any(value == mount or value.startswith(f"{mount}/") for mount in mounts)
     }
 
-    assert not unmounted, (
-        f"these variables name paths the Deployment does not mount ({mounts}): {unmounted}"
-    )
+    assert not unmounted, f"these variables name paths the Deployment does not mount ({mounts}): {unmounted}"
 
 
 def test_one_listening_port_across_the_chart() -> None:
@@ -147,8 +152,7 @@ def test_one_listening_port_across_the_chart() -> None:
     port = str(configured["service"]["targetPort"])
 
     assert default_environment()["MEDIA_MCP_HTTP_PORT"] == port, (
-        "MEDIA_MCP_HTTP_PORT and service.targetPort disagree, so the probes watch a port the server does"
-        " not bind"
+        "MEDIA_MCP_HTTP_PORT and service.targetPort disagree, so the probes watch a port the server does not bind"
     )
     for entry in default_environment()["MEDIA_MCP_HTTP_ALLOWED_HOSTS"].split(","):
         assert entry.rpartition(":")[2] == port, (
@@ -165,9 +169,7 @@ def test_the_deploy_script_keeps_no_copy_of_the_pinned_digest() -> None:
     """
     digests = set(re.findall(r"sha256:[0-9a-f]{64}", DEPLOY_SCRIPT.read_text(encoding="utf-8")))
 
-    assert not digests, (
-        f"deploy.sh names image digests directly ({digests}); read them from {DOCKERFILE.name} instead"
-    )
+    assert not digests, f"deploy.sh names image digests directly ({digests}); read them from {DOCKERFILE.name} instead"
 
 
 def test_the_deploy_script_help_prints_its_header_and_stops() -> None:

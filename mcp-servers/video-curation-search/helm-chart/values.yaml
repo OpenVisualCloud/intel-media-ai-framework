@@ -70,9 +70,11 @@ podAnnotations:
 podSecurityContext:
   runAsNonRoot: true
   fsGroup: 1000
+# The image's filesystem is read-only. The server writes nothing to disk (it was run this way against pgvector,
+# serving MCP calls with no writable path at all); /tmp below is a small scratch for library code that might.
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   runAsNonRoot: true
   runAsUser: 1000
   capabilities:
@@ -119,8 +121,14 @@ volumeMounts:
     mountPath: /app/src/search/config.yaml
     subPath: config.yaml
     readOnly: true
+  - name: tmp
+    mountPath: /tmp
 
 volumes:
   - name: config
     configMap:
       name: video-curation-search-mcp-config
+  # Writable scratch under the read-only root filesystem (securityContext.readOnlyRootFilesystem).
+  - name: tmp
+    emptyDir:
+      sizeLimit: 64Mi

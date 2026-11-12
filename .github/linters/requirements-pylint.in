@@ -1,0 +1,5 @@
+# pylint for every lint environment. Regenerate requirements-pylint.txt from this directory with:
+#   ../../.tools/bin/uv pip compile --universal --python-version 3.12 --generate-hashes \
+#     requirements-pylint.in --output-file requirements-pylint.txt
+# Dependabot (the uv ecosystem in .github/dependabot.yml) recompiles it the same way.
+pylint==4.1.3

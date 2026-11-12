@@ -1,11 +1,12 @@
 import ast
 import fnmatch
 import re
-import subprocess
+
+# The checks here run this repository's own make targets and scripts, with fixed arguments.
+import subprocess  # nosec B404
 import sys
 import tomllib
 from pathlib import Path
-
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
 #: The image recipe sits in `deploy/` beside the rest of the deployment, while the build context stays
@@ -14,8 +15,8 @@ REPOSITORY_ROOT = Path(__file__).parents[2]
 DOCKERFILE = REPOSITORY_ROOT / "deploy" / "Dockerfile"
 
 # Repository roots that are deliberately not runtime code: host-side acquisition tooling, worked
-# examples, generated documents, and the build-time registry that generates them. Each is a deliverable or a tool, none may
-# reach a wheel or image consumer, and none may be imported by production code.
+# examples, generated documents, and the build-time registry that generates them. Each is a deliverable
+# or a tool, none may reach a wheel or image consumer, and none may be imported by production code.
 #
 # `examples/` is here for the same reason `publication/` is: neither may be *imported* by `media_mcp`
 # and neither may be copied into the image. `serve-example-http` bind-mounts it read-only at
@@ -46,18 +47,14 @@ def test_production_package_and_image_exclude_example_and_build_time_code() -> N
         imported_roots: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
-                imported_roots.update(
-                    name.name.partition(".")[0] for name in node.names
-                )
+                imported_roots.update(name.name.partition(".")[0] for name in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module is not None:
                 imported_roots.add(node.module.partition(".")[0])
         # A production import of a non-shipped root would drag it back into the wheel, or break at
         # runtime because it is not there.
         assert not imported_roots & NON_SHIPPED_ROOTS, path.relative_to(REPOSITORY_ROOT)
 
-    pyproject = tomllib.loads(
-        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
+    pyproject = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     wheel_packages = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
     assert wheel_packages == ["src/media_mcp"]
     # The equality pins today's value; this states the property that must survive any change to it,
@@ -88,12 +85,8 @@ def test_python_dependencies_are_locked_and_installed_from_hashed_offline_cache(
     assert manifest_path.is_file()
     assert "--hash=sha256:" in manifest_path.read_text(encoding="utf-8")
 
-    pyproject = tomllib.loads(
-        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
-    assert any(
-        dependency.startswith("anyio") for dependency in pyproject["project"]["dependencies"]
-    )
+    pyproject = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert any(dependency.startswith("anyio") for dependency in pyproject["project"]["dependencies"])
     assert "numpy==2.2.0" in pyproject["project"]["dependencies"]
 
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
@@ -129,9 +122,7 @@ def test_opencv_is_exactly_pinned_noticed_and_scipy_stays_out() -> None:
     Coexistence with the image's own OpenCV, which DL Streamer loads from `/opt/opencv`, is the
     integration node `tests/integration/test_track_objects.py::test_cv2_and_gvadetect_share_one_process`.
     """
-    pyproject = tomllib.loads(
-        (REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )
+    pyproject = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     dependencies = pyproject["project"]["dependencies"]
     assert OPENCV_REQUIREMENT in dependencies
     names = {re.split(r"[<>=!~\[ ;]", dependency, maxsplit=1)[0].lower() for dependency in dependencies}
@@ -197,11 +188,7 @@ def _makefile_variable(makefile: str, name: str) -> str:
 
 def _ignore_patterns(name: str) -> list[str]:
     lines = (REPOSITORY_ROOT / name).read_text(encoding="utf-8").splitlines()
-    return [
-        line.strip().rstrip("/")
-        for line in lines
-        if line.strip() and not line.startswith("#")
-    ]
+    return [line.strip().rstrip("/") for line in lines if line.strip() and not line.startswith("#")]
 
 
 #: A wheel the test seeds into the wheelhouse before running a preparation, standing for "the working
@@ -210,9 +197,7 @@ def _ignore_patterns(name: str) -> list[str]:
 SEEDED_WHEEL = "seeded_stale-0.1-py3-none-any.whl"
 
 
-def _run_preparation(
-    workspace: Path, *overrides: str, python: str
-) -> subprocess.CompletedProcess[str]:
+def _run_preparation(workspace: Path, *overrides: str, python: str) -> subprocess.CompletedProcess[str]:
     """`make prepare-python-wheels` over a copy of the Makefile, with pip replaced by a stub.
 
     `PYTHON=/bin/true` is a download that reports success and writes nothing; `PYTHON=/bin/false` is one
@@ -240,9 +225,7 @@ def _run_preparation(
 def _wheelhouse_workspace(workspace: Path, wheelhouse: Path) -> None:
     """The Makefile, manifests it can read, and a wheelhouse already holding a wheel."""
     workspace.mkdir(parents=True, exist_ok=True)
-    (workspace / "Makefile").write_text(
-        (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8"), encoding="utf-8"
-    )
+    (workspace / "Makefile").write_text((REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8"), encoding="utf-8")
     (workspace / "requirements-deploy.txt").write_text("nothing==1.0\n", encoding="utf-8")
     (workspace / "requirements-build.txt").write_text("nothing-else==1.0\n", encoding="utf-8")
     wheelhouse.mkdir(parents=True)
@@ -274,28 +257,21 @@ def test_preparation_publishes_only_a_download_that_finished(tmp_path: Path) -> 
         ("trailing slash", (f"WHEELHOUSE={tmp_path / 'trailing' / '.wheels'}/",)),
     ):
         workspace = tmp_path / label.replace(" ", "-")
-        wheelhouse = (
-            Path(overrides[0].split("=", 1)[1]) if overrides else workspace / ".wheels"
-        )
+        wheelhouse = Path(overrides[0].split("=", 1)[1]) if overrides else workspace / ".wheels"
         _wheelhouse_workspace(workspace, wheelhouse)
 
         failed = _run_preparation(workspace, *overrides, python="/bin/false")
         assert failed.returncode != 0, f"{label}: a failing pip reported success"
         assert (wheelhouse / SEEDED_WHEEL).is_file(), (
-            f"{label}: a failed download destroyed the wheelhouse the host already had"
-            f"\n{failed.stdout}{failed.stderr}"
+            f"{label}: a failed download destroyed the wheelhouse the host already had\n{failed.stdout}{failed.stderr}"
         )
         assert not (wheelhouse / ".manifest-digest").exists(), (
             f"{label}: a failed download published a completion stamp"
         )
 
         published = _run_preparation(workspace, *overrides, python="/bin/true")
-        assert published.returncode == 0, (
-            f"{label}: publishing failed\n{published.stdout}{published.stderr}"
-        )
-        assert (wheelhouse / ".manifest-digest").is_file(), (
-            f"{label}: a finished download left no completion stamp"
-        )
+        assert published.returncode == 0, f"{label}: publishing failed\n{published.stdout}{published.stderr}"
+        assert (wheelhouse / ".manifest-digest").is_file(), f"{label}: a finished download left no completion stamp"
         assert not (wheelhouse / SEEDED_WHEEL).exists(), (
             f"{label}: the wheelhouse accumulated instead of being replaced"
         )
@@ -379,9 +355,7 @@ def _run_manifest_check(
 ) -> subprocess.CompletedProcess[str]:
     workspace = tmp_path / "manifests"
     workspace.mkdir(exist_ok=True)
-    (workspace / "Makefile").write_text(
-        (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8"), encoding="utf-8"
-    )
+    (workspace / "Makefile").write_text((REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8"), encoding="utf-8")
     (workspace / "requirements-deploy.txt").write_text(deploy, encoding="utf-8")
     (workspace / "requirements-build.txt").write_text(build, encoding="utf-8")
     return subprocess.run(
@@ -438,9 +412,7 @@ fi
     python.chmod(0o755)
     workspace = tmp_path / "package"
     workspace.mkdir()
-    (workspace / "Makefile").write_text(
-        (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8"), encoding="utf-8"
-    )
+    (workspace / "Makefile").write_text((REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8"), encoding="utf-8")
     completed = subprocess.run(
         [
             "make",
@@ -472,9 +444,7 @@ def test_every_program_that_writes_the_wheelhouse_shares_one_policy() -> None:
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
     deploy_script = (REPOSITORY_ROOT / "deploy.sh").read_text(encoding="utf-8")
 
-    resolution = re.search(
-        r"^WHEEL_RESOLUTION := (.*?)(?=\n[^\t])", makefile, re.MULTILINE | re.DOTALL
-    )
+    resolution = re.search(r"^WHEEL_RESOLUTION := (.*?)(?=\n[^\t])", makefile, re.MULTILINE | re.DOTALL)
     assert resolution, "WHEEL_RESOLUTION is no longer a multi-line := assignment"
     for flag in re.findall(r"--[\w-]+(?:[= ][\w.:_]+)?", resolution.group(1)):
         assert flag in deploy_script, f"deploy.sh does not carry {flag}"
@@ -510,9 +480,7 @@ def test_both_ignore_files_cover_the_scratch_a_preparation_can_leave() -> None:
     scratch_names: list[str] = []
     for variable in ("WHEELHOUSE_STAGING", "WHEELHOUSE_PREVIOUS"):
         for wheelhouse_name in (wheelhouse, OVERRIDDEN_WHEELHOUSE_NAME):
-            derived = _makefile_variable(makefile, variable).replace(
-                "$(WHEELHOUSE)", wheelhouse_name
-            )
+            derived = _makefile_variable(makefile, variable).replace("$(WHEELHOUSE)", wheelhouse_name)
             # `$(abspath …)` is what strips a trailing slash so staging stays a sibling; for the name
             # an ignore file matches, unwrap it.
             derived = re.sub(r"\$\(abspath ([^)]*)\)", r"\1", derived)
@@ -528,24 +496,38 @@ def test_both_ignore_files_cover_the_scratch_a_preparation_can_leave() -> None:
 
     build_context_patterns = _ignore_patterns(".dockerignore")
     for visible in (wheelhouse, OVERRIDDEN_WHEELHOUSE_NAME):
-        assert not any(
-            fnmatch.fnmatchcase(visible, pattern) for pattern in build_context_patterns
-        ), f".dockerignore hides {visible}, which the image build installs from"
+        assert not any(fnmatch.fnmatchcase(visible, pattern) for pattern in build_context_patterns), (
+            f".dockerignore hides {visible}, which the image build installs from"
+        )
 
 
 def test_the_uv_bootstrap_is_pinned_and_hash_verified() -> None:
-    # The documented local setup installs uv from this file with `--require-hashes`.
-    bootstrap = (
-        REPOSITORY_ROOT / ".github" / "bootstrap" / "requirements-uv.txt"
-    ).read_text(encoding="utf-8")
-    assert "uv==0.12.3" in bootstrap
+    """The one uv pin: exact and hashed, and at or above the floor pyproject.toml requires.
+
+    Developers install uv from this file with `--require-hashes`, and .github/linters/lib/tools.sh installs
+    the same wheel for the repository's checks. `[tool.uv] required-version` is only a floor, so this is
+    where a Dependabot bump lands, and the floor is what it must not fall below.
+    """
+    bootstrap = (REPOSITORY_ROOT / ".github" / "bootstrap" / "requirements-uv.txt").read_text(encoding="utf-8")
+    pin = re.search(r"^uv==(?P<version>\d+(?:\.\d+)*) \\$", bootstrap, re.MULTILINE)
+    assert pin, "requirements-uv.txt must pin uv exactly: uv==<version> followed by its hashes"
     assert re.search(r"--hash=sha256:[0-9a-f]{64}", bootstrap)
+
+    pyproject = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    required = pyproject["tool"]["uv"]["required-version"]
+    floor = re.fullmatch(r">=(?P<version>\d+(?:\.\d+)*)", required)
+    assert floor, f"[tool.uv] required-version must be a floor (>=X.Y.Z), not {required!r}"
+
+    def version(text: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in text.split("."))
+
+    assert version(pin["version"]) >= version(floor["version"]), (
+        f"requirements-uv.txt pins uv {pin['version']}, below the {required} pyproject.toml requires"
+    )
 
 
 def test_pep517_build_uses_locked_hash_checked_offline_graph() -> None:
-    build_manifest = (REPOSITORY_ROOT / "requirements-build.txt").read_text(
-        encoding="utf-8"
-    )
+    build_manifest = (REPOSITORY_ROOT / "requirements-build.txt").read_text(encoding="utf-8")
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
 
     assert re.search(r"^hatchling==[^\s]+ \\", build_manifest, re.MULTILINE)
@@ -574,9 +556,7 @@ def test_assumed_external_shapes_stay_in_their_own_binding_module() -> None:
             continue
         if interim_name.search(path.read_text(encoding="utf-8")):
             offenders.append(str(relative))
-    assert not offenders, (
-        "assumed external shapes leaked outside their binding modules: " + ", ".join(offenders)
-    )
+    assert not offenders, "assumed external shapes leaked outside their binding modules: " + ", ".join(offenders)
 
     # Within `integrations/`, each assumed shape belongs to exactly one service package.
     integrations = production_root / "integrations"
@@ -586,9 +566,9 @@ def test_assumed_external_shapes_stay_in_their_own_binding_module() -> None:
         # Every import syntax, not only the prevailing one: `from ...ws3_2_vlm import contract as x`
         # and `import media_mcp.integrations.ws3_2_vlm.contract` reach the same shapes.
         source = path.read_text(encoding="utf-8")
-        referenced = set(
-            re.findall(r"from media_mcp\.integrations\.(\w+)(?:\.\w+)* import", source)
-        ) | set(re.findall(r"import media_mcp\.integrations\.(\w+)", source))
+        referenced = set(re.findall(r"from media_mcp\.integrations\.(\w+)(?:\.\w+)* import", source)) | set(
+            re.findall(r"import media_mcp\.integrations\.(\w+)", source)
+        )
         for module in sorted(referenced - {owner, "_external_mcp"}):
             cross_package.append(f"{path.relative_to(REPOSITORY_ROOT)} imports {module}")
     assert not cross_package, "; ".join(cross_package)

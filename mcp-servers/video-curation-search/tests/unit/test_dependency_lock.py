@@ -8,7 +8,9 @@ hashed pin of what the lock says, and the Dockerfile must install only those fil
 
 import re
 import shutil
-import subprocess
+
+# Runs the pinned uv with fixed arguments, to compare the lock and exports with what it writes.
+import subprocess  # nosec B404
 import tomllib
 from pathlib import Path
 
@@ -135,7 +137,7 @@ def test_every_declared_range_is_satisfied_by_the_locked_version(requirements):
 
 
 def test_the_mcp_pair_stays_pinned_exactly():
-    declared = {
+    declared: dict[str, str] = {
         canonicalize_name(Requirement(line).name): str(Requirement(line).specifier)
         for line in PYPROJECT["project"]["dependencies"]
     }
@@ -146,9 +148,7 @@ def test_the_mcp_pair_stays_pinned_exactly():
 
 def test_the_image_installs_only_the_hashed_runtime_export():
     dockerfile = DOCKERFILE.read_text()
-    (install,) = [
-        line for line in dockerfile.split("RUN ")[1:] if "pip install" in line
-    ]
+    (install,) = [line for line in dockerfile.split("RUN ")[1:] if "pip install" in line]
 
     assert "COPY requirements.txt ." in dockerfile
     assert "--require-hashes" in install
@@ -157,13 +157,19 @@ def test_the_image_installs_only_the_hashed_runtime_export():
     assert "pip check" in dockerfile
 
 
+#: The repository's one uv pin. pyproject.toml's [tool.uv] required-version is only a floor, so the uv that
+#: regenerates the exports, and whose output they must match, is the one pinned here.
+UV_BOOTSTRAP = ROOT.parent / "media-processing" / ".github" / "bootstrap" / "requirements-uv.txt"
+
+
 def _pinned_uv() -> str | None:
     uv = shutil.which("uv")
     if uv is None:
         return None
-    required = PYPROJECT["tool"]["uv"]["required-version"].removeprefix("==")
-    version = subprocess.run([uv, "--version"], capture_output=True, text=True).stdout.split()
-    return uv if version[1:2] == [required] else None
+    pin = re.search(r"^uv==(\S+) ", UV_BOOTSTRAP.read_text(), re.MULTILINE)
+    assert pin, f"{UV_BOOTSTRAP} has no uv==<version> pin"
+    version = subprocess.run([uv, "--version"], capture_output=True, text=True, check=False).stdout.split()
+    return uv if version[1:2] == [pin.group(1)] else None
 
 
 def _without_header(text: str) -> str:
@@ -176,15 +182,21 @@ def test_the_lock_is_current_and_the_exports_are_regenerated_from_it():
         pytest.skip("needs the pinned uv on PATH to resolve pyproject.toml against uv.lock")
 
     check = subprocess.run(
-        [uv, "lock", "--check", "--offline"], cwd=ROOT, capture_output=True, text=True,
+        [uv, "lock", "--check", "--offline"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert check.returncode == 0, check.stderr
 
     for path, flags in ((RUNTIME_EXPORT, ["--no-dev"]), (DEV_EXPORT, [])):
         export = subprocess.run(
-            [uv, "export", "--locked", "--offline", *flags, "--no-emit-project",
-             "--format", "requirements.txt"],
-            cwd=ROOT, capture_output=True, text=True,
+            [uv, "export", "--locked", "--offline", *flags, "--no-emit-project", "--format", "requirements.txt"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         assert export.returncode == 0, export.stderr
         assert _without_header(path.read_text()) == _without_header(export.stdout), path.name

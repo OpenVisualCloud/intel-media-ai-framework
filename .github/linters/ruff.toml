@@ -1,0 +1,26 @@
+# Ruff replaces black (`ruff format`), isort (rule set I) and flake8 (E, W, F, C90) for the whole repository.
+# The pre-commit hooks pass this file with --config, so it applies to every Python file regardless of the
+# nearest pyproject.toml. `make lint-python` in mcp-servers/media-processing keeps using that project's own
+# [tool.ruff] table.
+line-length = 120
+target-version = "py312"
+
+[format]
+quote-style = "double"
+indent-style = "space"
+
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "C90", # mccabe complexity
+    "I",   # isort
+]
+
+[lint.mccabe]
+# Ruff's default, which is the limit mcp-servers/media-processing/pyproject.toml sets for new code.
+max-complexity = 15
+
+[lint.isort]
+known-first-party = ["media_mcp", "search", "acquisition", "publication", "scripts", "examples"]

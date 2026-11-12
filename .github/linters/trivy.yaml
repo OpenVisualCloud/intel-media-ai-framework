@@ -1,0 +1,22 @@
+# trivy filesystem scan of the repository: dependency vulnerabilities in the lock and requirements files,
+# committed secrets, and Dockerfile, Helm and Compose misconfigurations. Accepted findings go in .trivyignore.
+severity:
+  - HIGH
+  - CRITICAL
+exit-code: 1
+scan:
+  scanners:
+    - vuln
+    - secret
+    - misconfig
+  skip-dirs:
+    - .tools
+    - "**/.venv"
+    - "**/node_modules"
+  # trivy's pip analyzer reads only files named exactly requirements.txt. This repository's pinned, hashed
+  # requirements files have other names (requirements-deploy.txt is what the media-processing image installs),
+  # so every requirements*.txt is read as one. The .in files are unpinned inputs, compiled into those .txt files.
+  file-patterns:
+    - "pip:(^|/)requirements[^/]*\\.txt$"
+vulnerability:
+  ignore-unfixed: true

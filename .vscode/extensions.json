@@ -1,0 +1,19 @@
+{
+  // The editor counterparts of the pre-commit hooks; .vscode/settings.json points them at .github/linters/.
+  "recommendations": [
+    "charliermarsh.ruff",
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.pylint",
+    "DavidAnson.vscode-markdownlint",
+    "oxc.oxc-vscode",
+    "esbenp.prettier-vscode",
+    "timonwong.shellcheck",
+    "exiasr.hadolint"
+  ],
+  "unwantedRecommendations": [
+    "ms-python.black-formatter",
+    "ms-python.flake8",
+    "ms-python.isort"
+  ]
+}

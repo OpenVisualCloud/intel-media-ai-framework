@@ -1,0 +1,95 @@
+{
+  // Lint and format with the same tools, versions and configuration files as the pre-commit hooks
+  // (.pre-commit-config.yaml, .github/linters/). Run ./check.sh --install-only once first: it creates the
+  // .tools/ binaries and environments referenced below. The extensions are listed in extensions.json.
+
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "files.trimFinalNewlines": true,
+
+  // Python: ruff formats (black style) and sorts imports on save; ruff, pylint and Pylance (pyright) report.
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.ruff": "explicit",
+      "source.organizeImports.ruff": "explicit"
+    },
+    "editor.rulers": [120]
+  },
+  "python.defaultInterpreterPath": "${workspaceFolder}/.tools/venv/bin/python",
+  "ruff.path": ["${workspaceFolder}/.tools/venv/bin/ruff"],
+  "ruff.configuration": "${workspaceFolder}/.github/linters/ruff.toml",
+  // Like the hook's --config: ignore the [tool.ruff] tables in the projects' pyproject.toml files.
+  "ruff.configurationPreference": "editorOnly",
+  // The wrapper runs pylint in the owning uv project's lint environment and relaxes test-code rules, as the
+  // hook does.
+  "pylint.path": ["${workspaceFolder}/.github/linters/bin/run-python-tool.sh", "pylint"],
+  "pylint.args": ["--rcfile=${workspaceFolder}/.github/linters/.pylintrc"],
+  // Pylance reads the root pyrightconfig.json, which extends .github/linters/pyrightconfig.json.
+  "python.analysis.diagnosticMode": "openFilesOnly",
+  // ruff and pylint own formatting and lint; these extensions would apply other configurations (black is
+  // already replaced as the Python formatter above).
+  "flake8.enabled": false,
+  "isort.check": false,
+
+  // Markdown: markdownlint fixes what it can on save and reports the rest.
+  "[markdown]": {
+    "editor.defaultFormatter": "DavidAnson.vscode-markdownlint",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.markdownlint": "explicit"
+    },
+    "editor.rulers": [120]
+  },
+  "markdownlint.configFile": "./.github/linters/.markdownlint.yaml",
+
+  // TypeScript and JavaScript: prettier formats on save; oxlint reports as you type; tsc (Pylance's counterpart)
+  // is VS Code's own TypeScript service, which reads each project's tsconfig.json.
+  "[typescript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true,
+    "editor.rulers": [120]
+  },
+  "[typescriptreact]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true,
+    "editor.rulers": [120]
+  },
+  "[javascript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true
+  },
+  "[javascriptreact]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true
+  },
+  // The prettier extension resolves these against the workspace folder.
+  "prettier.configPath": ".github/linters/.prettierrc.json",
+  "prettier.prettierPath": "./.tools/node/node_modules/prettier",
+  "oxc.configPath": "${workspaceFolder}/.github/linters/.oxlintrc.json",
+  "oxc.path.oxlint": "${workspaceFolder}/.tools/node/node_modules/.bin/oxlint",
+  "oxc.path.node": "${workspaceFolder}/.tools/venv/lib/python3.12/site-packages/nodejs_wheel/bin/node",
+  // The oxc extension also bundles a formatter (oxfmt); prettier is the formatter here.
+  "oxc.enable.oxfmt": false,
+
+  // Shell and Dockerfiles: reported only, with the hooks' shellcheck and hadolint.
+  // native: the default WASM runtime ignores executablePath and cannot read .github/linters/.shellcheckrc.
+  "shellcheck.runtime": "native",
+  "shellcheck.executablePath": "${workspaceFolder}/.tools/venv/bin/shellcheck",
+  "shellcheck.customArgs": ["--rcfile=${workspaceFolder}/.github/linters/.shellcheckrc"],
+  "shellcheck.useWorkspaceRootAsCwd": true,
+  // The hadolint extension does not expand ${workspaceFolder}; it runs from the workspace root instead.
+  "hadolint.hadolintPath": "./.tools/bin/hadolint",
+  "hadolint.cliOptions": ["--no-color", "--config", ".github/linters/.hadolint.yaml"],
+
+  "files.associations": {
+    "pyrightconfig.json": "jsonc"
+  },
+  "search.exclude": {
+    ".tools/**": true
+  },
+  "files.watcherExclude": {
+    "**/.tools/**": true
+  }
+}

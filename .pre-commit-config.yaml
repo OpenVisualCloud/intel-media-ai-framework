@@ -1,0 +1,118 @@
+# Checks run on `git commit` (installed by ./check.sh), by ./check.sh on demand, and in CI
+# (.github/workflows/pre-commit.yml). Every tool's configuration lives in .github/linters/.
+#
+# Only the files a change touches are checked, so existing code is brought up to these rules as it is edited;
+# `./check.sh --all` reports the whole repository.
+minimum_pre_commit_version: "4.0.0"
+default_install_hook_types: [pre-commit]
+default_language_version:
+  python: python3.12
+
+repos:
+  # Python formatting (black-compatible), import order (isort) and flake8's pycodestyle/pyflakes/mccabe rules.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff-check
+        name: ruff check (flake8 + isort rules)
+        args: [--config, .github/linters/ruff.toml, --no-fix]
+      - id: ruff-format
+        name: ruff format (black)
+        args: [--config, .github/linters/ruff.toml, --check]
+
+  # Security lint with the IPAS-required test set.
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.9.4
+    hooks:
+      - id: bandit
+        args: [-c, .github/linters/bandit.config, --quiet]
+        exclude: (^|/)tests/
+
+  # pylint and pyright run in the owning uv project's locked environment, and pylint relaxes a few rules for
+  # test code; see the wrapper for both.
+  - repo: local
+    hooks:
+      - id: pylint
+        name: pylint
+        language: script
+        entry: .github/linters/bin/run-python-tool.sh pylint
+        args: [--rcfile=.github/linters/.pylintrc, --]
+        types: [python]
+        require_serial: true
+      - id: pyright
+        name: pyright
+        language: script
+        entry: .github/linters/bin/run-python-tool.sh pyright
+        args: [--project=.github/linters/pyrightconfig.json, --]
+        types_or: [python, pyi]
+        exclude: ^\.github/linters/stubs/
+        require_serial: true
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: [--rcfile=.github/linters/.shellcheckrc]
+
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: v2.15.1
+    hooks:
+      - id: hadolint
+        args: [--config, .github/linters/.hadolint.yaml]
+
+  # The Node.js tools (markdownlint-cli, oxlint, prettier) run on the tools environment's Node.js from one
+  # locked npm install (.github/linters/node), not through pre-commit's node support, whose downloaded
+  # Node.js needs libatomic (missing on the CI runner).
+  - repo: local
+    hooks:
+      - id: markdownlint
+        name: markdownlint
+        language: script
+        entry: .github/linters/bin/run-node-tool.sh markdownlint
+        args: [--config, .github/linters/.markdownlint.yaml]
+        types: [markdown]
+        require_serial: true
+
+      # TypeScript and JavaScript: lint (oxlint), format (prettier: it rewrites the files and
+      # the run fails so the change is reviewed), and type-check (tsc -b, per project, with the project's own
+      # TypeScript and dependencies).
+      - id: oxlint
+        name: oxlint
+        language: script
+        entry: .github/linters/bin/run-node-tool.sh oxlint
+        args: [--config, .github/linters/.oxlintrc.json]
+        types_or: [ts, tsx, javascript, jsx]
+        require_serial: true
+      - id: prettier
+        name: prettier
+        language: script
+        entry: .github/linters/bin/run-node-tool.sh prettier
+        args: [--config, .github/linters/.prettierrc.json, --write, --log-level, warn]
+        types_or: [ts, tsx, javascript, jsx]
+        require_serial: true
+      - id: tsc
+        name: tsc (type check)
+        language: script
+        entry: .github/linters/bin/run-tsc.sh
+        types_or: [ts, tsx]
+        require_serial: true
+
+  # Vulnerabilities, secrets and misconfigurations. trivy scans the whole repository, so it runs only when a
+  # dependency manifest, container or deployment file, or its own configuration changes.
+  - repo: local
+    hooks:
+      - id: trivy
+        name: trivy (vuln, secret, misconfig)
+        language: script
+        entry: .github/linters/bin/run-trivy.sh
+        pass_filenames: false
+        require_serial: true
+        files: >-
+          (?x)(
+            (^|/)uv\.lock$
+            | (^|/)requirements[^/]*\.txt$
+            | (^|/)Dockerfile[^/]*$
+            | (^|/)docker-compose[^/]*\.ya?ml$
+            | (^|/)(chart|helm-chart)/
+            | ^\.github/linters/(trivy\.yaml|\.trivyignore)$
+          )

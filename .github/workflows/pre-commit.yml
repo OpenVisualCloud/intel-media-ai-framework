@@ -1,0 +1,93 @@
+# The pre-commit checks (.pre-commit-config.yaml, configured in .github/linters/) on the files a pull request
+# or a push to main changes. ./check.sh installs every tool on first use; the caches below make later runs
+# start in seconds.
+name: pre-commit
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pre-commit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    runs-on: innersource.prod.amr.dind
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The changed files are computed against the base branch or the previous push, so history is needed.
+          fetch-depth: 0
+
+      - name: Today's date (trivy database cache key)
+        id: date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      # Restored and saved as separate steps so the caches are saved even when the checks fail; a failing
+      # check is the normal case on a pull request under review.
+      - name: Restore tools and hook environments
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools
+            !.tools/cache/trivy
+            ~/.cache/pre-commit
+            ~/.cache/uv
+            ~/.cache/pyright-python
+            ~/.local/share/uv/python
+            ~/.npm
+          key: >-
+            checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml',
+            '.github/linters/requirements-*.txt', '.github/linters/node/package-lock.json',
+            '.github/linters/lib/tools.sh', 'mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt',
+            'mcp-servers/*/uv.lock', 'mcp-servers/*/pyproject.toml') }}
+
+      - name: Restore the trivy vulnerability database
+        id: trivy-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ steps.date.outputs.date }}
+          restore-keys: trivy-db-${{ runner.os }}-
+
+      - name: Run the checks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            ./check.sh --from-ref "origin/$BASE_REF" --to-ref HEAD
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            ./check.sh --from-ref "$BEFORE" --to-ref HEAD
+          else
+            ./check.sh --from-ref HEAD^ --to-ref HEAD
+          fi
+
+      - name: Save tools and hook environments
+        if: always() && steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools
+            !.tools/cache/trivy
+            ~/.cache/pre-commit
+            ~/.cache/uv
+            ~/.cache/pyright-python
+            ~/.local/share/uv/python
+            ~/.npm
+          key: ${{ steps.tools-cache.outputs.cache-primary-key }}
+
+      - name: Save the trivy vulnerability database
+        if: always() && steps.trivy-cache.outputs.cache-hit != 'true' && hashFiles('.tools/cache/trivy/db/*') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/cache/trivy
+          key: ${{ steps.trivy-cache.outputs.cache-primary-key }}

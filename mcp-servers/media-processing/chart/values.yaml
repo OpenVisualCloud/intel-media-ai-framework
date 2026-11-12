@@ -80,9 +80,11 @@ podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
   fsGroup: 1000
+# The image's filesystem is read-only, as `make serve-http` runs it: everything the server writes goes to the
+# workspace, the staging volume, or the scratch /tmp below.
 securityContext:
   allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
   runAsNonRoot: true
   runAsUser: 1000
   capabilities:
@@ -113,6 +115,11 @@ workspace:
 # keeps it out of the workspace, where a staged file would be visible to anything reading artifacts.
 staging:
   sizeLimit: 8Gi
+
+# /tmp, the only other path the server and its libraries write to, which a read-only root filesystem would
+# otherwise refuse. The same 256 MiB `make serve-http` gives it; staged sources do not land here (see staging).
+tmp:
+  sizeLimit: 256Mi
 
 # Defaults for a bare `helm install`. deploy.sh replaces this whole list, because Helm's `--set`
 # substitutes an entire array rather than merging into it: it fills in MEDIA_MCP_HTTP_ALLOWED_HOSTS,

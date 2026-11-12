@@ -1,0 +1,38 @@
+# pylint for every Python file in the repository. It runs inside the owning uv project's lint environment
+# (see .github/linters/bin/run-python-tool.sh), so imports resolve as they do in that project's tests.
+# Formatting, import order and unused imports are ruff's job (ruff.toml) and are disabled here.
+
+[MAIN]
+py-version=3.12
+jobs=0
+# Do not keep score history in ~/.cache/pylint; the score is not a gate.
+persistent=no
+# PyGObject (gi) and DL Streamer's bindings (gstgva) come from the DL Streamer image, not from PyPI.
+ignored-modules=gi,gstgva
+
+[FORMAT]
+max-line-length=120
+
+[DESIGN]
+# pylint's defaults (max-args=5, max-branches=12, max-statements=50, ...) apply: they are the limits that
+# mcp-servers/media-processing/pyproject.toml holds new code to.
+
+[SIMILARITIES]
+min-similarity-lines=10
+
+[MESSAGES CONTROL]
+disable=
+    missing-module-docstring,
+    missing-class-docstring,
+    missing-function-docstring,
+    too-few-public-methods,
+    # Covered by ruff:
+    line-too-long,
+    trailing-whitespace,
+    missing-final-newline,
+    trailing-newlines,
+    multiple-statements,
+    wrong-import-order,
+    wrong-import-position,
+    ungrouped-imports,
+    unused-import,

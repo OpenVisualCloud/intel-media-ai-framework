@@ -1,0 +1,5 @@
+// Editors (Pylance, pyright language server) only read a pyright configuration at the workspace root; the
+// configuration itself lives with the other linters.
+{
+  "extends": ".github/linters/pyrightconfig.json"
+}

@@ -1,0 +1,2 @@
+# Findings trivy should not report, one ID per line (CVE-…, AVD-…/misconfiguration IDs, or secret rule IDs).
+# Give every entry a comment saying why it is accepted and when it should be revisited.
