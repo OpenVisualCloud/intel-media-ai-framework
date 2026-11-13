@@ -1,0 +1,297 @@
+diff --git a/docker/docker-compose.yml b/docker/docker-compose.yml
+index 4368d40..7e16eac 100644
+--- a/docker/docker-compose.yml
++++ b/docker/docker-compose.yml
+@@ -56,7 +56,8 @@ services:
+       - SETGID
+       - SETUID
+     ports:
+-      - "5432:5432"
++      # IMF: loopback only; the MCP search server reaches it over agentic-net.
++      - "127.0.0.1:5432:5432"
+     environment:
+       POSTGRES_USER: postgres
+       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+diff --git a/docker/scripts/generate-docker-compose.sh b/docker/scripts/generate-docker-compose.sh
+index 2d299a7..c3a43ad 100755
+--- a/docker/scripts/generate-docker-compose.sh
++++ b/docker/scripts/generate-docker-compose.sh
+@@ -17,7 +17,7 @@ CONFIG_FILE="${DOCKER_DIR}/config.cfg"
+ MODEL_CONFIGS="${DOCKER_DIR}/model-configs.yaml"
+ OUTPUT_FILE="${DOCKER_DIR}/docker-compose.vllm.yml"
+ 
+-VLLM_IMAGE="vllm/vllm-openai-cpu:v0.24.0"
++VLLM_IMAGE="vllm/vllm-openai-cpu:v0.28.0"
+ BASE_PORT=2080
+ 
+ MODEL_ARRAY=()
+@@ -347,7 +347,8 @@ $(get_speculative_args "$model_id")
+     ports:
+       - "${port}:8000"
+     volumes:
+-      - vllm-model-cache-${index}:/root/.cache/huggingface
++      # IMF: one cache per model, so a changed model list does not re-download into another model's volume.
++      - vllm-model-cache-${served_name}:/root/.cache/huggingface
+ $(get_model_volumes "$model_id")
+     shm_size: "${shm_size}"
+     deploy:
+@@ -394,10 +395,13 @@ EOF
+         local container_name="agentic-vllm-${served_name}"
+         local litellm_mode
+         litellm_mode=$(get_model_config "$model_id" "litellm_mode" "null")
++        # LiteLLM's openai/ provider has no rerank route; hosted_vllm/ does (matches the Helm path).
++        local provider="openai"
++        [[ "$litellm_mode" == "rerank" ]] && provider="hosted_vllm"
+         cat >> "$litellm_config" <<EOF
+   - model_name: ${model_id}
+     litellm_params:
+-      model: openai/${model_id}
++      model: ${provider}/${model_id}
+       api_base: http://${container_name}:8000/v1
+       api_key: dummy
+ EOF
+@@ -427,8 +431,11 @@ generate_volumes() {
+ volumes:
+ EOF
+ 
+-    for i in $(seq 0 $((${#MODEL_ARRAY[@]} - 1))); do
+-        echo "  vllm-model-cache-${i}:"
++    local model_id served_name
++    for model_id in "${MODEL_ARRAY[@]}"; do
++        served_name=$(get_model_config "$model_id" "served_name" "$(generate_served_name "$model_id")")
++        [[ "$served_name" == "auto-generated" ]] && served_name=$(generate_served_name "$model_id")
++        echo "  vllm-model-cache-${served_name}:"
+         echo "    driver: local"
+     done
+ }
+diff --git a/docker/model-configs.yaml b/docker/model-configs.yaml
+index 578798c..5e28d95 100644
+--- a/docker/model-configs.yaml
++++ b/docker/model-configs.yaml
+@@ -467,6 +467,45 @@ models:
+     resources:
+       memory: "128g"
+       shm_size: "16g"
++  # IMF: copied from a previously working deployment. Vision-capable: also serves caption_image.
++  "Qwen/Qwen3.5-9B":
++    environment:
++      VLLM_CPU_KVCACHE_SPACE: "10"
++      VLLM_RPC_TIMEOUT: "100000"
++      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
++      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
++      VLLM_CPU_NUM_OF_RESERVED_CPU: "0"
++      VLLM_CPU_SGL_KERNEL: "1"
++      HF_HUB_DISABLE_XET: "1"
++      TORCH_INDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++    command_args:
++      - "--block-size"
++      - "128"
++      - "--dtype"
++      - "bfloat16"
++      - "--distributed_executor_backend"
++      - "mp"
++      - "--trust-remote-code"
++      - "--enable_chunked_prefill"
++      - "--enforce-eager"
++      - "--max-num-batched-tokens"
++      - "2048"
++      - "--max-num-seqs"
++      - "256"
++      - "--enable-prefix-caching"
++      - "--enable-auto-tool-choice"
++      - "--tool-call-parser"
++      - "qwen3_xml"
++      - "--chat-template"
++      - "/vllm-workspace/examples/tool_chat_template_qwen3coder.jinja"
++    volumes:
++      - "../core/helm-charts/vllm/files:/vllm-workspace/examples:ro"
++    resources:
++      memory: "80g"
++      shm_size: "16g"
+   "Qwen/Qwen3-Coder-30B-A3B-Instruct-Specdec":
+     served_name: "qwen3-coder-30b-a3b-instruct-specdec"
+     environment:
+@@ -595,6 +634,28 @@ models:
+     resources:
+       memory: "128g"
+       shm_size: "4g"
++  # IMF: 1024-dim embedding for the MCP search server (replaces bge-base).
++  "BAAI/bge-large-en-v1.5":
++    served_name: "bge-large-en-v1-5"
++    litellm_mode: "embedding"
++    environment:
++      XDG_CACHE_HOME: "/tmp/.cache"
++      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
++      HF_HUB_DISABLE_XET: "1"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++      LOGNAME: "vllm"
++    command_args:
++      - "--dtype"
++      - "bfloat16"
++      # IMF: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
++      # low so startup doesn't fail when larger models already hold most host RAM.
++      - "--gpu-memory-utilization"
++      - "0.2"
++    resources:
++      memory: "8g"
++      shm_size: "4g"
+   "BAAI/bge-reranker-base":
+     served_name: "bge-reranker-base"
+     litellm_mode: "rerank"
+@@ -609,8 +670,12 @@ models:
+     command_args:
+       - "--dtype"
+       - "bfloat16"
++      # IMF: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
++      # low so startup doesn't fail when larger models already hold most host RAM.
++      - "--gpu-memory-utilization"
++      - "0.2"
+     resources:
+-      memory: "128g"
++      memory: "8g"
+       shm_size: "4g"
+   "openai/whisper-small":
+     served_name: "whisper-small"
+@@ -637,6 +702,137 @@ models:
+     resources:
+       memory: "128g"
+       shm_size: "8g"
++  # IMF: as bge-large-en-v1.5 (1024 dims), but weights cached in the volume, not /tmp.
++  "BAAI/bge-m3":
++    served_name: "bge-m3"
++    litellm_mode: "embedding"
++    environment:
++      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
++      HF_HUB_DISABLE_XET: "1"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++      LOGNAME: "vllm"
++    command_args:
++      - "--dtype"
++      - "bfloat16"
++      - "--gpu-memory-utilization"
++      - "0.2"
++    resources:
++      memory: "8g"
++      shm_size: "4g"
++  # IMF: as bge-reranker-base, but weights cached in the volume, not /tmp.
++  "BAAI/bge-reranker-v2-m3":
++    served_name: "bge-reranker-v2-m3"
++    litellm_mode: "rerank"
++    environment:
++      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
++      HF_HUB_DISABLE_XET: "1"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++      LOGNAME: "vllm"
++    command_args:
++      - "--dtype"
++      - "bfloat16"
++      - "--gpu-memory-utilization"
++      - "0.2"
++    resources:
++      memory: "8g"
++      shm_size: "4g"
++  # IMF: as whisper-small, but weights cached in the volume, not /tmp.
++  "openai/whisper-large-v3":
++    served_name: "whisper-large-v3"
++    litellm_mode: "audio_transcription"
++    environment:
++      VLLM_CPU_KVCACHE_SPACE: "10"
++      VLLM_RPC_TIMEOUT: "100000"
++      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
++      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
++      VLLM_CPU_NUM_OF_RESERVED_CPU: "0"
++      VLLM_CPU_SGL_KERNEL: "1"
++      HF_HUB_DISABLE_XET: "1"
++      TORCHDYNAMO_DISABLE: "1"
++      TORCH_INDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++    command_args:
++      - "--dtype"
++      - "float32"
++      - "--enforce-eager"
++    resources:
++      memory: "64g"
++      shm_size: "8g"
++  # IMF: Qwen3-30B-A3B-Instruct-2507's settings, with the model's own chat template and the hermes tool parser.
++  "Qwen/Qwen3-30B-A3B":
++    served_name: "qwen3-30b-a3b"
++    environment:
++      VLLM_CPU_KVCACHE_SPACE: "40"
++      VLLM_RPC_TIMEOUT: "100000"
++      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
++      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
++      VLLM_CPU_NUM_OF_RESERVED_CPU: "0"
++      VLLM_CPU_SGL_KERNEL: "1"
++      HF_HUB_DISABLE_XET: "1"
++      TRITON_CACHE_DIR: "/tmp/.triton"
++      TORCHINDUCTOR_CACHE_DIR: "/tmp/.torch_compile"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++    command_args:
++      - "--block-size"
++      - "128"
++      - "--dtype"
++      - "bfloat16"
++      - "--distributed_executor_backend"
++      - "mp"
++      - "--enable_chunked_prefill"
++      - "--max-model-len"
++      - "32768"
++      - "--enable-prefix-caching"
++      - "--enable-auto-tool-choice"
++      - "--tool-call-parser"
++      - "hermes"
++    resources:
++      memory: "128g"
++      shm_size: "16g"
++  # IMF: as Qwen3-30B-A3B; vision-language model, accepts images in chat.
++  "Qwen/Qwen3-VL-30B-A3B-Instruct":
++    served_name: "qwen3-vl-30b-a3b-instruct"
++    environment:
++      VLLM_CPU_KVCACHE_SPACE: "40"
++      VLLM_RPC_TIMEOUT: "100000"
++      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
++      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
++      VLLM_CPU_NUM_OF_RESERVED_CPU: "0"
++      VLLM_CPU_SGL_KERNEL: "1"
++      # vLLM 0.28.0 CPU crashes on multimodal sub-configs without architectures in its MLA check; this model has no MLA.
++      VLLM_MLA_DISABLE: "1"
++      HF_HUB_DISABLE_XET: "1"
++      TRITON_CACHE_DIR: "/tmp/.triton"
++      TORCHINDUCTOR_CACHE_DIR: "/tmp/.torch_compile"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++    command_args:
++      - "--block-size"
++      - "128"
++      - "--dtype"
++      - "bfloat16"
++      - "--distributed_executor_backend"
++      - "mp"
++      - "--trust-remote-code"
++      - "--enable_chunked_prefill"
++      - "--max-model-len"
++      - "32768"
++      - "--enable-prefix-caching"
++      - "--enable-auto-tool-choice"
++      - "--tool-call-parser"
++      - "hermes"
++    resources:
++      memory: "128g"
++      shm_size: "16g"
+ # Default fallback configuration for unknown models
+ default:
+   served_name: "auto-generated" # Will be auto-generated from model ID

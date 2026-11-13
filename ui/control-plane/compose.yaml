@@ -1,0 +1,44 @@
+# IMF Control Plane, single node.
+#
+#   docker compose up -d --build               control plane on 127.0.0.1:8080
+#   docker compose --profile edge up -d        adds nginx in front (see below)
+#
+# Configuration comes from .env (copy .env.example). See README.md, "Container".
+name: imf-control-plane
+
+services:
+  control-plane:
+    build:
+      context: .
+      args:
+        VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-/}
+    image: imf-control-plane:dev
+    env_file: ${IMF_ENV_FILE:-.env}
+    ports:
+      # Loopback only: the control plane has no login. Do not widen this;
+      # use the edge profile instead.
+      - "127.0.0.1:${IMF_CP_PORT:-8080}:8080"
+    # Kubernetes profile: mount a read-only kubeconfig and point KUBECONFIG
+    # at it in .env (KUBECONFIG=/run/imf/kubeconfig).
+    # volumes:
+    #   - ${IMF_KUBECONFIG_FILE:-./imf-control-plane.kubeconfig}:/run/imf/kubeconfig:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/node_modules/.vite-temp:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # FLAGGED, not production-ready: HTTP only, no TLS, no login.
+  edge:
+    profiles: [edge]
+    image: nginx:1.29-alpine
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    ports:
+      - "${IMF_EDGE_BIND:-127.0.0.1}:${IMF_EDGE_PORT:-8081}:8080"
+    volumes:
+      - ./deploy/nginx/edge.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped

@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "agentic-postgres",
+      "Group": "IMF",
+      "Host": "127.0.0.1",
+      "Port": 5432,
+      "MaintenanceDB": "postgres",
+      "Username": "postgres",
+      "PassFile": "/var/lib/pgadmin/pgpass",
+      "SSLMode": "prefer"
+    }
+  }
+}

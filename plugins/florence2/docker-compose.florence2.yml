@@ -1,0 +1,56 @@
+# =============================================================================
+# Florence-2 — Docker Compose (companion file, not part of the vllm/ovms generator)
+# Copyright (C) 2025-2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+#
+# Florence-2 has no native vLLM or OVMS servable (custom encoder-decoder
+# architecture with task-prompt I/O), so it's served with a small
+# Transformers + FastAPI wrapper (docker/florence2/) instead.
+#
+# Usage (bring up alongside the main stack):
+#   docker compose -f docker-compose.yml -f docker-compose.florence2.yml \
+#     --env-file .env up -d --build florence2-base
+# =============================================================================
+
+services:
+  florence2-base:
+    build:
+      context: ./florence2
+    image: agentic-florence2-base:local
+    container_name: agentic-florence2-base
+    hostname: agentic-florence2-base
+    environment:
+      MODEL_ID: florence-community/Florence-2-base
+      HF_TOKEN: ${HF_TOKEN}
+      HTTP_PROXY: ${HTTP_PROXY}
+      HTTPS_PROXY: ${HTTPS_PROXY}
+      http_proxy: ${HTTP_PROXY}
+      https_proxy: ${HTTPS_PROXY}
+      NO_PROXY: ${NO_PROXY}
+      no_proxy: ${NO_PROXY}
+    ports:
+      # IMF: vLLM models take 2080-2088 (up to 9 picked); Florence comes after them.
+      - "2089:8000"
+    volumes:
+      - florence2-model-cache:/tmp/huggingface
+    deploy:
+      resources:
+        limits:
+          memory: 8g
+    restart: unless-stopped
+    networks:
+      - agentic-net
+    healthcheck:
+      # IMF: python:3.11-slim has no curl.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
+networks:
+  agentic-net:
+    name: docker_agentic-net
+
+volumes:
+  florence2-model-cache:

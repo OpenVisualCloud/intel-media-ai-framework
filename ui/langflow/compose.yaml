@@ -1,0 +1,36 @@
+# IMF: Langflow in Docker. Host network so flows use the same localhost URLs as the
+# control plane: LiteLLM http://localhost:4000/v1, MCP http://127.0.0.1:8000/mcp and :8765/mcp.
+name: imf-langflow
+services:
+  langflow:
+    image: langflowai/langflow:1.12.0
+    container_name: imf-langflow
+    network_mode: host
+    environment:
+      LANGFLOW_HOST: 127.0.0.1
+      LANGFLOW_PORT: "7860"
+      LANGFLOW_CONFIG_DIR: /app/langflow
+      LANGFLOW_SAVE_DB_IN_CONFIG_DIR: "true"
+      # shortcut: no login, safe only while bound to 127.0.0.1; set LANGFLOW_SUPERUSER(_PASSWORD) + false if exposed.
+      LANGFLOW_AUTO_LOGIN: "true"
+      DO_NOT_TRACK: "true"
+      # Langflow rewrites localhost provider URLs to host.docker.internal (else the LAN gateway) and SSRF-blocks private IPs.
+      LANGFLOW_SSRF_ALLOWED_HOSTS: "localhost,127.0.0.1,host.docker.internal"
+      # CPU models are slow: defaults (300 s run, 180 s per MCP tool) cut off agent runs and caption_image (server cap 300 s).
+      LANGFLOW_WORKER_TIMEOUT: "1800"
+      LANGFLOW_WORKFLOW_EXECUTION_TIMEOUT: "1800"
+      LANGFLOW_MCP_TOOL_EXECUTION_TIMEOUT: "360"
+    extra_hosts:
+      - "host.docker.internal:127.0.0.1"
+    volumes:
+      - langflow-data:/app/langflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+
+volumes:
+  langflow-data:

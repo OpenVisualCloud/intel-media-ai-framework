@@ -8,6 +8,7 @@ variables / K8s Secrets.
 import math
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import yaml
@@ -17,7 +18,10 @@ from .contracts import CLASSIFICATIONS
 _CONFIG_PATH = Path(__file__).parent / "config.yaml"
 _yaml_config: dict = {}
 if _CONFIG_PATH.exists():
-    _yaml_config = yaml.safe_load(_CONFIG_PATH.read_text()) or {}
+    _loaded = yaml.safe_load(_CONFIG_PATH.read_text()) or {}
+    if not isinstance(_loaded, dict):
+        raise ValueError(f"{_CONFIG_PATH} must be a mapping of setting names to values")
+    _yaml_config = _loaded
 
 
 def _get(key: str, default: str = "") -> str:
@@ -97,16 +101,15 @@ def _parse_retention_days(raw: str, setting: str) -> int | None:
     except ValueError:
         days = 0
     if days < 1:
-        raise ValueError(
-            f"{setting} must be a whole number of days, at least 1, or empty; got {raw!r}"
-        )
+        raise ValueError(f"{setting} must be a whole number of days, at least 1, or empty; got {raw!r}")
     return days
 
 
 # How long a search trace is kept before the operator-run purge (python -m search.purge_traces) may
 # delete it. Empty by default, which means traces are kept and the purge deletes nothing.
 SEARCH_TRACE_RETENTION_DAYS = _parse_retention_days(
-    _get("SEARCH_TRACE_RETENTION_DAYS", ""), "SEARCH_TRACE_RETENTION_DAYS",
+    _get("SEARCH_TRACE_RETENTION_DAYS", ""),
+    "SEARCH_TRACE_RETENTION_DAYS",
 )
 
 EMBEDDING_MODEL = _get("EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5")
@@ -125,6 +128,8 @@ RERANK_MODEL_REVISION = _get("RERANK_MODEL_REVISION", "")
 # pointed at a new family that needs one - nothing else has to change. An unrecognized model gets no
 # prefix, not a corrupted one.
 EMBEDDING_QUERY_PREFIXES: dict[str, str] = {
+    # bge-m3 takes queries as written, with no instruction. Listed first because the first match wins.
+    "BAAI/bge-m3": "",
     "BAAI/bge-": "Represent this sentence for searching relevant passages: ",
 }
 
@@ -143,9 +148,8 @@ EMBEDDING_DOCUMENT_PREFIX = ""
 def vector_namespace(model: str | None = None, dim: int | None = None) -> str:
     """The space a stored vector lives in. Vectors are comparable only within one namespace, so a row
     outside the current one needs reindexing."""
-    return (
-        f"{model or EMBEDDING_MODEL}@{EMBEDDING_MODEL_REVISION or 'unpinned'}@{dim or EMBEDDING_DIM}"
-    )
+    return f"{model or EMBEDDING_MODEL}@{EMBEDDING_MODEL_REVISION or 'unpinned'}@{dim or EMBEDDING_DIM}"
+
 
 # The tenant a tool call uses when it names none: a single-tenant deployment sets it once here.
 DEFAULT_TENANT = _get("DEFAULT_TENANT", "default")
@@ -156,8 +160,7 @@ def parse_classifications(raw: str, setting: str) -> tuple[str, ...]:
     unknown = [label for label in labels if label not in CLASSIFICATIONS]
     if not labels or unknown:
         raise ValueError(
-            f"{setting} must be a comma-separated, non-empty subset of {', '.join(CLASSIFICATIONS)}; "
-            f"got {raw!r}"
+            f"{setting} must be a comma-separated, non-empty subset of {', '.join(CLASSIFICATIONS)}; got {raw!r}"
         )
     return labels
 
@@ -165,14 +168,15 @@ def parse_classifications(raw: str, setting: str) -> tuple[str, ...]:
 # The classifications search and retrieve_evidence return when a caller names none. Fail-closed:
 # confidential and restricted content is returned only to a caller that lists it explicitly.
 DEFAULT_ALLOWED_CLASSIFICATIONS = parse_classifications(
-    _get("DEFAULT_ALLOWED_CLASSIFICATIONS", "public,internal"), "DEFAULT_ALLOWED_CLASSIFICATIONS",
+    _get("DEFAULT_ALLOWED_CLASSIFICATIONS", "public,internal"),
+    "DEFAULT_ALLOWED_CLASSIFICATIONS",
 )
 
 _TOOL_CONTRACT_PATTERN = re.compile(r"^[a-z][a-z0-9_]*@[0-9]+\.[0-9]+\.[0-9]+$")
 _LANGUAGE_SUBTAG_PATTERN = re.compile(r"^[a-z]{2,8}$")
 
 
-def _parse_list(raw: str, setting: str, pattern: re.Pattern, normalize=str) -> frozenset[str]:
+def _parse_list(raw: str, setting: str, pattern: re.Pattern, normalize: Callable[[str], str] = str) -> frozenset[str]:
     values = frozenset(normalize(value.strip()) for value in raw.split(",") if value.strip())
     invalid = sorted(value for value in values if not pattern.match(value))
     if not values or invalid:
@@ -185,16 +189,19 @@ def _parse_list(raw: str, setting: str, pattern: re.Pattern, normalize=str) -> f
 ACCEPTED_TOOL_CONTRACTS = _parse_list(
     _get(
         "ACCEPTED_TOOL_CONTRACTS",
-        "sample_frames@0.1.0,detect_objects@0.1.0,caption_image@0.1.0,"
-        "detect_video_events@0.1.0,transcribe_audio@0.1.0",
+        "sample_frames@0.1.0,detect_objects@0.1.0,caption_image@0.1.0,detect_video_events@0.1.0,transcribe_audio@0.1.0",
     ),
-    "ACCEPTED_TOOL_CONTRACTS", _TOOL_CONTRACT_PATTERN,
+    "ACCEPTED_TOOL_CONTRACTS",
+    _TOOL_CONTRACT_PATTERN,
 )
 
 # The languages whose speech is indexed, as BCP-47 primary subtags. A segment reported in another
 # language is skipped; one reported with no language is indexed.
 ACCEPTED_LANGUAGES = _parse_list(
-    _get("ACCEPTED_LANGUAGES", "en"), "ACCEPTED_LANGUAGES", _LANGUAGE_SUBTAG_PATTERN, str.lower,
+    _get("ACCEPTED_LANGUAGES", "en"),
+    "ACCEPTED_LANGUAGES",
+    _LANGUAGE_SUBTAG_PATTERN,
+    str.lower,
 )
 
 # Detections below this confidence never reach the fused text. This is a floor on the *rendered*
@@ -218,7 +225,8 @@ def _parse_tolerance_ns(raw: str, setting: str) -> int:
 # start after zero (an MP4 edit list), so a moment at the very end can end past it. Upstream publishes
 # no start offset to correct for. 0 makes the check strict.
 DURATION_TOLERANCE_NS = _parse_tolerance_ns(
-    _get("DURATION_TOLERANCE_S", "1"), "DURATION_TOLERANCE_S",
+    _get("DURATION_TOLERANCE_S", "1"),
+    "DURATION_TOLERANCE_S",
 )
 
 # The fusion pipeline's own revision - bump this by hand when fuse.py/ingest.py change what a
@@ -234,7 +242,4 @@ PIPELINE_VERSION = 2
 
 
 def pg_dsn() -> str:
-    return (
-        f"host={PG_HOST} port={PG_PORT} dbname={PG_DATABASE} "
-        f"user={PG_USER} password={PG_PASSWORD}"
-    )
+    return f"host={PG_HOST} port={PG_PORT} dbname={PG_DATABASE} user={PG_USER} password={PG_PASSWORD}"

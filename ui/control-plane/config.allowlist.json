@@ -1,0 +1,22 @@
+{
+  "description": "Environment variables that may be published to the browser in /config.json. The file is public: never add a credential here. Only variables that are set and non-empty are published.",
+  "keys": [
+    "IMF_PRODUCT_NAME",
+    "IMF_ENVIRONMENT_NAME",
+    "IMF_DATA_SOURCE_MODE",
+    "IMF_PLATFORM_PROFILE",
+    "IMF_REQUEST_TIMEOUT_MS",
+    "IMF_SNAPSHOT_TTL_MS",
+    "IMF_LITELLM_URL",
+    "IMF_FLOWISE_URL",
+    "IMF_LANGFLOW_URL",
+    "IMF_RAY_DASHBOARD_URL",
+    "IMF_GRAFANA_URL",
+    "IMF_LANGFUSE_URL",
+    "IMF_KUBERNETES_DASHBOARD_URL",
+    "IMF_PGADMIN_URL",
+    "IMF_MCP_SEARCH_URL",
+    "IMF_MCP_MEDIA_URL"
+  ],
+  "patterns": ["^IMF_K8S_[A-Z0-9_]+_(NAMESPACE|SELECTOR)$"]
+}

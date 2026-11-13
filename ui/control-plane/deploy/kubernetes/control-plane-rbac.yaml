@@ -1,0 +1,44 @@
+# Read-only identity for the IMF Control Plane (kubernetes profile).
+#
+# Grants list access to the only resources the control plane reads. No get,
+# watch, secrets, configmaps or write verbs. Apply with:
+#   kubectl apply -f deploy/kubernetes/control-plane-rbac.yaml
+# See README.md, "Kubernetes access", for building a kubeconfig from it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: imf-control-plane
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: imf-control-plane
+  namespace: imf-control-plane
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: imf-control-plane-read
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+  - apiGroups: ["ray.io"]
+    resources: ["rayclusters"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: imf-control-plane-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: imf-control-plane-read
+subjects:
+  - kind: ServiceAccount
+    name: imf-control-plane
+    namespace: imf-control-plane

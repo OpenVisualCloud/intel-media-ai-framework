@@ -1,0 +1,42 @@
+# IMF wiring, loaded automatically by `docker compose` and up.sh in this folder. installation.sh needs it:
+# the search index lives in the Enterprise Agent Toolkit's Postgres (agentic-postgres, database agentdb)
+# instead of the bundled pgvector-db, and both servers join the toolkit's network to reach LiteLLM by name.
+# It needs the toolkit running (network docker_agentic-net) and Compose >= 2.24.4.
+# To run these servers standalone, with the bundled pgvector-db: docker compose -f docker-compose.yaml ...
+services:
+  pgvector-db:
+    profiles: [disabled]
+
+  video-curation-search-schema:
+    depends_on: !reset {}
+    entrypoint:
+      - bash
+      - /schema/apply_schema.sh
+      - /schema/schema.sql
+      - -h
+      - agentic-postgres
+      - -p
+      - "5432"
+      - -U
+      - ${POSTGRES_USER}
+      - -d
+      - ${POSTGRES_DB}
+    networks: [mcp-net, agentic-net]
+
+  video-curation-search:
+    restart: unless-stopped
+    environment:
+      PGHOST: agentic-postgres
+    depends_on: !override
+      video-curation-search-schema:
+        condition: service_completed_successfully
+    networks: [mcp-net, agentic-net]
+
+  media-processing:
+    restart: unless-stopped
+    networks: [mcp-net, agentic-net]
+
+networks:
+  agentic-net:
+    name: docker_agentic-net
+    external: true

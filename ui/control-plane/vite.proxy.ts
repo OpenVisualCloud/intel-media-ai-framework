@@ -1,0 +1,426 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import https from "node:https";
+import { ServerResponse, type IncomingMessage } from "node:http";
+import type { Plugin, ProxyOptions } from "vite";
+import { parse as parseYaml } from "yaml";
+
+/**
+ * Development serving layer.
+ *
+ * Provides the same browser-visible contract the production container will:
+ *
+ *   /config.json          runtime configuration rendered from IMF_* values
+ *   /proxy/<service>/...  read-only, allowlisted calls to platform services
+ *   /k8s/...              read-only, allowlisted Kubernetes API calls
+ *
+ * The browser only ever talks to this origin, which removes cross-origin
+ * restrictions, self-signed certificate prompts, and any need for the browser
+ * to hold a credential.
+ */
+
+export type ServingEnv = Record<string, string | undefined>;
+
+/**
+ * Services reachable through /proxy. The URL is the same one the UI links to,
+ * so one variable per service drives both the link and the status probe.
+ *
+ * `paths` is a security boundary, not a convenience: only these exact paths
+ * are forwarded. LiteLLM in particular receives the gateway key from this
+ * layer, so forwarding its whole prefix would expose the admin API.
+ */
+export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[] }> = {
+  litellm: {
+    urlEnv: "IMF_LITELLM_URL",
+    paths: ["/health", "/health/readiness", "/v1/models"],
+  },
+  flowise: { urlEnv: "IMF_FLOWISE_URL", paths: ["/"] },
+  langfuse: { urlEnv: "IMF_LANGFUSE_URL", paths: ["/api/public/health"] },
+  grafana: { urlEnv: "IMF_GRAFANA_URL", paths: ["/api/health"] },
+  langflow: { urlEnv: "IMF_LANGFLOW_URL", paths: ["/health"] },
+  ray: { urlEnv: "IMF_RAY_DASHBOARD_URL", paths: ["/api/version"] },
+  dashboard: { urlEnv: "IMF_KUBERNETES_DASHBOARD_URL", paths: ["/"] },
+  pgadmin: { urlEnv: "IMF_PGADMIN_URL", paths: ["/misc/ping"] },
+  "mcp-search": { urlEnv: "IMF_MCP_SEARCH_URL", paths: ["/health"] },
+  "mcp-media": { urlEnv: "IMF_MCP_MEDIA_URL", paths: ["/health"] },
+};
+
+/**
+ * Kubernetes API reads the UI performs: list calls, in one namespace or across
+ * all of them. Everything else is refused.
+ */
+const NAMESPACE_SCOPE = "(?:\\/namespaces\\/[a-z0-9-]+)?";
+const KUBERNETES_READS = [
+  new RegExp(`^\\/api\\/v1${NAMESPACE_SCOPE}\\/pods$`),
+  new RegExp(`^\\/apis\\/apps\\/v1${NAMESPACE_SCOPE}\\/(deployments|statefulsets|daemonsets)$`),
+  new RegExp(`^\\/apis\\/ray\\.io\\/v1${NAMESPACE_SCOPE}\\/rayclusters$`),
+];
+
+/**
+ * The only query parameter forwarded to the Kubernetes API. Anything else,
+ * notably `watch`, is refused, so every call is a bounded list.
+ */
+const KUBERNETES_QUERY_PARAMS = new Set(["labelSelector"]);
+
+/**
+ * Set when the proxy itself could not reach an upstream, so the UI can tell
+ * "nothing is listening" apart from "the service answered with an error".
+ * The production serving layer sets the same header.
+ */
+export const PROXY_ERROR_HEADER = "X-IMF-Proxy-Error";
+
+/** Answer upstream connection failures explicitly instead of a bare 502. */
+const reportUpstreamFailure: NonNullable<ProxyOptions["configure"]> = (proxy) => {
+  proxy.on("error", (error: NodeJS.ErrnoException, _req, res) => {
+    if (!(res instanceof ServerResponse) || res.headersSent || res.writableEnded) {
+      return;
+    }
+    res.writeHead(502, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      [PROXY_ERROR_HEADER]: error.code ?? "UPSTREAM_ERROR",
+    });
+    res.end(JSON.stringify({ error: "Upstream unreachable" }));
+  });
+};
+
+function value(env: ServingEnv, key: string): string | undefined {
+  const raw = env[key]?.trim();
+  return raw ? raw : undefined;
+}
+
+function normaliseBase(base: string): string {
+  return base.endsWith("/") ? base : `${base}/`;
+}
+
+interface ConfigAllowlist {
+  keys: string[];
+  patterns: string[];
+}
+
+/**
+ * Render config.json from the environment.
+ *
+ * `config.allowlist.json` names the only variables that may reach the browser.
+ * Anything else, including every credential, is never exposed.
+ */
+export function renderRuntimeConfig(env: ServingEnv, root: string): string {
+  const allowlist = JSON.parse(fs.readFileSync(path.join(root, "config.allowlist.json"), "utf8")) as ConfigAllowlist;
+  const patterns = allowlist.patterns.map((pattern) => new RegExp(pattern));
+
+  const published: Record<string, string> = {};
+  for (const key of Object.keys(env).sort()) {
+    const allowed = allowlist.keys.includes(key) || patterns.some((re) => re.test(key));
+    const setting = value(env, key);
+    if (allowed && setting !== undefined) published[key] = setting;
+  }
+  return JSON.stringify(published, null, 2);
+}
+
+interface KubeCredentials {
+  server: string;
+  ca?: Buffer;
+  cert?: Buffer;
+  key?: Buffer;
+  token?: string;
+  insecure: boolean;
+}
+
+interface KubeConfig {
+  "current-context"?: string;
+  contexts?: { name: string; context: { cluster: string; user: string } }[];
+  clusters?: { name: string; cluster: Record<string, unknown> }[];
+  users?: { name: string; user?: Record<string, unknown> }[];
+}
+
+/**
+ * Read the credentials of the kubeconfig's current context.
+ *
+ * Supported: client certificates and bearer tokens, inline (`*-data`) or as
+ * file paths. Exec plugins and auth providers (cloud logins) are not: use a
+ * token-based kubeconfig for a read-only service account instead (see
+ * deploy/kubernetes/control-plane-rbac.yaml).
+ */
+function readKubeCredentials(env: ServingEnv): KubeCredentials | undefined {
+  const configPath = value(env, "KUBECONFIG")?.split(path.delimiter)[0] ?? path.join(os.homedir(), ".kube", "config");
+
+  let config: KubeConfig;
+  try {
+    config = parseYaml(fs.readFileSync(configPath, "utf8")) as KubeConfig;
+  } catch (cause) {
+    console.warn(`[imf] Could not read kubeconfig ${configPath}: ${String(cause)}`);
+    return undefined;
+  }
+
+  const context = config.contexts?.find((entry) => entry.name === config["current-context"])?.context;
+  const cluster = config.clusters?.find((entry) => entry.name === context?.cluster)?.cluster;
+  const user = config.users?.find((entry) => entry.name === context?.user)?.user;
+  if (!context || !cluster || !user) {
+    console.warn(`[imf] kubeconfig ${configPath} has no usable current context.`);
+    return undefined;
+  }
+
+  const dir = path.dirname(configPath);
+  const material = (entry: Record<string, unknown>, field: string): Buffer | undefined => {
+    const inline = entry[`${field}-data`];
+    if (typeof inline === "string") return Buffer.from(inline, "base64");
+    const file = entry[field];
+    if (typeof file === "string") return fs.readFileSync(path.resolve(dir, file));
+    return undefined;
+  };
+
+  const tokenFile = user.tokenFile;
+  const token =
+    typeof user.token === "string"
+      ? user.token
+      : typeof tokenFile === "string"
+        ? fs.readFileSync(path.resolve(dir, tokenFile), "utf8").trim()
+        : undefined;
+
+  const credentials: KubeCredentials = {
+    server: value(env, "IMF_K8S_API_URL") ?? String(cluster.server ?? ""),
+    ca: material(cluster, "certificate-authority"),
+    cert: material(user, "client-certificate"),
+    key: material(user, "client-key"),
+    token,
+    insecure: cluster["insecure-skip-tls-verify"] === true,
+  };
+
+  if (!credentials.server || (!credentials.token && !credentials.cert)) {
+    console.warn(
+      `[imf] kubeconfig context "${config["current-context"]}" has no client certificate or token. Exec and auth-provider logins are not supported.`,
+    );
+    return undefined;
+  }
+  return credentials;
+}
+
+/**
+ * Fields the UI reads from Kubernetes list responses. Everything else is
+ * dropped before the response leaves the server: workload and pod specs carry
+ * container environment variables, which often hold plain-text secrets.
+ */
+function projectKubernetesList(body: unknown): unknown {
+  const pick = (source: unknown, keys: string[]) => {
+    if (!source || typeof source !== "object") return undefined;
+    const record = source as Record<string, unknown>;
+    return Object.fromEntries(keys.filter((key) => key in record).map((key) => [key, record[key]]));
+  };
+  const items = (body as { items?: unknown[] } | null)?.items ?? [];
+
+  return {
+    items: items.map((item) => {
+      const { metadata, spec, status } = (item ?? {}) as Record<string, unknown>;
+      const workerGroups = (spec as { workerGroupSpecs?: unknown[] } | undefined)?.workerGroupSpecs;
+      const conditions = (status as { conditions?: unknown[] } | undefined)?.conditions;
+      return {
+        metadata: pick(metadata, ["name", "namespace", "labels"]),
+        spec: {
+          ...pick(spec, ["replicas"]),
+          workerGroupSpecs: workerGroups?.map((group) => pick(group, ["replicas", "minReplicas", "maxReplicas"])),
+        },
+        status: {
+          ...pick(status, [
+            "replicas",
+            "readyReplicas",
+            "numberReady",
+            "desiredNumberScheduled",
+            "phase",
+            "state",
+            "desiredWorkerReplicas",
+            "readyWorkerReplicas",
+            "availableWorkerReplicas",
+          ]),
+          conditions: conditions?.map((condition) => pick(condition, ["type", "status"])),
+        },
+      };
+    }),
+  };
+}
+
+/** Buffer the Kubernetes response and forward only the projected fields. */
+const trimKubernetesResponse: NonNullable<ProxyOptions["configure"]> = (proxy, options) => {
+  reportUpstreamFailure(proxy, options);
+  proxy.on("proxyRes", (upstream, _req, res) => {
+    const chunks: Buffer[] = [];
+    upstream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    upstream.on("end", () => {
+      const status = upstream.statusCode ?? 502;
+      let body = JSON.stringify({ error: `Kubernetes API answered HTTP ${status}` });
+      if (status < 300) {
+        try {
+          body = JSON.stringify(projectKubernetesList(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+        } catch {
+          body = JSON.stringify({ error: "Unreadable Kubernetes API response" });
+        }
+      }
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      res.end(body);
+    });
+  });
+};
+
+function usesKubernetes(env: ServingEnv): boolean {
+  return value(env, "IMF_PLATFORM_PROFILE")?.toLowerCase() === "kubernetes";
+}
+
+export function createProxyConfig(env: ServingEnv, base: string): Record<string, ProxyOptions> {
+  const prefix = normaliseBase(base);
+  const proxy: Record<string, ProxyOptions> = {};
+  const timeout = Number(value(env, "IMF_REQUEST_TIMEOUT_MS")) || 20000;
+  const common = { proxyTimeout: timeout, configure: reportUpstreamFailure };
+  // Upstream certificates are verified unless explicitly disabled. Add a
+  // private CA with NODE_EXTRA_CA_CERTS rather than turning checks off.
+  const verifyTls = value(env, "IMF_TLS_INSECURE_SKIP_VERIFY") !== "true";
+  if (!verifyTls) {
+    console.warn("[imf] IMF_TLS_INSECURE_SKIP_VERIFY=true: upstream certificates are not verified.");
+  }
+
+  for (const [segment, upstream] of Object.entries(UPSTREAMS)) {
+    const target = value(env, upstream.urlEnv);
+    if (!target) continue;
+
+    const route = `${prefix}proxy/${segment}`;
+    const apiKey = segment === "litellm" ? value(env, "IMF_LITELLM_API_KEY") : undefined;
+
+    proxy[route] = {
+      ...common,
+      target,
+      changeOrigin: true,
+      secure: verifyTls,
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+      rewrite: (requestPath) => requestPath.slice(route.length) || "/",
+    };
+  }
+
+  if (usesKubernetes(env)) {
+    const credentials = readKubeCredentials(env);
+    if (credentials) {
+      const route = `${prefix}k8s`;
+      proxy[route] = {
+        ...common,
+        configure: trimKubernetesResponse,
+        selfHandleResponse: true,
+        target: credentials.server,
+        changeOrigin: true,
+        secure: !credentials.insecure,
+        agent: new https.Agent({
+          ca: credentials.ca,
+          cert: credentials.cert,
+          key: credentials.key,
+          rejectUnauthorized: !credentials.insecure,
+        }),
+        headers: credentials.token ? { Authorization: `Bearer ${credentials.token}` } : undefined,
+        rewrite: (requestPath) => requestPath.slice(route.length),
+      };
+    } else {
+      console.warn("[imf] No usable kubeconfig. Cluster-backed status will report as unknown.");
+    }
+  }
+
+  return proxy;
+}
+
+function refuse(res: ServerResponse, status: number, reason: string): void {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify({ error: reason }));
+}
+
+/**
+ * Serve config.json and enforce the proxy allowlist.
+ *
+ * Runs before Vite's own proxy, so refused requests never reach an upstream.
+ * A refused route answers explicitly instead of falling through to the SPA
+ * index page, which would otherwise look like a healthy HTTP 200.
+ */
+export function imfServingPlugin(
+  env: ServingEnv,
+  base: string,
+  root: string,
+  proxy: Record<string, ProxyOptions>,
+): Plugin {
+  const prefix = normaliseBase(base);
+
+  const middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    const { pathname } = new URL(req.url ?? "/", "http://localhost");
+
+    if (pathname === `${prefix}config.json`) {
+      try {
+        const body = renderRuntimeConfig(env, root);
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader("Cache-Control", "no-store");
+        res.end(body);
+      } catch (cause) {
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        refuse(res, 500, `config.json could not be rendered: ${reason}`);
+      }
+      return;
+    }
+
+    const isProxy = pathname.startsWith(`${prefix}proxy/`);
+    const isKubernetes = pathname === `${prefix}k8s` || pathname.startsWith(`${prefix}k8s/`);
+    if (!isProxy && !isKubernetes) return next();
+
+    // The allowlist is checked against the normalised path, but the proxy
+    // forwards the raw one. Refuse anything where the two differ (dot
+    // segments, duplicate slashes) so upstream path parsing cannot matter.
+    const [rawPath, rawQuery = ""] = (req.url ?? "/").split(/\?(.*)/s);
+    if (rawPath !== pathname || /\/\/|%2e|%2f|%5c/i.test(rawPath)) {
+      return refuse(res, 400, "Path must be in normalised form.");
+    }
+
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return refuse(res, 405, "The control plane only performs read requests.");
+    }
+
+    if (isProxy) {
+      if (rawQuery !== "") {
+        return refuse(res, 400, "Query strings are not forwarded to services.");
+      }
+      const rest = pathname.slice(`${prefix}proxy/`.length);
+      const slash = rest.indexOf("/");
+      const segment = slash === -1 ? rest : rest.slice(0, slash);
+      const upstreamPath = slash === -1 ? "/" : rest.slice(slash);
+      const upstream = UPSTREAMS[segment];
+
+      if (!upstream) return refuse(res, 404, "Unknown service.");
+      if (!proxy[`${prefix}proxy/${segment}`]) {
+        return refuse(res, 404, `${upstream.urlEnv} is not configured.`);
+      }
+      if (!upstream.paths.includes(upstreamPath)) {
+        return refuse(res, 403, "Path is not on the read allowlist.");
+      }
+      return next();
+    }
+
+    if (!proxy[`${prefix}k8s`]) {
+      return refuse(res, 404, "Kubernetes API is not configured.");
+    }
+    const apiPath = pathname.slice(`${prefix}k8s`.length);
+    if (!KUBERNETES_READS.some((pattern) => pattern.test(apiPath))) {
+      return refuse(res, 403, "Path is not on the read allowlist.");
+    }
+    const params = new URLSearchParams(rawQuery);
+    const names = [...params.keys()];
+    if (names.some((name) => !KUBERNETES_QUERY_PARAMS.has(name)) || new Set(names).size !== names.length) {
+      return refuse(res, 403, "Only a single labelSelector parameter is allowed.");
+    }
+    return next();
+  };
+
+  return {
+    name: "imf-serving",
+    configureServer(server) {
+      server.middlewares.use(middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware);
+    },
+  };
+}

@@ -1,0 +1,13 @@
+# Never send local configuration or credentials into the build context.
+.env
+.env.*
+!.env.example
+*.local
+*.kubeconfig
+kubeconfig
+
+node_modules
+dist
+*.log
+.vscode
+.idea

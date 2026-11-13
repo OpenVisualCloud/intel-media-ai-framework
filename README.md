@@ -7,6 +7,7 @@ Today it contains one server and the contracts that server publishes.
 |---|---|
 | [`mcp-servers/media-processing/`](mcp-servers/media-processing/README.md) | The Media Processing MCP Server. It exposes deterministic media inspection, transformation and model-assisted analysis as typed [Model Context Protocol](https://modelcontextprotocol.io/) tools, built on GStreamer and DL Streamer. |
 | [`contracts/media-mcp/`](contracts/media-mcp/README.md) | The JSON Schema documents for the shapes that server returns. The server generates them, and its contract tests fail when a document and its models disagree. |
+| [`installation.sh`](installation.sh) | The Media AI Framework software stack installer. It runs the MCP servers on one host with a LiteLLM model gateway, local CPU models, the [`ui/control-plane/`](ui/control-plane/README.md), and optionally [`ui/langflow/`](ui/langflow/compose.yaml) and [`ui/pgadmin/`](ui/pgadmin/compose.yaml). It also uses `plugins/florence2/` and `plugins/enterprise-agentic-toolkit.patch`. Guide: [`docs/installation.md`](docs/installation.md). |
 
 ## Where to start
 
@@ -16,6 +17,9 @@ If you are calling the tools from your own code, start with `docs/using/` in tha
 
 Every command in the server's documentation runs from `mcp-servers/media-processing/`, not from the
 repository root.
+
+To install the whole Media AI Framework software stack on one host, follow
+[`docs/installation.md`](docs/installation.md).
 
 ## Contributing
 

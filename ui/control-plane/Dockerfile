@@ -1,0 +1,41 @@
+# IMF Control Plane image.
+#
+# Serves the built UI and the control plane's serving layer (/config.json,
+# /proxy, /k8s) with `vite preview`, which applies the same allowlist, key
+# injection and response trimming as development (vite.proxy.ts).
+#
+# FLAGGED: `vite preview` is a development-grade server. It is acceptable
+# while the control plane is published on loopback only. Before exposing it,
+# put the `edge` nginx service in front (compose.yaml) and add TLS and a
+# login there. See README.md, "Container", "Not production-ready yet".
+
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+ARG VITE_APP_BASE_PATH=/
+ENV VITE_APP_BASE_PATH=$VITE_APP_BASE_PATH
+RUN npm run build
+
+FROM node:22-alpine
+WORKDIR /app
+ARG VITE_APP_BASE_PATH=/
+ENV VITE_APP_BASE_PATH=$VITE_APP_BASE_PATH
+
+# Application files stay root-owned and read-only to the runtime user.
+# The preview server needs its dependencies (vite and the config's plugins).
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY package.json vite.config.ts vite.proxy.ts config.allowlist.json tsconfig.json tsconfig.node.json ./
+# Vite bundles vite.config.ts into this directory at start-up.
+RUN mkdir -p node_modules/.vite-temp && chown node:node node_modules/.vite-temp
+
+USER node
+EXPOSE 8080
+# -Y off: BusyBox wget ignores no_proxy, so a proxy from ~/.docker/config.json would catch this loopback probe.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
+  CMD ["sh", "-c", "wget -Y off -q -O /dev/null \"http://127.0.0.1:${IMF_LISTEN_PORT:-8080}${VITE_APP_BASE_PATH%/}/config.json\" || exit 1"]
+
+# IMF_* values are read from the container environment at start-up.
+CMD ["sh", "-c", "exec node_modules/.bin/vite preview --host \"${IMF_LISTEN_HOST:-0.0.0.0}\" --port \"${IMF_LISTEN_PORT:-8080}\" --strictPort"]

@@ -1,0 +1,8 @@
+import { mockAdvancedComponents, mockObservabilityIntegrations } from "../../mocks/observability";
+import type { ObservabilityService } from "../../services/serviceContracts";
+import { respond } from "./mockLatency";
+
+export const mockObservabilityProvider: ObservabilityService = {
+  getObservabilityIntegrations: () => respond(mockObservabilityIntegrations),
+  getAdvancedComponents: () => respond(mockAdvancedComponents),
+};

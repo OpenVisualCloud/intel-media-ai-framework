@@ -1,0 +1,28 @@
+# Copyright (C) 2025-2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+#
+# Florence-2 has no native vLLM/OVMS servable (custom encoder-decoder
+# architecture, task-prompt based I/O), so it's served with a small
+# Transformers + FastAPI wrapper instead of the shared model-serving images.
+FROM python:3.11-slim
+
+RUN groupadd -r florence2 --gid=5000 && \
+    useradd -r -g florence2 --uid=5000 --create-home florence2
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app.py .
+
+RUN mkdir -p /tmp/huggingface && chown -R florence2:florence2 /app /tmp/huggingface
+
+USER florence2
+
+ENV HF_HOME=/tmp/huggingface \
+    PYTHONUNBUFFERED=1
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
