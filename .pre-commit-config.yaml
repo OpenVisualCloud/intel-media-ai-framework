@@ -112,7 +112,9 @@ repos:
             (^|/)uv\.lock$
             | (^|/)requirements[^/]*\.txt$
             | (^|/)Dockerfile[^/]*$
-            | (^|/)docker-compose[^/]*\.ya?ml$
+            | (^|/)package-lock\.json$
+            | (^|/)(docker-)?compose[^/]*\.ya?ml$
             | (^|/)(chart|helm-chart)/
+            | (^|/)deploy/kubernetes/
             | ^\.github/linters/(trivy\.yaml|\.trivyignore)$
           )

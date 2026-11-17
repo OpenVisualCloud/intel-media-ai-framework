@@ -56,8 +56,9 @@ project's locked dependencies. It also installs the git hook, so later `git comm
 It needs only bash, git, curl or wget and network access, and it honours the proxy variables.
 
 Only the files a change touches are checked: existing code is brought up to these rules as it is edited.
-trivy scans the whole repository, but only when a lock, requirements, Dockerfile, chart or Compose file
-changes. Accept a trivy finding by adding its ID, with a reason, to `.github/linters/.trivyignore`.
+trivy scans the whole repository, but only when a lock, requirements, Dockerfile, chart, Kubernetes
+manifest or Compose file changes. Accept a trivy finding by adding its ID, with a reason, to
+`.github/linters/.trivyignore`.
 
 VS Code picks up the same tools and configuration from `.vscode/settings.json`. It formats Python (ruff),
 TypeScript (prettier) and Markdown (markdownlint) on save, and reports ruff, pylint, Pylance (pyright),

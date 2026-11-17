@@ -1,5 +1,8 @@
 # trivy filesystem scan of the repository: dependency vulnerabilities in the lock and requirements files,
-# committed secrets, and Dockerfile, Helm and Compose misconfigurations. Accepted findings go in .trivyignore.
+# committed secrets, and Dockerfile, Helm and Kubernetes misconfigurations. Accepted findings go in
+# .trivyignore. trivy has no Compose misconfiguration scanner, so Compose files get the secret scan only.
+# It reads files in the repository, not the images they build or pull: base images and OS packages are
+# not scanned.
 severity:
   - HIGH
   - CRITICAL
@@ -13,6 +16,9 @@ scan:
     - .tools
     - "**/.venv"
     - "**/node_modules"
+    # Cloned by installation.sh and gitignored, so CI never has it: scanning it locally reports findings in a
+    # third-party checkout, and duplicates plugins/florence2/ through the copy installation.sh puts there.
+    - enterprise-agent-toolkit
   # trivy's pip analyzer reads only files named exactly requirements.txt. This repository's pinned, hashed
   # requirements files have other names (requirements-deploy.txt is what the media-processing image installs),
   # so every requirements*.txt is read as one. The .in files are unpinned inputs, compiled into those .txt files.
