@@ -1,4 +1,4 @@
-# Runs PostgreSQL with pgvector, video-curation-search and media-processing together.
+# Runs PostgreSQL with pgvector, video-curation-search, media-processing and media-curation together.
 # Copy .env.example to .env and fill it in first (up.sh does this for you). media-processing's image
 # installs from a hash-verified wheelhouse, so run `make -C media-processing
 # prepare-python-wheels-container` once before building it.
@@ -92,6 +92,8 @@ services:
       PGDATABASE: ${POSTGRES_DB}
       PGUSER: ${POSTGRES_USER}
       PGVECTOR_PASSWORD: ${POSTGRES_PASSWORD}
+      # One tenant for the stack: the one media-processing and media-curation run as.
+      DEFAULT_TENANT: ${MEDIA_MCP_TENANT_ID:-local}
     ports:
       - "127.0.0.1:${VIDEO_SEARCH_PORT:-8000}:8000"
     depends_on:
@@ -160,6 +162,57 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    networks:
+      - mcp-net
+
+  # Curates a video into the index as one background job: it calls media-processing and
+  # video-curation-search's index_chunk itself, so no derived result passes through the agent.
+  # Its job table lives in its own `curation` schema of the same database, created at startup.
+  media-curation:
+    build:
+      context: ./media-curation
+      dockerfile: deploy/Dockerfile
+      args:
+        http_proxy: ${http_proxy:-}
+        https_proxy: ${https_proxy:-}
+        no_proxy: ${no_proxy:-}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    env_file: .env
+    environment:
+      PGHOST: pgvector-db
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      CURATION_PG_PASSWORD: ${POSTGRES_PASSWORD}
+      MEDIA_MCP_URL: http://media-processing:8765/mcp
+      SEARCH_MCP_URL: http://video-curation-search:8000/mcp
+      # One tenant for the stack: the one media-processing runs as.
+      CURATION_DEFAULT_TENANT: ${MEDIA_MCP_TENANT_ID:-local}
+    ports:
+      - "127.0.0.1:${MEDIA_CURATION_PORT:-8766}:8000"
+    depends_on:
+      pgvector-db:
+        condition: service_healthy
+      video-curation-search:
+        condition: service_healthy
+      media-processing:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     networks:
       - mcp-net
 

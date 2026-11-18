@@ -14,22 +14,29 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 import pytest
-
-from search import config
-from search import search as search_module
-from search import search_server
-from search.contracts import MAX_INDEX_STATE_ASSETS
-from search.trace import RecordNotWritten
 from fakes import FakeConnection, fake_acquire, handler
 
-INDEX_STATE = handler(search_server.get_index_state)
+from search import config, search_server
+from search import search as search_module
+from search.contracts import MAX_INDEX_STATE_ASSETS
+from search.trace import RecordNotWritten
+
+index_state = handler(search_server.get_index_state)
 
 CONTENT_ID = "c" * 64
 OTHER_CONTENT_ID = "d" * 64
 
 AGGREGATE_COLUMNS = (
-    "content_id", "moment_count", "searchable", "pending", "stale", "vector_namespaces",
-    "index_versions", "covered_from_ns", "covered_to_ns", "source_type_counts",
+    "content_id",
+    "moment_count",
+    "searchable",
+    "pending",
+    "stale",
+    "vector_namespaces",
+    "index_versions",
+    "covered_from_ns",
+    "covered_to_ns",
+    "source_type_counts",
 )
 
 STARTED = datetime(2026, 10, 4, 9, 30, tzinfo=timezone.utc)
@@ -39,16 +46,29 @@ def _aggregate(content_id: str = CONTENT_ID, **overrides) -> dict:
     """One row as the counting query hands it up. An aggregate over zero rows still returns a row, so
     this shape is what an unindexed asset comes back as too, with zeros and null bounds."""
     return {
-        "content_id": content_id, "moment_count": 0, "searchable": 0, "pending": 0, "stale": 0,
-        "vector_namespaces": [], "index_versions": [], "covered_from_ns": None,
-        "covered_to_ns": None, "source_type_counts": {},
+        "content_id": content_id,
+        "moment_count": 0,
+        "searchable": 0,
+        "pending": 0,
+        "stale": 0,
+        "vector_namespaces": [],
+        "index_versions": [],
+        "covered_from_ns": None,
+        "covered_to_ns": None,
+        "source_type_counts": {},
     } | overrides
 
 
 def _job(**overrides) -> dict:
     return {
-        "calls": 0, "bundles": 0, "indexed": 0, "skipped": 0, "failed": 0, "reason_codes": {},
-        "first_call_at": None, "last_update_at": None,
+        "calls": 0,
+        "bundles": 0,
+        "indexed": 0,
+        "skipped": 0,
+        "failed": 0,
+        "reason_codes": {},
+        "first_call_at": None,
+        "last_update_at": None,
     } | overrides
 
 
@@ -88,16 +108,25 @@ def served(monkeypatch):
 
 
 async def test_index_state_summarizes_an_asset_rather_than_listing_its_moments(served):
-    served([_aggregate(
-        moment_count=42, searchable=40, pending=1, stale=1,
-        vector_namespaces=[config.vector_namespace()], index_versions=[1],
-        covered_from_ns=0, covered_to_ns=125_400_000_000,
-        source_type_counts={"video_frame": 30, "transcript_segment": 12},
-    )])
+    served(
+        [
+            _aggregate(
+                moment_count=42,
+                searchable=40,
+                pending=1,
+                stale=1,
+                vector_namespaces=[config.vector_namespace()],
+                index_versions=[1],
+                covered_from_ns=0,
+                covered_to_ns=125_400_000_000,
+                source_type_counts={"video_frame": 30, "transcript_segment": 12},
+            )
+        ]
+    )
 
-    state = await INDEX_STATE(content_id=CONTENT_ID)
+    state = await index_state(content_id=CONTENT_ID)
 
-    assert state.tenant == "default"
+    assert state.tenant == config.DEFAULT_TENANT
     assert state.current_vector_namespace == config.vector_namespace()
     assert state.job is None
     assert state.assets_truncated is False
@@ -117,7 +146,7 @@ async def test_searchable_below_moment_count_is_how_an_indexed_asset_reports_bei
     way the rest of it is not ready."""
     served([_aggregate(moment_count=10, searchable=6, pending=3, stale=1)])
 
-    (asset,) = (await INDEX_STATE(content_id=CONTENT_ID)).assets
+    (asset,) = (await index_state(content_id=CONTENT_ID)).assets
 
     assert (asset.moment_count, asset.searchable) == (10, 6)
     assert (asset.pending, asset.stale) == (3, 1)
@@ -127,11 +156,18 @@ async def test_a_stale_moment_is_not_counted_as_searchable(served):
     """A stale moment is queued for re-embedding. Whether its vector is a superseded model's, which
     search does not query, or the current one's after a reverted model change, it is not settled as
     findable, so counting it as searchable would report an asset as ready before reindex finishes."""
-    served([_aggregate(
-        moment_count=5, searchable=0, stale=5, vector_namespaces=["BAAI/bge-base-en-v1.5@unpinned@768"],
-    )])
+    served(
+        [
+            _aggregate(
+                moment_count=5,
+                searchable=0,
+                stale=5,
+                vector_namespaces=["BAAI/bge-base-en-v1.5@unpinned@768"],
+            )
+        ]
+    )
 
-    (asset,) = (await INDEX_STATE(content_id=CONTENT_ID)).assets
+    (asset,) = (await index_state(content_id=CONTENT_ID)).assets
 
     assert asset.searchable == 0 and asset.stale == 5
     assert asset.moment_count == 5
@@ -140,7 +176,7 @@ async def test_a_stale_moment_is_not_counted_as_searchable(served):
 async def test_index_state_passes_the_asset_tenant_and_optional_moment_through(served):
     calls, _ = served([_aggregate()])
 
-    await INDEX_STATE(content_id=CONTENT_ID, tenant="acme", chunk_id="pts_0")
+    await index_state(content_id=CONTENT_ID, tenant="acme", chunk_id="pts_0")
 
     assert calls == [("assets", "acme", [CONTENT_ID], "pts_0"), ("audit",)]
 
@@ -148,13 +184,20 @@ async def test_index_state_passes_the_asset_tenant_and_optional_moment_through(s
 async def test_naming_a_moment_narrows_the_same_summary_to_that_one_moment(served):
     """The chunk_id path is the same shape, not a second one: a caller parses one result whether it
     asked about an asset or about one of its moments, and the echoed chunk_id says which it got."""
-    served([_aggregate(
-        moment_count=1, searchable=1, vector_namespaces=[config.vector_namespace()],
-        covered_from_ns=1_000_000_000, covered_to_ns=2_000_000_000,
-        source_type_counts={"video_frame": 1},
-    )])
+    served(
+        [
+            _aggregate(
+                moment_count=1,
+                searchable=1,
+                vector_namespaces=[config.vector_namespace()],
+                covered_from_ns=1_000_000_000,
+                covered_to_ns=2_000_000_000,
+                source_type_counts={"video_frame": 1},
+            )
+        ]
+    )
 
-    (asset,) = (await INDEX_STATE(content_id=CONTENT_ID, chunk_id="pts_1000000000")).assets
+    (asset,) = (await index_state(content_id=CONTENT_ID, chunk_id="pts_1000000000")).assets
 
     assert asset.chunk_id == "pts_1000000000"
     assert (asset.moment_count, asset.searchable) == (1, 1)
@@ -167,7 +210,7 @@ async def test_an_unindexed_asset_is_a_zero_count_not_an_error(served):
     moment_count zero says it once, where an empty list left the caller to infer it."""
     served([_aggregate()])
 
-    (asset,) = (await INDEX_STATE(content_id=CONTENT_ID)).assets
+    (asset,) = (await index_state(content_id=CONTENT_ID)).assets
 
     assert asset.moment_count == 0
     assert (asset.covered_from_ns, asset.covered_to_ns, asset.coverage) == (None, None, None)
@@ -179,13 +222,22 @@ async def test_the_state_summary_publishes_nothing_beyond_what_it_describes(serv
     columns the aggregate reads are not fields a caller can act on."""
     served([_aggregate(moment_count=1, searchable=1)])
 
-    state = await INDEX_STATE(content_id=CONTENT_ID)
+    state = await index_state(content_id=CONTENT_ID)
 
     published = state.model_dump()
     assert set(published) == {"tenant", "current_vector_namespace", "job", "assets", "assets_truncated"}
     assert set(published["assets"][0]) == {
-        "content_id", "chunk_id", "moment_count", "searchable", "pending", "stale",
-        "vector_namespaces", "index_versions", "coverage", "covered_from_ns", "covered_to_ns",
+        "content_id",
+        "chunk_id",
+        "moment_count",
+        "searchable",
+        "pending",
+        "stale",
+        "vector_namespaces",
+        "index_versions",
+        "coverage",
+        "covered_from_ns",
+        "covered_to_ns",
         "source_type_counts",
     }
 
@@ -199,18 +251,30 @@ async def test_a_job_alone_reports_its_records_and_every_asset_it_wrote(served):
     calls, _ = served(
         [_aggregate(CONTENT_ID, moment_count=3), _aggregate(OTHER_CONTENT_ID, moment_count=1)],
         job=_job(
-            calls=2, bundles=5, indexed=4, skipped=1, reason_codes={"no_text": 1},
-            first_call_at=STARTED, last_update_at=STARTED,
+            calls=2,
+            bundles=5,
+            indexed=4,
+            skipped=1,
+            reason_codes={"no_text": 1},
+            first_call_at=STARTED,
+            last_update_at=STARTED,
         ),
         job_assets=[CONTENT_ID, OTHER_CONTENT_ID],
     )
 
-    state = await INDEX_STATE(job_id="job-1", tenant="acme")
+    state = await index_state(job_id="job-1", tenant="acme")
 
+    assert state.job is not None
     assert state.job.model_dump() == {
-        "job_id": "job-1", "calls": 2, "bundles": 5, "indexed": 4, "skipped": 1, "failed": 0,
+        "job_id": "job-1",
+        "calls": 2,
+        "bundles": 5,
+        "indexed": 4,
+        "skipped": 1,
+        "failed": 0,
         "reason_codes": {"no_text": 1},
-        "first_call_at": STARTED.isoformat(), "last_update_at": STARTED.isoformat(),
+        "first_call_at": STARTED.isoformat(),
+        "last_update_at": STARTED.isoformat(),
     }
     assert [asset.content_id for asset in state.assets] == [CONTENT_ID, OTHER_CONTENT_ID]
     assert calls[:3] == [
@@ -223,7 +287,7 @@ async def test_a_job_alone_reports_its_records_and_every_asset_it_wrote(served):
 async def test_a_job_that_wrote_more_assets_than_the_bound_says_its_list_was_cut(served):
     served([_aggregate()], job=_job(calls=1), job_assets=[CONTENT_ID], truncated=True)
 
-    state = await INDEX_STATE(job_id="job-1")
+    state = await index_state(job_id="job-1")
 
     assert state.assets_truncated is True
 
@@ -233,18 +297,20 @@ async def test_a_job_and_an_asset_together_report_the_whole_asset_and_the_job(se
     wrote which moment, so naming a job beside it does not narrow it."""
     calls, _ = served([_aggregate(moment_count=7)], job=_job(calls=1))
 
-    state = await INDEX_STATE(content_id=CONTENT_ID, job_id="job-1")
+    state = await index_state(content_id=CONTENT_ID, job_id="job-1")
 
+    assert state.job is not None
     assert state.job.calls == 1
     assert [asset.moment_count for asset in state.assets] == [7]
-    assert ("job_assets", "default", "job-1", MAX_INDEX_STATE_ASSETS) not in calls
+    assert ("job_assets", config.DEFAULT_TENANT, "job-1", MAX_INDEX_STATE_ASSETS) not in calls
 
 
 async def test_an_unknown_job_is_zero_calls_not_an_error(served):
     served([], job=_job())
 
-    state = await INDEX_STATE(job_id="job-never-ran")
+    state = await index_state(job_id="job-never-ran")
 
+    assert state.job is not None
     assert state.job.calls == 0
     assert state.job.first_call_at is None
     assert state.assets == []
@@ -255,7 +321,9 @@ async def test_an_unknown_job_is_zero_calls_not_an_error(served):
     [({}, "content_id, job_id, or both"), ({"job_id": "job-1", "chunk_id": "pts_0"}, "needs a content_id")],
 )
 async def test_an_address_that_cannot_mean_anything_is_rejected_before_connecting(
-    monkeypatch, arguments, expected,
+    monkeypatch,
+    arguments,
+    expected,
 ):
     @asynccontextmanager
     async def must_not_connect(timeout=None):
@@ -265,7 +333,7 @@ async def test_an_address_that_cannot_mean_anything_is_rejected_before_connectin
     monkeypatch.setattr(search_server.db, "acquire", must_not_connect)
 
     with pytest.raises(ValueError, match=expected):
-        await INDEX_STATE(**arguments)
+        await index_state(**arguments)
 
 
 # ---------------------------------------------------------------------------
@@ -276,15 +344,23 @@ async def test_an_address_that_cannot_mean_anything_is_rejected_before_connectin
 async def test_every_call_is_audited_with_the_assets_it_reported_moments_for(served):
     _, audits = served(
         [_aggregate(CONTENT_ID, moment_count=2), _aggregate(OTHER_CONTENT_ID)],
-        job=_job(calls=1), job_assets=[CONTENT_ID, OTHER_CONTENT_ID],
+        job=_job(calls=1),
+        job_assets=[CONTENT_ID, OTHER_CONTENT_ID],
     )
 
-    await INDEX_STATE(job_id="job-1", tenant="acme")
+    await index_state(job_id="job-1", tenant="acme")
 
-    assert audits == [{
-        "tool": "get_index_state", "tenant": "acme", "job_id": "job-1", "source_id": None,
-        "request": {"chunk_id": None}, "exposed": [CONTENT_ID], "found": True,
-    }]
+    assert audits == [
+        {
+            "tool": "get_index_state",
+            "tenant": "acme",
+            "job_id": "job-1",
+            "source_id": None,
+            "request": {"chunk_id": None},
+            "exposed": [CONTENT_ID],
+            "found": True,
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -300,7 +376,7 @@ async def test_a_call_that_found_nothing_is_audited_as_such(served, arguments, j
     which is what has the audit check for the content under another tenant."""
     _, audits = served([_aggregate()] if "content_id" in arguments else [], job=job)
 
-    await INDEX_STATE(**arguments)
+    await index_state(**arguments)
 
     (audit,) = audits
     assert (audit["exposed"], audit["found"]) == ([], found)
@@ -310,7 +386,7 @@ async def test_a_report_whose_audit_cannot_be_written_is_withheld(served):
     served([_aggregate(moment_count=1)], audit_error=OSError("connection lost"))
 
     with pytest.raises(RecordNotWritten, match="get_index_state could not record its audit"):
-        await INDEX_STATE(content_id=CONTENT_ID)
+        await index_state(content_id=CONTENT_ID)
 
 
 # ---------------------------------------------------------------------------
@@ -322,22 +398,36 @@ async def test_the_assets_are_counted_in_one_query_rather_than_one_row_per_momen
     """The aggregate runs in Postgres, not here: pulling 600 rows back to count them would put the
     whole payload on the wire to answer a question about its size. The column aliases are what the
     summary is built from, so this also pins the mapping onto them rather than onto column order."""
-    connection = FakeConnection((AGGREGATE_COLUMNS, [
-        (CONTENT_ID, 42, 40, 1, 1, [config.vector_namespace()], [1], 0, 125_400_000_000,
-         {"video_frame": 42}),
-    ]))
+    connection = FakeConnection(
+        (
+            AGGREGATE_COLUMNS,
+            [
+                (CONTENT_ID, 42, 40, 1, 1, [config.vector_namespace()], [1], 0, 125_400_000_000, {"video_frame": 42}),
+            ],
+        )
+    )
 
     rows = await search_module.get_index_state(connection, "default", [CONTENT_ID], "pts_0")
 
-    assert rows == [{
-        "content_id": CONTENT_ID, "moment_count": 42, "searchable": 40, "pending": 1, "stale": 1,
-        "vector_namespaces": [config.vector_namespace()], "index_versions": [1],
-        "covered_from_ns": 0, "covered_to_ns": 125_400_000_000,
-        "source_type_counts": {"video_frame": 42},
-    }]
+    assert rows == [
+        {
+            "content_id": CONTENT_ID,
+            "moment_count": 42,
+            "searchable": 40,
+            "pending": 1,
+            "stale": 1,
+            "vector_namespaces": [config.vector_namespace()],
+            "index_versions": [1],
+            "covered_from_ns": 0,
+            "covered_to_ns": 125_400_000_000,
+            "source_type_counts": {"video_frame": 42},
+        }
+    ]
     assert len(connection.executed) == 1
     assert connection.params_of(0) == {
-        "content_ids": [CONTENT_ID], "tenant": "default", "chunk_id": "pts_0",
+        "content_ids": [CONTENT_ID],
+        "tenant": "default",
+        "chunk_id": "pts_0",
         "vector_namespace": config.vector_namespace(),
     }
 
@@ -346,7 +436,7 @@ async def test_no_assets_to_report_costs_no_query():
     connection = FakeConnection()
 
     assert await search_module.get_index_state(connection, "default", []) == []
-    assert connection.executed == []
+    assert not connection.executed
 
 
 async def test_a_jobs_assets_are_asked_for_one_past_the_bound():

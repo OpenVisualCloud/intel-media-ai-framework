@@ -36,6 +36,17 @@ services:
     restart: unless-stopped
     networks: [mcp-net, agentic-net]
 
+  media-curation:
+    restart: unless-stopped
+    environment:
+      PGHOST: agentic-postgres
+    depends_on: !override
+      video-curation-search:
+        condition: service_healthy
+      media-processing:
+        condition: service_healthy
+    networks: [mcp-net, agentic-net]
+
 networks:
   agentic-net:
     name: docker_agentic-net

@@ -1,0 +1,179 @@
+"""The curation MCP server: one call curates a video into the search index as a background job.
+
+The calling agent starts a job and follows it by id. The job calls media-processing to derive the
+video's content and search's index_chunk to index it, so no derived result passes through the model
+and the agent's work stays the same whatever the video's length.
+"""
+
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
+import psycopg
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from psycopg_pool import AsyncConnectionPool
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from . import config
+from . import plan as plans
+from .contracts import (
+    ClassificationArg,
+    CurationJob,
+    CurationPlans,
+    JobIdArg,
+    PlanArg,
+    SourceSha256Arg,
+    SourceUriArg,
+    StartCurationResult,
+    TenantArg,
+)
+from .jobs import JobStore, apply_schema, public_view
+from .upstream import McpToolCaller
+from .worker import Worker
+
+logger = logging.getLogger(__name__)
+
+_READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+_STARTS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
+_STOPS_WORK = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+
+
+async def _configure(conn: psycopg.AsyncConnection) -> None:
+    await conn.execute(
+        "SELECT set_config('statement_timeout', %s, false)",
+        (str(round(config.PG_STATEMENT_TIMEOUT_S * 1000)),),
+    )
+    await conn.commit()
+
+
+pool = AsyncConnectionPool(
+    conninfo=config.pg_dsn(),
+    min_size=config.PG_POOL_MIN_SIZE,
+    max_size=config.PG_POOL_MAX_SIZE,
+    configure=_configure,
+    open=False,
+    kwargs={"autocommit": True},
+)
+store = JobStore(pool, config.MAX_RECORDED_ERRORS)
+worker = Worker(
+    store,
+    McpToolCaller(config.MEDIA_MCP_URL),
+    McpToolCaller(config.SEARCH_MCP_URL),
+    concurrency=config.MAX_CONCURRENT_JOBS,
+    poll_interval_s=config.POLL_INTERVAL_S,
+    lease_s=config.LEASE_S,
+    index_timeout_s=config.INDEX_CALL_TIMEOUT_S,
+)
+
+mcp = FastMCP("media-curation")
+
+
+@mcp.tool(title="Curate a video into the search index", annotations=_STARTS_WORK)
+async def start_curation(
+    source_uri: SourceUriArg,
+    source_sha256: SourceSha256Arg,
+    classification: ClassificationArg,
+    plan: PlanArg,
+    tenant: TenantArg = None,
+) -> StartCurationResult:
+    """Start curating a video: sample its frames, detect and caption, transcribe its speech, and
+    index the results so search can find them. Returns at once with a job_id; the job runs in the
+    background for minutes on a long video. Follow it with get_curation_job, then use search.
+
+    Search first: if search or get_index_state already finds the video, it does not need curating
+    again. Starting the same video with the same plan while that job is still running returns the
+    running job instead of a second one.
+    """
+    try:
+        resolved = plans.resolve(plan)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    row, deduplicated = await store.create(
+        tenant=tenant or config.DEFAULT_TENANT,
+        classification=classification,
+        source_uri=source_uri,
+        source_sha256=source_sha256,
+        plan=resolved.model_dump(mode="json"),
+        plan_hash=resolved.digest(),
+    )
+    worker.wake()
+    return StartCurationResult(
+        job_id=row["job_id"],
+        status=row["status"],
+        deduplicated=deduplicated,
+        plan_hash=row["plan_hash"],
+    )
+
+
+@mcp.tool(title="Check a curation job", annotations=_READ_ONLY)
+async def get_curation_job(job_id: JobIdArg) -> CurationJob:
+    """Report a curation job's status, progress per stage, how many moments were indexed, skipped
+    and failed, and the first failures. Poll it every minute or so until the status is succeeded,
+    partial, failed or cancelled."""
+    row = await store.get(job_id)
+    if row is None:
+        raise ToolError(f"no curation job {job_id!r}")
+    return CurationJob.model_validate(public_view(row))
+
+
+@mcp.tool(title="Cancel a curation job", annotations=_STOPS_WORK)
+async def cancel_curation_job(job_id: JobIdArg) -> CurationJob:
+    """Stop a curation job. A queued job is cancelled at once; a running one stops before its next
+    part. Moments it already indexed stay searchable; search's delete_content with this job_id
+    removes them."""
+    row = await store.cancel(job_id)
+    if row is None:
+        raise ToolError(f"no curation job {job_id!r}")
+    return CurationJob.model_validate(public_view(row))
+
+
+@mcp.tool(title="List curation plan presets", annotations=_READ_ONLY)
+async def list_curation_plans() -> CurationPlans:
+    """List the named plans start_curation accepts and the steps each runs."""
+    return CurationPlans.model_validate(
+        {
+            "presets": [
+                {"name": name, "description": plans.PRESET_DESCRIPTIONS[name], "plan": preset.model_dump(mode="json")}
+                for name, preset in plans.PRESETS.items()
+            ]
+        }
+    )
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health_check(_request: Request) -> JSONResponse:
+    try:
+        async with pool.connection(timeout=3) as conn:
+            await conn.execute("SELECT 1")
+    # Reported, not raised.
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        return JSONResponse({"status": "unhealthy", "reason": str(exc)}, status_code=503)
+    return JSONResponse({"status": "ok"})
+
+
+app = mcp.http_app(path="/mcp", stateless_http=True, json_response=True)
+_mcp_lifespan = app.router.lifespan_context
+
+
+@asynccontextmanager
+async def _app_lifespan(asgi_app: Starlette) -> AsyncGenerator[None, None]:
+    await pool.open(wait=True)
+    try:
+        async with pool.connection() as conn:
+            outcome = await apply_schema(conn)
+        logger.info("curation schema %s", outcome)
+        worker.start()
+        try:
+            async with _mcp_lifespan(asgi_app):
+                yield
+        finally:
+            await worker.stop()
+    finally:
+        await pool.close()
+
+
+app.router.lifespan_context = _app_lifespan

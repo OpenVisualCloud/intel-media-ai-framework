@@ -1,0 +1,5 @@
+# Non-secret defaults. An environment variable of the same name overrides each entry.
+MEDIA_MCP_URL: http://localhost:8765/mcp
+SEARCH_MCP_URL: http://localhost:8000/mcp
+CURATION_DEFAULT_TENANT: local
+CURATION_MAX_CONCURRENT_JOBS: 1

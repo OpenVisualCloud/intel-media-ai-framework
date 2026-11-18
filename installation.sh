@@ -141,7 +141,7 @@ fi
 unset HTTP_PROXY HTTPS_PROXY NO_PROXY
 # Containers reach each other by name; those names must bypass the proxy.
 for h in localhost 127.0.0.1 ::1 agentic-litellm agentic-florence2-base agentic-postgres agentic-redis \
-         pgvector-db video-curation-search media-processing imf-langflow host.docker.internal; do
+         pgvector-db video-curation-search media-processing media-curation imf-langflow host.docker.internal; do
   [[ ",$no_proxy," == *",$h,"* ]] || no_proxy=${no_proxy:+$no_proxy,}$h
 done
 if [[ -n $http_proxy$https_proxy ]]; then
@@ -403,11 +403,19 @@ wait_healthy agentic-postgres
 old_emb=$(sed -n 's/^EMBEDDING_MODEL=//p' "$MCP/.env" 2>/dev/null | tail -1 || true)
 bash "$MCP/up.sh"
 envval() { sed -n "s/^$1=//p" "$MCP/.env" | tail -1; }
-# up.sh seeds a new .env from .env.example and keeps an existing one: point both at the toolkit and the picked models.
+# up.sh seeds a new .env from .env.example and keeps an existing one: point both at the toolkit gateway and the picked models.
 sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PGPW|" "$MCP/.env"
-for kv in EMBEDDING_MODEL="${prim[1]}" RERANK_MODEL="${prim[2]}" \
+for kv in LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY="$KEY" \
+          MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INFERENCE_API_KEY="$KEY" \
+          EMBEDDING_MODEL="${prim[1]}" RERANK_MODEL="${prim[2]}" \
           MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL="${prim[3]}" MEDIA_MCP_INFERENCE_VISION_MODEL="${prim[4]}"; do
   [[ $(envval "${kv%%=*}") == "${kv#*=}" ]] || sed -i "s|^${kv%%=*}=.*|$kv|" "$MCP/.env"
+done
+# env_file hands the MCP containers the kept .env's proxy settings, not this shell's: the gateway must bypass the proxy.
+for v in no_proxy NO_PROXY; do
+  cur=$(envval "$v"); [[ -n $cur ]] || continue
+  for h in agentic-litellm media-curation; do [[ ",$cur," == *",$h,"* ]] || cur=$cur,$h; done
+  sed -i "s|^$v=.*|$v=$cur|" "$MCP/.env"
 done
 [[ -z $old_emb || $old_emb == "${prim[1]}" ]] || warn "Embedding model changed from $old_emb: an existing index needs the MCP reindex tool (mcp-servers/video-curation-search/docs/api-reference.md)."
 # up.sh does not rebuild, so updated mcp-servers/ code would run from a stale image; a no-op when nothing changed.

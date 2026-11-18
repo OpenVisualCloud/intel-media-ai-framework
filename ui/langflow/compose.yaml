@@ -16,6 +16,9 @@ services:
       DO_NOT_TRACK: "true"
       # Langflow rewrites localhost provider URLs to host.docker.internal (else the LAN gateway) and SSRF-blocks private IPs.
       LANGFLOW_SSRF_ALLOWED_HOSTS: "localhost,127.0.0.1,host.docker.internal"
+      # Docker injects the corporate proxy with a no-proxy list that omits the rewritten host, so LiteLLM calls would go to the proxy.
+      NO_PROXY: "host.docker.internal,${NO_PROXY:-localhost,127.0.0.1}"
+      no_proxy: "host.docker.internal,${NO_PROXY:-localhost,127.0.0.1}"
       # CPU models are slow: defaults (300 s run, 180 s per MCP tool) cut off agent runs and caption_image (server cap 300 s).
       LANGFLOW_WORKER_TIMEOUT: "1800"
       LANGFLOW_WORKFLOW_EXECUTION_TIMEOUT: "1800"

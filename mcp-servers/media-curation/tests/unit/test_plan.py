@@ -1,0 +1,81 @@
+import pytest
+from pydantic import ValidationError
+
+from curation import plan as plans
+from curation.plan import CaptionPlan, FramesPlan, Plan, TranscriptPlan
+
+
+@pytest.mark.parametrize("name", list(plans.PRESETS))
+def test_every_preset_resolves_and_is_described(name):
+    resolved = plans.resolve(name)
+    assert isinstance(resolved, Plan)
+    assert name in plans.PRESET_DESCRIPTIONS
+
+
+def test_resolving_a_preset_returns_a_copy():
+    first, original = plans.resolve("full"), plans.PRESETS["full"]
+    assert first.frames is not None and original.frames is not None
+    first.frames.interval_ns = 5
+    assert original.frames.interval_ns == plans.DEFAULT_INTERVAL_NS
+
+
+def test_unknown_preset_is_refused_naming_the_choices():
+    with pytest.raises(ValueError, match="frames-captioned"):
+        plans.resolve("everything")
+
+
+def test_a_plan_object_is_validated():
+    resolved = plans.resolve({"transcript": {"language": "en"}})
+    assert resolved.transcript is not None
+    assert resolved.transcript.language == "en"
+    assert resolved.frames is None
+
+
+@pytest.mark.parametrize(
+    ("plan", "message"),
+    [
+        ({}, "at least one of frames or transcript"),
+        ({"detect": {}, "transcript": {}}, "need frames"),
+        ({"frames": {}, "caption": {"regions": True}}, "needs detect"),
+        ({"frames": {}}, "carry no text"),
+        ({"frames": {"mode": "interval", "interval_ns": None}, "caption": {}}, "interval_ns is required"),
+        ({"frames": {"mode": "keyframe", "interval_ns": 5}, "caption": {}}, "refused"),
+        ({"frames": {"keyframe_window_ns": 5}, "caption": {}}, "applies only"),
+        ({"transcript": {"piece_duration_ns": 10_000_000_000, "overlap_ns": 6_000_000_000}}, "half"),
+        ({"range": {"start_ns": 10, "end_ns": 10}, "transcript": {}}, "greater than"),
+        ({"transcript": {}, "steps": []}, "Extra inputs"),
+        (
+            {
+                "frames": {},
+                "detect": {},
+                "caption": {"regions": True, "max_regions_per_frame": 20, "images_per_call": 16},
+            },
+            "frame and its regions",
+        ),
+        ({"frames": {}, "detect": {"images_per_call": 33}}, "less than or equal to 32"),
+        ({"frames": {}, "caption": {"images_per_call": 65}}, "less than or equal to 64"),
+    ],
+)
+def test_invalid_plans_are_refused(plan, message):
+    with pytest.raises(ValidationError, match=message):
+        Plan.model_validate(plan)
+
+
+def test_keyframe_mode_drops_the_default_interval_and_sets_a_window():
+    frames = FramesPlan(mode="keyframe")
+    assert frames.interval_ns is None
+    assert frames.keyframe_window_ns == plans.DEFAULT_KEYFRAME_WINDOW_NS
+
+
+def test_digest_is_stable_and_tracks_every_field():
+    assert plans.resolve("full").digest() == plans.resolve("full").digest()
+    changed = plans.resolve("full")
+    changed.transcript = TranscriptPlan(language="en")
+    assert changed.digest() != plans.resolve("full").digest()
+    assert plans.resolve("full").digest().startswith("sha256:")
+
+
+def test_round_trip_through_json_keeps_the_digest():
+    original = Plan(frames=FramesPlan(mode="keyframe"), caption=CaptionPlan())
+    restored = Plan.model_validate(original.model_dump(mode="json"))
+    assert restored.digest() == original.digest()

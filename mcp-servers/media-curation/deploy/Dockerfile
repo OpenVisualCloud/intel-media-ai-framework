@@ -1,0 +1,22 @@
+FROM python:3.12-slim AS builder
+
+WORKDIR /build
+COPY requirements.txt .
+# requirements.txt is the hashed export of uv.lock: every package is pinned and hash-checked.
+RUN pip install --no-cache-dir --prefix=/install --require-hashes --no-deps -r requirements.txt
+
+FROM python:3.12-slim
+
+RUN groupadd -r app --gid 1000 && useradd -r -g app --uid 1000 app
+
+WORKDIR /app
+COPY --from=builder /install /usr/local
+RUN pip check
+COPY src/ ./src/
+COPY sql/ ./sql/
+
+ENV PYTHONPATH=/app/src
+USER 1000
+EXPOSE 8000
+
+CMD ["uvicorn", "curation.server:app", "--host", "0.0.0.0", "--port", "8000"]

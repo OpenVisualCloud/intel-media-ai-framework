@@ -1,0 +1,149 @@
+# media-curation MCP server
+
+Curates a video into the search index as one background job. The agent makes one call to start a
+job and polls it by id. The job calls media-processing to sample, detect, caption and transcribe,
+and calls video-curation-search's `index_chunk` to index the results. No derived result passes
+through the agent model, so the agent's work stays the same whatever the video's length.
+
+How the server is built, how a job runs and how it recovers are in [docs/architecture.md](docs/architecture.md).
+
+media-processing stays a set of single-purpose tools, and search still never calls
+media-processing. This server is the only one that calls both, over MCP HTTP; it imports neither.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `start_curation(source_uri, source_sha256, classification, plan, tenant?)` | Queues a job and returns its `job_id` at once. The same video, plan, classification and tenant while a job is still active returns that job (`deduplicated: true`). |
+| `get_curation_job(job_id)` | Status, progress per stage, indexed, skipped and failed counts, the first failures, and `error_kinds`, every failure counted by stage and code. The reply size is bounded. |
+| `cancel_curation_job(job_id)` | Cancels a queued job at once; a running one stops before its next unit. Moments already indexed stay; search's `delete_content` with the `job_id` removes them. |
+| `list_curation_plans()` | The named presets and the steps each runs. |
+
+At query time the agent uses search's `search` and `retrieve_evidence`, and media-processing's tools
+directly for a closer look at a time range.
+
+## Plans
+
+`plan` is a preset name or a plan object. Unknown fields are refused.
+
+| Preset | Steps |
+|---|---|
+| `frames-captioned` | 1 frame per second, each captioned |
+| `frames-full` | 1 frame per second, objects detected, each frame and its 8 most confident objects captioned |
+| `transcript` | Speech, transcribed in 30 s pieces |
+| `full` | `frames-full` plus `transcript` |
+
+```json
+{
+  "range":      { "start_ns": 0, "end_ns": null },
+  "frames":     { "mode": "interval", "interval_ns": 1000000000 },
+  "detect":     { "detection_profile_id": "coco-detection-v1", "detection_profile_version": 1,
+                  "min_confidence": null, "images_per_call": 32 },
+  "caption":    { "prompt_profile": "frame-caption-v1", "regions": true,
+                  "max_regions_per_frame": 8, "images_per_call": 16 },
+  "transcript": { "language": null, "piece_duration_ns": 30000000000, "overlap_ns": 0 }
+}
+```
+
+- `detect` and `caption` need `frames`; `caption.regions` needs `detect`; frames alone are refused
+  because they carry no text to index.
+- `caption.images_per_call` counts a frame and its regions together, and a frame never splits across
+  calls, because a frame bundle carries one caption result. A caption call that overruns its 300 s
+  deadline loses every caption in it, so keep the batch well inside it at the model's speed.
+- `transcript.overlap_ns`, at most half of `piece_duration_ns`, keeps a word on a cut whole when
+  above 0 but indexes the overlapped speech twice.
+
+## How a job runs
+
+1. `probe_video` gives the verified source identity and duration. A source that cannot be probed, is
+   not seekable, has no video for a frames plan, or runs over 15 minutes fails the job with
+   `fatal_error`. So does a range past the source's end, an empty range, or no `range.end_ns` for a
+   container that declares no duration.
+2. Frames are sampled in windows of at most 128 frames. For each window: `sample_frames`, then
+   `detect_objects` in batches, then `caption_image` with each frame and its regions in one call,
+   then `index_chunk` in calls of at most 30 bundles.
+   Upstream fails a whole `sample_frames` call for a frame it cannot supply, so the job handles the
+   two modes differently. In interval mode it means the video ends before a target, which happens
+   when the container declares more time than its video track holds, for example because the audio
+   runs longer. The job then finds how many targets exist by bisection, samples those, records a
+   warning, and skips later windows without calling upstream. In keyframe mode it means the window
+   holds no codec access point, so the window is recorded as empty with a warning. Neither marks the
+   job `partial`; any other failure still does.
+3. Speech: one `extract_audio` call split into pieces, then `transcribe_audio` per piece, then
+   `index_chunk` with one bundle per segment.
+
+Each bundle carries the results cut to the moment's own image, as search requires. A result that
+failed upstream is passed through whole, so search records that moment as `upstream_failed` instead
+of indexing it without its text.
+
+A retryable upstream failure is retried under a new idempotency key, because upstream replays a
+recorded failure under an unchanged one. Keys derive from the job, the unit and the stage, so a
+resumed unit reuses its keys.
+
+## Job lifecycle
+
+`queued -> running -> succeeded | partial | failed | cancelled`
+
+- `succeeded`: at least one moment indexed, and every other moment skipped as having no text.
+  `partial`: some moments or steps failed and the rest are searchable. `failed`: nothing was
+  indexed, even with no error, or the job could not run.
+- Jobs live in the `curation` schema of the stack's PostgreSQL, created at startup by
+  `sql/schema.sql`, with its checksum recorded in `curation.schema_baseline`. A differing checksum
+  stops the server: drop the `curation` schema to recreate it. Search's tables are not touched.
+- A job holds bookkeeping only: what was asked, units completed, counts and the first failures.
+  Captions, detections and transcripts live only in the search index.
+- A worker holds a renewed lease on each running job. A job whose lease lapses, for example after a
+  restart, is resumed by the next claim from its last completed unit.
+
+## Configuration
+
+Environment variables, then `src/curation/config.yaml`, then the defaults in `config.py`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MEDIA_MCP_URL` | `http://localhost:8765/mcp` | media-processing |
+| `SEARCH_MCP_URL` | `http://localhost:8000/mcp` | video-curation-search |
+| `CURATION_DEFAULT_TENANT` | `local` | Tenant for a job that names none. Compose sets it from `MEDIA_MCP_TENANT_ID`. Keep search's `DEFAULT_TENANT` equal to it, or curated moments are not found by a search that names no tenant. |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` | `localhost`, `5432`, `agentdb`, `agentuser` | Job database |
+| `CURATION_PG_PASSWORD` | falls back to `PGPASSWORD` | Secret, environment only |
+| `CURATION_PG_POOL_MIN_SIZE`, `CURATION_PG_POOL_MAX_SIZE` | `1`, `5` | Job database connection pool |
+| `CURATION_PG_STATEMENT_TIMEOUT_S` | `30` | Statement timeout on the job database |
+| `CURATION_MAX_CONCURRENT_JOBS` | `1` | Jobs per replica |
+| `CURATION_POLL_INTERVAL_S` | `2` | How often the worker looks for queued jobs when not woken |
+| `CURATION_LEASE_S` | `120` | Job lease, renewed every third of it |
+| `CURATION_UPSTREAM_ATTEMPTS` | `3` | Attempts per retryable upstream failure |
+| `CURATION_UPSTREAM_RETRY_BACKOFF_S` | `5` | Pause before a retry, multiplied by the attempt number |
+| `CURATION_UPSTREAM_CALL_MARGIN_S` | `30` | Added to each media-processing deadline to bound the MCP call |
+| `CURATION_INDEX_CALL_TIMEOUT_S` | `300` | Timeout of one `index_chunk` call |
+| `CURATION_MAX_RECORDED_ERRORS` | `20` | Failures kept in full per job |
+
+`src/curation/limits.py` restates the bounds of both upstream servers; a contract test holds each to
+the constant it mirrors.
+
+## Run
+
+The Compose stack in `mcp-servers/` runs it as `media-curation` on `127.0.0.1:${MEDIA_CURATION_PORT:-8766}`.
+It has no authentication: like the other servers, it is fronted by the toolkit gateway.
+
+## Tests
+
+Python 3.12 and `uv` 0.13.4 or later.
+
+```bash
+uv sync --locked
+.venv/bin/python -m pytest tests            # integration tests need Docker
+```
+
+- `tests/fakes.py` validates every request with media-processing's own request models, answers with
+  results built by its own result models, and runs every bundle through search's own
+  `prepare_bundle` and `fuse_prepared`. Both servers' sources are on the test path only.
+- `tests/integration` runs the job store, the worker and the tools against a disposable
+  `pgvector/pgvector:pg16` container.
+
+Dependency ranges live in `pyproject.toml`. After changing them:
+
+```bash
+uv lock
+uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file requirements.txt
+uv export --locked --no-emit-project --format requirements.txt --output-file requirements-dev.txt
+```

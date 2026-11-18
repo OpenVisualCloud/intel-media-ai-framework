@@ -152,7 +152,7 @@ def vector_namespace(model: str | None = None, dim: int | None = None) -> str:
 
 
 # The tenant a tool call uses when it names none: a single-tenant deployment sets it once here.
-DEFAULT_TENANT = _get("DEFAULT_TENANT", "default")
+DEFAULT_TENANT = _get("DEFAULT_TENANT", "local")
 
 
 def parse_classifications(raw: str, setting: str) -> tuple[str, ...]:

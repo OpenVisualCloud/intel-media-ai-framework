@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Bring the MCP servers up on Docker Compose: PostgreSQL with pgvector, video-curation-search and
-# media-processing. A convenience over plain `docker compose up -d --wait`, which it wraps with the
+# Bring the MCP servers up on Docker Compose: PostgreSQL with pgvector, video-curation-search,
+# media-processing and media-curation. A convenience over plain `docker compose up -d --wait`, which it wraps with the
 # one-time host preparation and a generated .env. Safe to re-run.
 #
 # Usage: ./up.sh
@@ -189,7 +189,7 @@ if [[ ! -f .env ]]; then
     local_draft=""
   fi
 
-  for pair in VIDEO_SEARCH_PORT:8000 MEDIA_PROCESSING_PORT:8765; do
+  for pair in VIDEO_SEARCH_PORT:8000 MEDIA_PROCESSING_PORT:8765 MEDIA_CURATION_PORT:8766; do
     variable=${pair%%:*} default=${pair##*:}
     chosen=$(next_free_port "$default")
     [[ $chosen == "$default" ]] && continue
@@ -222,10 +222,14 @@ envval() { sed -n "s/^$1=//p" .env | tail -1; }
 require_port "$(envval VIDEO_SEARCH_PORT)" video-curation-search VIDEO_SEARCH_PORT
 
 require_port "$(envval MEDIA_PROCESSING_PORT)" media-processing MEDIA_PROCESSING_PORT
-say "starting pgvector, video-curation-search, media-processing"
+# An .env written before media-curation existed has no port for it; Compose then uses its default.
+[[ -n $(envval MEDIA_CURATION_PORT) ]] || set_env_value .env MEDIA_CURATION_PORT 8766
+require_port "$(envval MEDIA_CURATION_PORT)" media-curation MEDIA_CURATION_PORT
+say "starting pgvector, video-curation-search, media-processing, media-curation"
 docker compose up -d --wait
 say "ready: search http://localhost:$(envval VIDEO_SEARCH_PORT)/mcp"
 say "       media  http://localhost:$(envval MEDIA_PROCESSING_PORT)/mcp"
+say "       curate http://localhost:$(envval MEDIA_CURATION_PORT)/mcp"
 
 # A tool exists only where its dependency is configured, so a healthy server says nothing about
 # whether it can caption or transcribe. Ask the server which tools it serves.

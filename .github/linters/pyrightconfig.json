@@ -31,6 +31,17 @@
         "../../mcp-servers/media-processing/src",
         "../../.tools/envs/video-curation-search/lib/python3.12/site-packages"
       ]
+    },
+    {
+      // media-curation's tests build upstream payloads with the real models of both servers, so their
+      // sources are on the path for tests only.
+      "root": "../../mcp-servers/media-curation",
+      "extraPaths": [
+        "../../mcp-servers/media-curation/src",
+        "../../mcp-servers/media-processing/src",
+        "../../mcp-servers/video-curation-search/src",
+        "../../.tools/envs/media-curation/lib/python3.12/site-packages"
+      ]
     }
   ]
 }

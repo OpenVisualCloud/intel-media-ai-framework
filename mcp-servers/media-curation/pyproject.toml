@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "media-curation-mcp-server"
+version = "0.1.0"
+description = "Curates a video into the search index as one background job, exposed through MCP"
+requires-python = ">=3.12,<3.13"
+# The dependency ranges are the only hand-edited input. uv.lock resolves them, and requirements.txt
+# (the image) and requirements-dev.txt (tests) are hashed exports of that lock.
+dependencies = [
+    "psycopg[binary,pool]>=3.1,<4",
+    "psycopg-pool>=3.2,<4",
+    # Pinned exactly and as a pair, matching video-curation-search: fastmcp 4 requires mcp 2.
+    "fastmcp==4.0.11",
+    "mcp==2.3.0",
+    "uvicorn>=0.30,<1",
+    "pyyaml>=6.0,<7",
+    "pydantic>=2.7,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9",
+    "testcontainers[postgres]>=4.15,<5",
+    "anyio>=4.15,<5",
+]
+
+[tool.uv]
+required-version = ">=0.13.4"
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+# The upstream servers' sources are on the path for tests only, so payloads are built by
+# media-processing's own result models and bundles are checked by search's own validator. The
+# runtime package imports neither.
+pythonpath = ["src", "../media-processing/src", "../video-curation-search/src"]
+anyio_mode = "auto"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/curation"]

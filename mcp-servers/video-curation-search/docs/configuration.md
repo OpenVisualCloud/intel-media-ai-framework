@@ -55,7 +55,7 @@ Three consequences worth knowing:
 | `ACCEPTED_LANGUAGES` | `en` | Comma-separated BCP-47 primary subtags whose speech `index_chunk` indexes, compared without case (`en` accepts `en-US`). A transcript segment reported in another language is skipped with `language_not_accepted`; one reported with no language is indexed. Must be non-empty, or the server refuses to start. |
 | `RERANK_MODEL` | `BAAI/bge-reranker-base` | Cross-encoder model for the rerank pass every `search` runs. |
 | `RERANK_MODEL_REVISION` | empty | The revision of `RERANK_MODEL` the gateway serves, which the gateway does not report itself. Recorded on every search trace; empty means unpinned and is recorded as null. |
-| `DEFAULT_TENANT` | `default` | The tenant a tool call uses when it names none, resolved on every call. A single-tenant deployment sets it once here; an explicit `tenant` argument always wins. |
+| `DEFAULT_TENANT` | `local` | The tenant a tool call uses when it names none, resolved on every call. A single-tenant deployment sets it once here; an explicit `tenant` argument always wins. |
 | `DEFAULT_ALLOWED_CLASSIFICATIONS` | `public,internal` | Comma-separated classifications `search` and `retrieve_evidence` return when a call names none, resolved on every call. Must be a non-empty subset of `public`, `internal`, `confidential`, `restricted`, or the server refuses to start. An explicit `allowed_classifications` argument always replaces it. |
 | `PG_POOL_MIN_SIZE` | `4` | Minimum number of connections the async pool keeps open. |
 | `PG_POOL_MAX_SIZE` | `10` | Maximum concurrent Postgres connections this process will open - a cap on how many tool calls may touch the database at once, not a hardware limit. |
