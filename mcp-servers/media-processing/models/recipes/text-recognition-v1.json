@@ -7,6 +7,13 @@
     "ch_PP-OCRv4_rec_infer"
   ],
   "produces": "public/ch_PP-OCRv4_rec_infer/FP32",
+  "bundles": ["default"],
+  "required_by": [
+    "tests/integration/test_run_frame_ocr.py",
+    "tests/integration/test_timestamp_discontinuity.py",
+    "tests/fault/test_bframe_seek_cleanup.py",
+    "tests/fault/test_run_frame_ocr_cleanup.py"
+  ],
   "draft": {
     "role": "text_recognition",
     "model_family": "ch_PP-OCRv4_rec_infer",

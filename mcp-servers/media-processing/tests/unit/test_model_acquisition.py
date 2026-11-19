@@ -14,27 +14,44 @@ Doubles are patched **on the module that calls the collaborator**, never on the 
 an import binds a name, so patching the definition site leaves the caller holding the original.
 """
 
+# One module for the whole package under test, as the docstring describes; splitting it by phase is a
+# separate change.
+# pylint: disable=too-many-lines
+
 import fnmatch
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
 import sys
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
+from typing import cast, get_args, get_type_hints
 
 import pytest
 
 from acquisition import candidates as candidate_phase
-from acquisition import catalog, containers, derivations, descriptions, identity, preparation
-from acquisition import verification
+from acquisition import (
+    catalog,
+    containers,
+    derivations,
+    derived_networks,
+    descriptions,
+    direct,
+    identity,
+    preparation,
+    verification,
+)
 from acquisition import recipes as recipe_catalog
 from acquisition.candidates import model_fingerprint_digest
 from acquisition.catalog import pinned_compatibility
 from acquisition.descriptions import ModelDescription, ModelPortDescription
-from acquisition.recipes import AcquisitionRecipe
+from acquisition.direct import ALLOWED_HOSTS
+from acquisition.in_image.paddle_dictionary import character_dict
+from acquisition.recipes import AcquisitionRecipe, NetworkDerivation
 from media_mcp import paths
 from media_mcp.pipelines import models as profile_contract
 from media_mcp.pipelines.models import ModelCompatibility, ModelProfile
@@ -200,9 +217,7 @@ def _profile_document(
     }
 
 
-def _declare_recipes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *documents: dict[str, object]
-) -> Path:
+def _declare_recipes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *documents: dict[str, object]) -> Path:
     """Point the recipe catalog at a directory this test owns, holding exactly `documents`.
 
     Verification reads the recipes to learn which profiles a container suite depends on, so a test
@@ -212,9 +227,7 @@ def _declare_recipes(
     recipes = tmp_path / "recipes"
     recipes.mkdir()
     for document in documents:
-        (recipes / f"{document['profile_id']}.json").write_text(
-            json.dumps(document), encoding="utf-8"
-        )
+        (recipes / f"{document['profile_id']}.json").write_text(json.dumps(document), encoding="utf-8")
     monkeypatch.setattr(recipe_catalog, "RECIPES_DIRECTORY", recipes)
     return recipes
 
@@ -288,9 +301,7 @@ def _staged(
     monkeypatch.setattr(
         candidate_phase,
         "pinned_compatibility",
-        lambda: ModelCompatibility(
-            image="intel/dlstreamer@sha256:0000", gstreamer="1.28.2", dl_streamer="2026.2.0"
-        ),
+        lambda: ModelCompatibility(image="intel/dlstreamer@sha256:0000", gstreamer="1.28.2", dl_streamer="2026.2.0"),
     )
     return SimpleNamespace(
         profiles=profiles,
@@ -325,9 +336,7 @@ def test_a_candidate_whose_fingerprint_diverges_from_the_committed_profile_is_re
     staged = _staged(tmp_path, monkeypatch)
     _commit(
         staged,
-        _profile_document(
-            fingerprint_digest=model_fingerprint_digest(_description(model_type="yolo_v26"))
-        ),
+        _profile_document(fingerprint_digest=model_fingerprint_digest(_description(model_type="yolo_v26"))),
     )
 
     preparation.prepare(
@@ -426,9 +435,7 @@ def test_a_candidate_that_matches_the_committed_profile_is_published_through_ass
 
     restrictive_umask = os.umask(0o077)
     try:
-        preparation.prepare(
-            staged.recipe, cache_root=staged.cache_root, build_root=staged.build_root
-        )
+        preparation.prepare(staged.recipe, cache_root=staged.cache_root, build_root=staged.build_root)
     finally:
         os.umask(restrictive_umask)
 
@@ -486,9 +493,7 @@ def test_preparing_a_bumped_profile_over_the_previous_versions_bytes_names_what_
     _commit(staged, _bumped_document(rebuilt))
 
     with pytest.raises(RuntimeError) as failure:
-        preparation.prepare(
-            staged.recipe, cache_root=staged.cache_root, build_root=staged.build_root
-        )
+        preparation.prepare(staged.recipe, cache_root=staged.cache_root, build_root=staged.build_root)
 
     reported = str(failure.value)
     assert PROFILE_ID in reported
@@ -511,9 +516,7 @@ def test_preparing_a_profile_that_is_already_installed_at_its_committed_version_
     _commit(staged, _profile_document(fingerprint_digest=model_fingerprint_digest(_description())))
 
     for _ in range(2):
-        preparation.prepare(
-            staged.recipe, cache_root=staged.cache_root, build_root=staged.build_root
-        )
+        preparation.prepare(staged.recipe, cache_root=staged.cache_root, build_root=staged.build_root)
 
     assert capsys.readouterr().out.count(f"installed {PROFILE_ID}") == 2
     assert (staged.cache_root / PROFILE_ID / "example.xml").read_bytes() == NETWORK_BYTES
@@ -543,9 +546,7 @@ def test_a_recipe_with_no_draft_installs_against_the_document_that_owns_its_deci
     staged = _staged(tmp_path, monkeypatch)
     _commit(staged, _profile_document(fingerprint_digest=model_fingerprint_digest(_description())))
 
-    preparation.prepare(
-        _draftless_recipe(), cache_root=staged.cache_root, build_root=staged.build_root
-    )
+    preparation.prepare(_draftless_recipe(), cache_root=staged.cache_root, build_root=staged.build_root)
 
     assert (staged.cache_root / PROFILE_ID / "example.xml").read_bytes() == NETWORK_BYTES
     assert not _proposal(staged, version=2).exists()
@@ -570,9 +571,7 @@ def test_a_divergence_on_a_draftless_recipe_proposes_from_the_committed_document
         publish=_fail_if_called,
     )
 
-    profile = ModelProfile.model_validate_json(
-        _proposal(staged, version=2).read_text(encoding="utf-8")
-    )
+    profile = ModelProfile.model_validate_json(_proposal(staged, version=2).read_text(encoding="utf-8"))
     assert profile.profile_version == 2
     assert profile.role == "object_detection"
     assert profile.model_family == MODEL_FAMILY
@@ -625,18 +624,14 @@ def test_a_recipe_that_derives_a_metadata_sidecar_publishes_the_derived_one(
         ),
     )
 
-    preparation.prepare(
-        _sidecar_recipe(), cache_root=staged.cache_root, build_root=staged.build_root
-    )
+    preparation.prepare(_sidecar_recipe(), cache_root=staged.cache_root, build_root=staged.build_root)
 
     published = staged.cache_root / PROFILE_ID / "metadata.yaml"
     assert published.read_text(encoding="utf-8") == DERIVED_METADATA
     assert published.with_name("example.xml").read_bytes() == NETWORK_BYTES
     assert stat.S_IMODE(published.stat().st_mode) == paths.PUBLISHED_FILE_MODE
     # And the export's own file stayed in the build tree, unadmitted.
-    assert (staged.produced / "metadata.yaml").read_text(encoding="utf-8") == (
-        EXPORT_AUTHORED_METADATA
-    )
+    assert (staged.produced / "metadata.yaml").read_text(encoding="utf-8") == (EXPORT_AUTHORED_METADATA)
     assert not _proposal(staged).exists()
 
 
@@ -716,13 +711,9 @@ def test_the_derived_sidecar_still_matches_the_committed_detection_profile() -> 
     breaks the pair rather than on the next machine that runs an acquisition.
     """
     committed = ModelProfile.model_validate_json(
-        (profile_contract.profiles_directory() / "coco-detection-v1.json").read_text(
-            encoding="utf-8"
-        )
+        (profile_contract.profiles_directory() / "coco-detection-v1.json").read_text(encoding="utf-8")
     )
-    recorded = next(
-        file_spec for file_spec in committed.files if file_spec.role == "metadata"
-    )
+    recorded = next(file_spec for file_spec in committed.files if file_spec.role == "metadata")
     derived = derivations.yolo26_detect_metadata(committed.model_family, (640, 640))
 
     assert hashlib.sha256(derived.encode("utf-8")).hexdigest() == recorded.sha256
@@ -730,9 +721,7 @@ def test_the_derived_sidecar_still_matches_the_committed_detection_profile() -> 
 
 
 @pytest.mark.parametrize("image_size", [640, 1024])
-def test_the_sidecars_image_size_is_measured_from_the_export_that_produced_it(
-    tmp_path: Path, image_size: int
-) -> None:
+def test_the_sidecars_image_size_is_measured_from_the_export_that_produced_it(tmp_path: Path, image_size: int) -> None:
     """`imgsz` is measurable, so it is measured — a module constant here is silently wrong inference.
 
     `dynamic: true` makes DL Streamer **reshape the network to this size**, so for any export that is
@@ -791,9 +780,7 @@ def test_a_dynamic_export_at_a_non_default_image_size_derives_a_sidecar_recordin
         publish=_fail_if_called,
     )
 
-    derived = (staged.build_root / "derived" / PROFILE_ID / "metadata.yaml").read_text(
-        encoding="utf-8"
-    )
+    derived = (staged.build_root / "derived" / PROFILE_ID / "metadata.yaml").read_text(encoding="utf-8")
     assert derived == DERIVED_METADATA.replace("- 640", "- 1024")
     profile = ModelProfile.model_validate_json(_proposal(staged).read_text(encoding="utf-8"))
     assert profile.input.kind == "dynamic"
@@ -821,10 +808,8 @@ POSE_FAMILY = "yolo26s-pose"
 
 
 def _pose_recipe_document(**overrides: object) -> dict[str, object]:
-    document = _recipe_document(
-        derives="yolo26_pose_metadata", image_size={"height": 736, "width": 1280}
-    )
-    draft = dict(document["draft"]) | {"role": "pose_estimation", "model_family": POSE_FAMILY}
+    document = _recipe_document(derives="yolo26_pose_metadata", image_size={"height": 736, "width": 1280})
+    draft = cast(dict[str, object], document["draft"]) | {"role": "pose_estimation", "model_family": POSE_FAMILY}
     document["draft"] = draft
     document.update(overrides)
     return document
@@ -877,9 +862,7 @@ def test_the_committed_pose_profile_records_the_sidecar_its_recipe_derives() -> 
     """
     recipe = recipe_catalog.load_recipes()["person-pose-v1"]
     committed = ModelProfile.model_validate_json(
-        (profile_contract.profiles_directory() / "person-pose-v1.json").read_text(
-            encoding="utf-8"
-        )
+        (profile_contract.profiles_directory() / "person-pose-v1.json").read_text(encoding="utf-8")
     )
     recorded = next(file_spec for file_spec in committed.files if file_spec.role == "metadata")
     assert recipe.image_size is not None
@@ -957,9 +940,7 @@ def test_a_proposal_against_a_committed_document_bumps_the_profile_version(
     )
 
     proposed = _proposal(staged, version=4)
-    assert (
-        ModelProfile.model_validate_json(proposed.read_text(encoding="utf-8")).profile_version == 4
-    )
+    assert ModelProfile.model_validate_json(proposed.read_text(encoding="utf-8")).profile_version == 4
 
 
 def test_a_candidate_whose_weights_moved_is_refused_even_when_the_fingerprint_holds(
@@ -1024,9 +1005,7 @@ def test_divergence_names_every_recorded_value_that_moved() -> None:
     ("partial_shape", "kind"),
     [("[1,3,640,640]", "static"), ("[?,3,?,?]", "dynamic"), ("[1,3,960,?]", "dynamic")],
 )
-def test_a_spatial_dimension_that_is_not_static_makes_the_input_shape_dynamic(
-    partial_shape: str, kind: str
-) -> None:
+def test_a_spatial_dimension_that_is_not_static_makes_the_input_shape_dynamic(partial_shape: str, kind: str) -> None:
     # Both literals are measured in the pinned image: an Open Model Zoo IR reports `[1,3,1024,1024]`
     # and an Ultralytics export reports `[?,3,?,?]`. A dynamic width is what forbids a model-proc.
     recipe = AcquisitionRecipe.model_validate(_recipe_document())
@@ -1048,12 +1027,10 @@ def test_which_axis_is_spatial_is_read_from_the_committed_document_not_the_recip
     committed document wins, so the recipe copy is inert as well as gated.
     """
     recipe = AcquisitionRecipe.model_validate(
-        _recipe_document() | {"draft": _recipe_document()["draft"] | {"layout": "NHWC"}}
+        _recipe_document() | {"draft": cast(dict[str, object], _recipe_document()["draft"]) | {"layout": "NHWC"}}
     )
     committed = ModelProfile.model_validate(_profile_document(fingerprint_digest="0" * 64))
-    described = ModelDescription(
-        model_info={}, inputs=[_port("[1,3,640,480]")], outputs=[_port()]
-    )
+    described = ModelDescription(model_info={}, inputs=[_port("[1,3,640,480]")], outputs=[_port()])
 
     shape = candidate_phase.candidate_input(recipe, committed, described)
 
@@ -1117,9 +1094,7 @@ def _derivation_recipe_document(**overrides: object) -> dict[str, object]:
             },
             id="a-repeated-input",
         ),
-        pytest.param(
-            {"inputs": [_derivation_input("../inference.onnx", ONNX_BYTES)]}, id="a-path-not-a-name"
-        ),
+        pytest.param({"inputs": [_derivation_input("../inference.onnx", ONNX_BYTES)]}, id="a-path-not-a-name"),
         pytest.param(
             {
                 "derivation": {
@@ -1147,9 +1122,7 @@ def test_a_fetch_then_derive_recipe_names_its_inputs_and_one_committed_derivatio
 
 def test_an_export_engine_declares_no_derivation_inputs() -> None:
     with pytest.raises(ValueError, match="fetch_then_derive"):
-        AcquisitionRecipe.model_validate(
-            _recipe_document(inputs=[_derivation_input("inference.onnx", ONNX_BYTES)])
-        )
+        AcquisitionRecipe.model_validate(_recipe_document(inputs=[_derivation_input("inference.onnx", ONNX_BYTES)]))
 
 
 class _InputOrigin:
@@ -1160,8 +1133,6 @@ class _InputOrigin:
         self.requested: list[str] = []
 
     def __call__(self, url: str, timeout: float) -> object:
-        from io import BytesIO
-
         self.requested.append(url)
         response = BytesIO(self.contents[url])
         response.url = url  # type: ignore[attr-defined]
@@ -1169,8 +1140,6 @@ class _InputOrigin:
 
 
 def _serve_inputs(monkeypatch: pytest.MonkeyPatch, onnx: bytes = ONNX_BYTES) -> _InputOrigin:
-    from acquisition import direct
-
     origin = _InputOrigin(
         {
             DERIVATION_ORIGIN + "inference.onnx": onnx,
@@ -1203,8 +1172,6 @@ class _DerivationContainer:
 
 
 def _derivation_engine(monkeypatch: pytest.MonkeyPatch, runner: object) -> None:
-    from acquisition import derived_networks
-
     monkeypatch.setattr(derived_networks, "run_in_named_container", runner)
     monkeypatch.setattr(derived_networks, "container_identity", lambda: "0:0")
     monkeypatch.setattr(
@@ -1217,8 +1184,6 @@ def _derivation_engine(monkeypatch: pytest.MonkeyPatch, runner: object) -> None:
 def test_derivation_inputs_are_fetched_verified_and_only_then_handed_to_the_derivation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from acquisition import derived_networks
-
     origin = _serve_inputs(monkeypatch)
     container = _DerivationContainer()
     _derivation_engine(monkeypatch, container)
@@ -1236,8 +1201,6 @@ def test_derivation_inputs_are_fetched_verified_and_only_then_handed_to_the_deri
 def test_an_input_whose_bytes_moved_is_refused_before_the_derivation_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from acquisition import derived_networks
-
     _serve_inputs(monkeypatch, onnx=b"another onnx graph")
     _derivation_engine(monkeypatch, _fail_if_called)
     recipe = AcquisitionRecipe.model_validate(_derivation_recipe_document())
@@ -1249,16 +1212,12 @@ def test_an_input_whose_bytes_moved_is_refused_before_the_derivation_starts(
 def test_an_input_on_an_unlisted_origin_is_refused_before_anything_is_fetched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from acquisition import derived_networks, direct
-
     monkeypatch.setattr(direct, "urlopen", _fail_if_called)
     _derivation_engine(monkeypatch, _fail_if_called)
     recipe = AcquisitionRecipe.model_validate(
         _derivation_recipe_document(
             inputs=[
-                _derivation_input(
-                    "inference.onnx", ONNX_BYTES, url="https://mirror.example.invalid/inference.onnx"
-                ),
+                _derivation_input("inference.onnx", ONNX_BYTES, url="https://mirror.example.invalid/inference.onnx"),
                 _derivation_input("inference.yml", DICTIONARY_BYTES),
             ]
         )
@@ -1274,8 +1233,6 @@ def test_the_derivation_runs_offline_with_its_program_and_inputs_read_only(tmp_p
     The inputs were verified on the host and the program is this repository's, so read-only mounts
     for both are what make the produced IR a function of those two and the image digest.
     """
-    from acquisition import derived_networks
-
     recipe = AcquisitionRecipe.model_validate(_derivation_recipe_document())
 
     command = derived_networks.docker_derive_command(
@@ -1303,10 +1260,7 @@ def test_the_derivation_runs_offline_with_its_program_and_inputs_read_only(tmp_p
 
 
 def test_every_derivation_a_recipe_may_name_is_a_committed_program() -> None:
-    from acquisition import derived_networks
-    from acquisition.recipes import NetworkDerivation
-
-    scripts = set(NetworkDerivation.model_fields["script"].annotation.__args__)
+    scripts = set(get_args(get_type_hints(NetworkDerivation)["script"]))
 
     assert scripts
     for script in scripts:
@@ -1451,8 +1405,6 @@ def test_a_successor_that_cannot_keep_the_committed_model_proc_prints_why_and_is
 
 
 def test_the_paddle_dictionary_reader_takes_plain_and_quoted_entries_in_order(tmp_path: Path) -> None:
-    from acquisition.in_image.paddle_dictionary import character_dict
-
     path = tmp_path / "inference.yml"
     path.write_text(
         "PreProcess:\n  - DecodeImage\nPostProcess:\n  name: CTCLabelDecode\n  character_dict:\n"
@@ -1464,12 +1416,8 @@ def test_the_paddle_dictionary_reader_takes_plain_and_quoted_entries_in_order(tm
 
 
 @pytest.mark.parametrize("entry", ['  - "0"', "  - ~", "  -", "    nested: 1", "  - 'open"])
-def test_the_paddle_dictionary_reader_refuses_a_format_it_does_not_know(
-    tmp_path: Path, entry: str
-) -> None:
+def test_the_paddle_dictionary_reader_refuses_a_format_it_does_not_know(tmp_path: Path, entry: str) -> None:
     """A dictionary read wrongly shifts every gathered column, so it fails rather than guessing."""
-    from acquisition.in_image.paddle_dictionary import character_dict
-
     path = tmp_path / "inference.yml"
     path.write_text(f"PostProcess:\n  character_dict:\n  - 1\n{entry}\n", encoding="utf-8")
 
@@ -1504,9 +1452,7 @@ def test_the_export_container_binds_the_build_root_and_never_the_model_cache(
     # virtual environments under `$HOME`. So the export writes to an ignored build root instead.
     recipe = AcquisitionRecipe.model_validate(_recipe_document())
 
-    command = containers.docker_export_command(
-        recipe, tmp_path / "build", "pinned-image", identity="0:0"
-    )
+    command = containers.docker_export_command(recipe, tmp_path / "build", "pinned-image", identity="0:0")
 
     mounts = [value for flag, value in zip(command, command[1:]) if flag == "--volume"]
     assert mounts == [
@@ -1537,12 +1483,8 @@ def test_the_container_identity_inverts_with_the_daemons_user_namespace() -> Non
     So the value inverts with the daemon's mode, and this is the decision that reads it. Both branches
     are asserted here because only one of them can be executed on any single host.
     """
-    rootless = identity.container_identity_argument(
-        rootless=True, override=None, uid=1000, gid=1000
-    )
-    rootful = identity.container_identity_argument(
-        rootless=False, override=None, uid=1000, gid=1000
-    )
+    rootless = identity.container_identity_argument(rootless=True, override=None, uid=1000, gid=1000)
+    rootful = identity.container_identity_argument(rootless=False, override=None, uid=1000, gid=1000)
 
     assert (rootless, rootful) == ("0:0", "1000:1000")
 
@@ -1555,12 +1497,7 @@ def test_an_explicit_run_as_wins_over_whatever_the_daemon_reports(rootless: bool
     signal, so an operator has to be able to say the answer outright — including in the case where
     nothing could be detected at all, which is the case they are most likely to be in.
     """
-    assert (
-        identity.container_identity_argument(
-            rootless=rootless, override="4:7", uid=1000, gid=1000
-        )
-        == "4:7"
-    )
+    assert identity.container_identity_argument(rootless=rootless, override="4:7", uid=1000, gid=1000) == "4:7"
 
 
 def test_an_undetectable_daemon_mode_refuses_rather_than_guessing() -> None:
@@ -1611,9 +1548,7 @@ def test_both_container_phases_run_as_the_identity_they_are_given(tmp_path: Path
     recipe = AcquisitionRecipe.model_validate(_recipe_document())
 
     export = containers.docker_export_command(recipe, tmp_path, "pinned-image", identity="0:0")
-    describe = containers.docker_describe_command(
-        tmp_path / "FP32" / "example.xml", "pinned-image", identity="0:0"
-    )
+    describe = containers.docker_describe_command(tmp_path / "FP32" / "example.xml", "pinned-image", identity="0:0")
 
     assert _flag_values(export, "--user") == ["0:0"]
     assert _flag_values(describe, "--user") == ["0:0"]
@@ -1665,12 +1600,8 @@ def test_the_command_line_front_prints_the_identity_and_fails_loudly(
 def _makefile_define(name: str) -> list[str]:
     """The body of one `define NAME ... endef` block."""
     lines = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8").splitlines()
-    start = next(
-        index for index, line in enumerate(lines) if line.startswith(f"define {name}")
-    )
-    end = next(
-        index for index, line in enumerate(lines[start:], start) if line == "endef"
-    )
+    start = next(index for index, line in enumerate(lines) if line.startswith(f"define {name}"))
+    end = next(index for index, line in enumerate(lines[start:], start) if line == "endef")
     return lines[start + 1 : end]
 
 
@@ -1713,9 +1644,7 @@ def _serve_http_targets() -> list[str]:
     lines = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8").splitlines()
     return [
         name
-        for name in (
-            line.split(":", 1)[0] for line in lines if re.match(r"^[a-zA-Z0-9_-]+:", line)
-        )
+        for name in (line.split(":", 1)[0] for line in lines if re.match(r"^[a-zA-Z0-9_-]+:", line))
         if any("--publish" in entry for entry in _makefile_recipe(name))
     ]
 
@@ -1735,8 +1664,8 @@ def test_every_container_the_makefile_starts_takes_its_user_from_the_one_decisio
     # Every value, not a count of them: the invariant is that no `--user` in this file names an
     # identity of its own, and a second legitimate call site is a normal thing to add — a target that
     # removes published files needs the same value as `serve-http`, because unlinking a published file
-    # needs write on the directory its publisher owns. Pinning the number instead would measure how many targets happen to
-    # exist and would fail on exactly the edit that keeps the rule.
+    # needs write on the directory its publisher owns. Pinning the number instead would measure how many
+    # targets happen to exist and would fail on exactly the edit that keeps the rule.
     # `prepare-models` passes none: it goes through the package, which reads the same decision.
     assert passed, "no --user is passed anywhere, so this invariant has stopped being checked"
     assert set(passed) == {'"$$user"'}, passed
@@ -1766,9 +1695,7 @@ def test_every_container_the_makefile_starts_takes_its_user_from_the_one_decisio
 
     package = REPOSITORY_ROOT / "acquisition"
     deciding = {
-        path.name
-        for path in package.glob("*.py")
-        if "ROOTLESS_SECURITY_OPTION" in path.read_text(encoding="utf-8")
+        path.name for path in package.glob("*.py") if "ROOTLESS_SECURITY_OPTION" in path.read_text(encoding="utf-8")
     }
     assert deciding == {"identity.py"}, deciding
     assert "from acquisition.identity import container_identity" in (
@@ -1807,9 +1734,7 @@ def test_the_export_container_forwards_the_hosts_proxy_configuration(
 def test_the_fingerprint_container_runs_with_networking_disabled(tmp_path: Path) -> None:
     # Phase two reads what phase one produced. It needs no network, and saying so is what keeps the
     # fingerprint a measurement of local bytes.
-    command = containers.docker_describe_command(
-        tmp_path / "FP32" / "example.xml", "pinned-image", identity="0:0"
-    )
+    command = containers.docker_describe_command(tmp_path / "FP32" / "example.xml", "pinned-image", identity="0:0")
 
     assert command[:5] == ["docker", "run", "--rm", "--network", "none"]
     assert f"{tmp_path / 'FP32'}:/candidate:ro" in command
@@ -1856,9 +1781,7 @@ def test_a_named_export_container_is_force_removed_even_when_the_client_is_kille
     monkeypatch.setattr(
         containers,
         "pinned_compatibility",
-        lambda: ModelCompatibility(
-            image="pinned-image", gstreamer="1.28.2", dl_streamer="2026.2.0"
-        ),
+        lambda: ModelCompatibility(image="pinned-image", gstreamer="1.28.2", dl_streamer="2026.2.0"),
     )
     name = containers.export_container_name(recipe)
     assert _flag_values(
@@ -1911,9 +1834,7 @@ def test_the_model_description_program_reports_rt_info_and_every_port(
 
     model = SimpleNamespace(
         has_rt_info=lambda keys: keys == ["model_info"],
-        get_rt_info=lambda keys: SimpleNamespace(
-            value={"labels": "cat dog", "nested": {"threshold": 0.7}}
-        ),
+        get_rt_info=lambda keys: SimpleNamespace(value={"labels": "cat dog", "nested": {"threshold": 0.7}}),
         inputs=[_Port("images", "[?,3,?,?]")],
         outputs=[_Port(None, "[1,84,8400]")],
     )
@@ -1923,6 +1844,8 @@ def test_the_model_description_program_reports_rt_info_and_every_port(
         SimpleNamespace(Core=lambda: SimpleNamespace(read_model=lambda path: model)),
     )
     namespace: dict[str, object] = {"__name__": "describe_program_under_test"}
+    # The program text shipped into the image, run here against the stubbed openvino above.
+    # pylint: disable-next=exec-used
     exec(compile(descriptions.DESCRIBE_PROGRAM, "<describe-program>", "exec"), namespace)
 
     described = namespace["describe"]("/candidate/example.xml")  # type: ignore[operator]
@@ -1967,14 +1890,14 @@ def test_the_description_program_reports_a_derivations_provenance_only_where_it_
         SimpleNamespace(Core=lambda: SimpleNamespace(read_model=lambda path: model)),
     )
     namespace: dict[str, object] = {"__name__": "describe_program_under_test"}
+    # The program text shipped into the image, run here against the stubbed openvino above.
+    # pylint: disable-next=exec-used
     exec(compile(descriptions.DESCRIBE_PROGRAM, "<describe-program>", "exec"), namespace)
 
     described = ModelDescription.model_validate(namespace["describe"]("/candidate/x.xml"))  # type: ignore[operator]
 
     assert described.derivation == {"gather_columns": "0,1,2", "source_onnx_sha256": "a" * 64}
-    other_columns = described.model_copy(
-        update={"derivation": described.derivation | {"gather_columns": "0,1,3"}}
-    )
+    other_columns = described.model_copy(update={"derivation": described.derivation | {"gather_columns": "0,1,3"}})
     assert model_fingerprint_digest(other_columns) != model_fingerprint_digest(described)
     without = described.model_copy(update={"derivation": {}})
     assert "derivation" not in without.fingerprinted()
@@ -1982,9 +1905,7 @@ def test_the_description_program_reports_a_derivations_provenance_only_where_it_
 
 
 def test_the_derivation_writes_its_provenance_under_the_key_the_description_reads() -> None:
-    program = (REPOSITORY_ROOT / "acquisition" / "in_image" / "make_digit_model.py").read_text(
-        encoding="utf-8"
-    )
+    program = (REPOSITORY_ROOT / "acquisition" / "in_image" / "make_digit_model.py").read_text(encoding="utf-8")
 
     assert f'DERIVATION_RT_INFO = "{descriptions.DERIVATION_RT_INFO}"' in program
 
@@ -1992,7 +1913,13 @@ def test_the_derivation_writes_its_provenance_under_the_key_the_description_read
 def test_the_default_bundle_selects_the_committed_generalist_recipes() -> None:
     selected = [recipe.profile_id for recipe in recipe_catalog.select_recipes("default")]
 
-    assert sorted(selected) == ["coco-detection-v1", "text-detection-v1"]
+    assert sorted(selected) == [
+        "coco-detection-v1",
+        "person-pose-v1",
+        "person-reid-v1",
+        "text-detection-v1",
+        "text-recognition-v1",
+    ]
 
 
 def test_the_default_bundle_installs_every_profile_a_container_suite_requires() -> None:
@@ -2010,9 +1937,7 @@ def test_the_default_bundle_installs_every_profile_a_container_suite_requires() 
 
 def test_a_named_profile_and_a_named_bundle_both_select() -> None:
     """Two kinds of name in one argument, and only the identifier resolves to a single profile."""
-    assert [
-        recipe.profile_id for recipe in recipe_catalog.select_recipes("coco-detection-v1")
-    ] == ["coco-detection-v1"]
+    assert [recipe.profile_id for recipe in recipe_catalog.select_recipes("coco-detection-v1")] == ["coco-detection-v1"]
     assert len(recipe_catalog.select_recipes("default")) > 1
 
 
@@ -2029,7 +1954,7 @@ def test_every_engine_the_recipe_contract_offers_is_one_preparation_can_run() ->
     literal selected nothing and a recipe naming it would have been exported by the samples path
     regardless. A closed enumeration is only meaningful where every member means something.
     """
-    engines = set(AcquisitionRecipe.model_fields["engine"].annotation.__args__)
+    engines = set(get_args(get_type_hints(AcquisitionRecipe)["engine"]))
 
     assert engines == {"direct", "dlstreamer_samples", "fetch_then_derive"}
 
@@ -2048,8 +1973,6 @@ def test_every_committed_recipe_can_be_acquired_by_the_engine_it_names() -> None
     the only source, which `test_a_first_proposal_still_needs_the_draft_no_document_can_supply`
     covers.
     """
-    from acquisition.direct import ALLOWED_HOSTS
-
     recipes = recipe_catalog.load_recipes()
 
     assert recipes
@@ -2100,10 +2023,7 @@ def test_a_derived_companion_is_declared_by_the_recipe_and_recorded_by_the_docum
             assert recipe.draft is not None, recipe.profile_id
             continue
         checked += 1
-        recorded = {
-            file_spec["role"]
-            for file_spec in json.loads(document.read_text(encoding="utf-8"))["files"]
-        }
+        recorded = {file_spec["role"] for file_spec in json.loads(document.read_text(encoding="utf-8"))["files"]}
         assert ("metadata" in recorded) == (recipe.derives is not None), recipe.profile_id
     # So the skip above can never make this check vacuous.
     assert checked, "no committed recipe has a promoted document; the pairing is unchecked"
@@ -2228,11 +2148,7 @@ def test_every_container_recipe_argv_resolves_inside_the_pinned_image() -> None:
       with that variable unset stops it once the arguments were accepted. A model name the wrapper
       does not support prints its supported list and never reaches that gate.
     """
-    recipes = [
-        recipe
-        for recipe in recipe_catalog.load_recipes().values()
-        if recipe.engine != "direct"
-    ]
+    recipes = [recipe for recipe in recipe_catalog.load_recipes().values() if recipe.engine != "direct"]
 
     assert recipes
     for recipe in recipes:
@@ -2261,8 +2177,6 @@ def _probe_derivation(recipe: AcquisitionRecipe) -> None:
     """A derivation program's module-scope imports — OpenVINO, its opset, numpy, the dictionary
     reader beside it — resolve in the pinned image when `--help` exits zero before any input is read.
     """
-    from acquisition import derived_networks
-
     assert recipe.derivation is not None
     completed = _image_probe(
         ["python3", f"{derived_networks.CONTAINER_PROGRAMS}/{recipe.derivation.script}", "--help"],
@@ -2334,9 +2248,7 @@ def _install_example(tmp_path: Path) -> Path:
     return cache_root
 
 
-def test_verify_only_refuses_an_empty_cache(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_verify_only_refuses_an_empty_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # This mode is a prerequisite of the containerised suites, so a cache with nothing in it fails
     # here, on the host, rather than as an unresolvable profile inside a container run.
     profiles = tmp_path / "profiles"
@@ -2353,9 +2265,7 @@ def test_verify_only_refuses_an_empty_cache(
         verification.verify_installed(cache_root)
 
 
-def _require_a_second_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, promoted: bool
-) -> Path:
+def _require_a_second_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, promoted: bool) -> Path:
     """A cache holding the example profile, and a second one a suite requires and the cache lacks."""
     profiles = tmp_path / "profiles"
     profiles.mkdir()
@@ -2369,9 +2279,7 @@ def _require_a_second_profile(
                 for file_spec in document["files"]  # type: ignore[union-attr]
             ],
         }
-        (profiles / "required-detection-v1.json").write_text(
-            json.dumps(required), encoding="utf-8"
-        )
+        (profiles / "required-detection-v1.json").write_text(json.dumps(required), encoding="utf-8")
     monkeypatch.setattr(profile_contract, "profiles_directory", lambda: profiles)
     _declare_recipes(
         tmp_path,
@@ -2490,8 +2398,6 @@ def test_the_direct_engine_resolves_a_model_proc_beside_its_own_document(
     path a re-acquisition does: verify what is there, fetch nothing. It used to assert this through a
     `verify_only` argument that production never passed, on a branch nothing but this test reached.
     """
-    from acquisition import direct
-
     profiles = tmp_path / "profiles"
     (profiles / "model-proc").mkdir(parents=True)
     (profiles / "model-proc" / "example.json").write_bytes(b"{}")
@@ -2513,9 +2419,7 @@ def test_the_direct_engine_resolves_a_model_proc_beside_its_own_document(
         direct.acquire(cache_root, document)
 
 
-def test_verify_only_refuses_cached_bytes_whose_content_moved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_verify_only_refuses_cached_bytes_whose_content_moved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A hash that moved with the byte count intact, which discovery's size check cannot see.
 
     It reports the same remedy as a superseded cache, because it is the same operator state — bytes
@@ -2612,9 +2516,7 @@ def test_the_shipped_profiles_package_holds_no_machine_written_draft() -> None:
     for path in shipped:
         relative = path.relative_to(profile_contract.profiles_directory())
         assert path.suffix in (".json", ".py"), relative
-        assert relative.parts[0] in ("__init__.py", "model-proc") or relative.parent == Path("."), (
-            relative
-        )
+        assert relative.parts[0] in ("__init__.py", "model-proc") or relative.parent == Path("."), relative
 
 
 #: The build roots `make prepare-models` can be told to write, including the second one the
@@ -2644,6 +2546,4 @@ def test_both_ignore_files_cover_every_build_root_the_makefile_can_produce() -> 
         patterns = [pattern.rstrip("/") for pattern in _ignore_patterns(name)]
         for variant in _BUILD_ROOT_VARIANTS:
             root = f"{default_root}{variant}"
-            assert any(fnmatch.fnmatchcase(root, pattern) for pattern in patterns), (
-                f"{name} does not ignore {root}"
-            )
+            assert any(fnmatch.fnmatchcase(root, pattern) for pattern in patterns), f"{name} does not ignore {root}"

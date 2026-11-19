@@ -10,8 +10,10 @@ persistent=no
 # PyGObject (gi) and DL Streamer's bindings (gstgva) come from the DL Streamer image, not from PyPI.
 ignored-modules=gi,gstgva
 # media-curation's tests build upstream payloads with the real models of the other two servers, which its lint
-# environment does not install. Relative to the repository root, where the hooks run.
-init-hook='import sys; sys.path[:0] = ["mcp-servers/media-processing/src", "mcp-servers/video-curation-search/src"]'
+# environment does not install. media-processing's own root is appended, mirroring its pytest pythonpath = ["."]
+# and pyrightconfig.json, because its acquisition/, publication/, scripts/ and examples/ import from there; no
+# other project has packages of those names. Relative to the repository root, where the hooks run.
+init-hook='import sys; sys.path[:0] = ["mcp-servers/media-processing/src", "mcp-servers/video-curation-search/src"]; sys.path.append("mcp-servers/media-processing")'
 
 [FORMAT]
 max-line-length=120

@@ -132,7 +132,11 @@ Python 3.12 and `uv` 0.13.4 or later.
 ```bash
 uv sync --locked
 .venv/bin/python -m pytest tests            # integration tests need Docker
+.venv/bin/python -m pytest tests -n 2       # in parallel; each worker starts its own PostgreSQL container
 ```
+
+`./check.sh --test` at the repository root runs the whole suite this way, and CI runs it on every pull
+request.
 
 - `tests/fakes.py` validates every request with media-processing's own request models, answers with
   results built by its own result models, and runs every bundle through search's own
@@ -147,3 +151,8 @@ uv lock
 uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file requirements.txt
 uv export --locked --no-emit-project --format requirements.txt --output-file requirements-dev.txt
 ```
+
+`tests/unit/test_dependency_lock.py` fails until they are rerun. It checks that every line of both exports is
+an exact, hashed pin of what `uv.lock` records, and that the image installs only `requirements.txt`. With the
+repository's pinned uv on `PATH` (`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), it
+also checks that `uv.lock` is current and that the exports match what `uv export` writes now.

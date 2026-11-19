@@ -9,6 +9,14 @@
   "produces": "public/yolo26s-pose/FP32",
   "derives": "yolo26_pose_metadata",
   "image_size": {"height": 736, "width": 1280},
+  "bundles": ["default"],
+  "required_by": [
+    "tests/integration/test_bframe_seek.py",
+    "tests/integration/test_timestamp_discontinuity.py",
+    "tests/integration/test_track_objects.py",
+    "tests/fault/test_bframe_seek_cleanup.py",
+    "tests/fault/test_track_objects_cleanup.py"
+  ],
   "draft": {
     "role": "pose_estimation",
     "model_family": "yolo26s-pose",

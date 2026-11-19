@@ -56,6 +56,14 @@ MODELS ?=
 INTEGRATION_TIMEOUT ?= 480
 FAULT_TIMEOUT ?= 180
 FAULTHANDLER_TIMEOUT ?= 60
+# The containerised layers run under pytest-xdist like the host ones (see PYTEST_WORKERS), with `auto`
+# counting the CPUs the container sees. Safe because every node owns its state: no module or session
+# fixture, a `tmp_path` workspace per node, and a `mkdtemp` directory per staged source. Measured on
+# 2026-11-17 with 16 workers on a 128-CPU host: `test-fault` 69 s -> 17 s, `test-integration` (both
+# layers) 39 s; the timeouts above still bound a serial run on a smaller machine.
+# `CONTAINER_PYTEST_WORKERS=0` runs a layer serially, which is the way to read one hang's thread dump
+# without other workers' output mixed into it.
+CONTAINER_PYTEST_WORKERS ?= $(PYTEST_WORKERS)
 INTEGRATION_CONTAINER ?= media-mcp-integration
 FAULT_CONTAINER ?= media-mcp-fault
 HTTP_CONTAINER ?= media-mcp-http-$(HTTP_PORT)
@@ -139,7 +147,7 @@ define run_containerised_pytest
 		--volume "$(MODEL_CACHE):/models:ro" \
 		$(4) \
 		$(IMAGE) python -X faulthandler -m pytest $(1) \
-		--tb=short \
+		--tb=short -n $(CONTAINER_PYTEST_WORKERS) \
 		-p no:cacheprovider -o faulthandler_timeout=$(if $(6),$(6),$(FAULTHANDLER_TIMEOUT))
 endef
 

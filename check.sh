@@ -26,7 +26,7 @@ including uncommitted and untracked files):
   --files FILE...       exactly these files (must be the last option)
 
   --coverity            run the Coverity static analysis check
-  --test                run the mcp-servers test suites in parallel (pytest-xdist)
+  --test                run the mcp-servers test suites: host tests in parallel, Docker integration serially
 
 Other options:
   --hook ID             run only the hook with this id (e.g. pylint, pyright, ruff-format, trivy)
@@ -95,13 +95,15 @@ check_uv_pin
 
 # The tests run in each project's lint environment (.tools/envs/<project>): its locked runtime and dev
 # dependencies, pytest-xdist included, so only uv and those environments are installed, not the linters.
-# Both suites always run, so one run reports every failure.
+# Every suite always runs, so one run reports every failure.
 if [ "$mode" = tests ]; then
   lock_tools
   ensure_project_env "$ROOT/mcp-servers/media-processing"
   ensure_project_env "$ROOT/mcp-servers/video-curation-search"
+  ensure_project_env "$ROOT/mcp-servers/media-curation"
   unlock_tools
-  # video-curation-search's lock test runs the pinned uv from PATH, and skips when it finds none.
+  # The lock tests of video-curation-search and media-curation run the pinned uv from PATH, and skip when
+  # they find none.
   PATH="$(dirname "$UV"):$PATH"
 
   # run_tests <project> <default workers> [pytest arguments...]: the project's suite, from its directory.
@@ -121,10 +123,12 @@ if [ "$mode" = tests ]; then
   log "media-processing: make check-fast"
   make -C mcp-servers/media-processing check-fast "${make_args[@]}" || status=1
   run_tests video-curation-search "auto --maxprocesses=16" tests/unit tests/contract || status=1
-  # Each worker that runs an integration test starts its own pgvector container. Two finish about as fast as
-  # eight (the slowest tests set the pace), and eight at once overload the CI runner's Docker daemon: their
-  # removal at session end outlasted the Docker client's 60 s timeout.
-  run_tests video-curation-search 2 tests/integration || status=1
+  # Concurrent pgvector containers can collide while rootless Docker assigns their host ports. Keep this
+  # container-backed suite serial; the unit and contract suites above still use xdist.
+  run_tests video-curation-search 0 tests/integration || status=1
+  run_tests media-curation "auto --maxprocesses=16" tests/unit tests/contract || status=1
+  # As above, concurrent integration workers can collide while rootless Docker assigns PostgreSQL host ports.
+  run_tests media-curation 0 tests/integration || status=1
   exit "$status"
 fi
 

@@ -23,8 +23,12 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3,<9",
+    # Parallel runs (`-n auto`); each worker is its own pytest session.
+    "pytest-xdist>=3.6,<4",
     "testcontainers[postgres]>=4.15,<5",
     "anyio>=4.15,<5",
+    # tests/unit/test_dependency_lock.py reads the declared ranges.
+    "packaging>=24,<27",
 ]
 
 [tool.uv]
