@@ -6,5 +6,10 @@
     "markdownlint-cli": "0.50.0",
     "oxlint": "1.90.0",
     "prettier": "3.9.10"
+  },
+  "//overrides": "Security floors for transitive dependencies the tools above pin below the fix: markdownlint-cli 0.50.0 pins minimatch ~10.2.6 (GHSA-g3hv-75wg-m249, fixed in 11.0.1), and markdownlint's micromark-extension-math requires katex ^0.16 (GHSA-238p-pmpm-9mq7, fixed in 0.18.2). markdownlint output over the repository is unchanged with both. Drop an entry once the tool's own range reaches the fixed release.",
+  "overrides": {
+    "minimatch": "11.0.9",
+    "katex": "0.18.11"
   }
 }
