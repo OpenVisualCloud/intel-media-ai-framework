@@ -21,7 +21,7 @@ dependencies = [
     # virtual environment instead of upgrading it in place: fastmcp 4 is split into fastmcp and
     # fastmcp-slim, which share the fastmcp/ directory, and an in-place upgrade from fastmcp 2 leaves
     # that directory incomplete.
-    "fastmcp==4.0.11",
+    "fastmcp==4.1.8",
     "uvicorn>=0.30,<1",
     "pyyaml>=6.0,<7",
     # Direct: search_server.py imports mcp.types.ToolAnnotations to risk-tier each advertised tool.
@@ -32,7 +32,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8.3,<9",
+    "pytest>=9.0.3,<10",
     # Parallel runs (`-n auto`); each worker is its own pytest session.
     "pytest-xdist>=3.6,<4",
     # tests/integration/ only - spins up an ephemeral pgvector container per test session.

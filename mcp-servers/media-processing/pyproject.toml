@@ -15,7 +15,7 @@ dependencies = [
     # because runtime code imports it: an import of a transitive dependency is one `mcp` release away
     # from breaking, and the dependency-policy test exists to catch exactly that.
     "httpx2>=2.10,<3",
-    "mcp==2.0.0",
+    "mcp==2.3.0",
     "numpy==2.2.0",
     # `track_objects`' camera-motion estimate and torso colour. Exactly pinned,
     # because those numbers are compared across calls and an OpenCV release can move them; headless,
@@ -33,7 +33,7 @@ dependencies = [
 dev = [
     "jsonschema>=4.26,<5",
     "markdown-it-py>=4,<5",
-    "pytest>=8.3,<9",
+    "pytest>=9.0.3,<10",
     # Parallel runs (`-n auto`); each worker is its own pytest session.
     "pytest-xdist>=3.6,<4",
     "pyyaml>=6,<7",

@@ -24,20 +24,20 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import anyio
 import httpx2 as httpx
+import pytest
 from mcp import Client
 from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS
 
 from media_mcp.configuration import HTTP_PATH
-import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 MODERN = "2026-07-28"
@@ -121,24 +121,24 @@ def server(tmp_path: Path):
     (workspace_root / "inputs").mkdir(parents=True)
     (workspace_root / "staging").mkdir()
     port = _free_port()
-    process = subprocess.Popen(
+    with subprocess.Popen(
         [sys.executable, "-m", "media_mcp"],
         cwd=REPOSITORY_ROOT,
         env=_environment(workspace_root, port),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True,
-    )
-    try:
-        url, announced = _await_ready(process)
-        yield url, announced
-    finally:
-        process.terminate()
+    ) as process:
         try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:  # pragma: no cover - a hung server is a test failure
-            process.kill()
-            process.wait(timeout=10)
+            url, announced = _await_ready(process)
+            yield url, announced
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:  # pragma: no cover - a hung server is a test failure
+                process.kill()
+                process.wait(timeout=10)
 
 
 def _request(method: str, params: dict | None = None, identifier: object = 1) -> dict:
@@ -220,13 +220,13 @@ def test_a_tool_call_needs_no_discovery_and_no_handshake(server) -> None:
     assert result["structuredContent"]["status"] == "ok"
 
 
-def test_a_notification_is_accepted_without_a_body_and_the_modern_shape_is_not(server) -> None:
-    """The `202` requirement holds on the handshake path only, and that is the SDK's doing.
+def test_a_notification_is_accepted_without_a_body_in_either_shape(server) -> None:
+    """A notification is answered `202` with no body, handshake-era and modern envelope alike.
 
-    A notification carrying the modern per-request envelope is refused as "not a single request
-    object". No owned behavior depends on an inbound modern notification — progress travels on the
-    response stream, and cancellation on this transport is the stream closing — so this pins the
-    limitation of `mcp==2.0.0`, as measured, rather than working around it.
+    `mcp==2.0.0` refused the modern per-request envelope as "not a single request object"; the SDK
+    accepts it from 2.2.0 on. No owned behavior depends on an inbound modern notification — progress
+    travels on the response stream, and cancellation on this transport is the stream closing — so this
+    pins the SDK's behavior, as measured.
     """
     url, _ = server
 
@@ -250,8 +250,8 @@ def test_a_notification_is_accepted_without_a_body_and_the_modern_shape_is_not(s
 
     assert accepted.status_code == 202
     assert accepted.text == ""
-    assert modern.status_code == 400
-    assert _reply(modern)["error"]["code"] == -32600
+    assert modern.status_code == 202
+    assert modern.text == ""
 
 
 def test_a_modern_request_without_the_version_header_is_refused(server) -> None:
@@ -259,9 +259,7 @@ def test_a_modern_request_without_the_version_header_is_refused(server) -> None:
     # and answers it, so a client that omitted a required header would never learn that it did.
     url, _ = server
 
-    response = _post(
-        url, _request("tools/list"), _headers("tools/list", **{"MCP-Protocol-Version": ""})
-    )
+    response = _post(url, _request("tools/list"), _headers("tools/list", **{"MCP-Protocol-Version": ""}))
 
     assert response.status_code == 400
     error = _reply(response)["error"]
@@ -283,9 +281,7 @@ def test_an_unsupported_protocol_version_names_what_is_served(server) -> None:
     body = _request("tools/list")
     body["params"]["_meta"][META_VERSION] = "1999-01-01"
 
-    response = _post(
-        url, body, _headers("tools/list", **{"MCP-Protocol-Version": "1999-01-01"})
-    )
+    response = _post(url, body, _headers("tools/list", **{"MCP-Protocol-Version": "1999-01-01"}))
 
     assert response.status_code == 400
     error = _reply(response)["error"]
@@ -308,9 +304,7 @@ def test_get_and_delete_are_refused_on_the_mcp_endpoint(server, method: str) -> 
     url, _ = server
 
     with httpx.Client(timeout=30) as client:
-        response = client.request(
-            method, url, headers={"MCP-Protocol-Version": MODERN, "Accept": "text/event-stream"}
-        )
+        response = client.request(method, url, headers={"MCP-Protocol-Version": MODERN, "Accept": "text/event-stream"})
 
     assert response.status_code == 405
     assert response.headers["allow"] == "POST"
@@ -362,9 +356,7 @@ def test_a_browser_origin_is_refused_while_a_server_side_client_is_served(server
     # server today — sends no Origin at all. So the defense refuses a browser without refusing them.
     url, _ = server
 
-    refused = _post(
-        url, _request("tools/list"), _headers("tools/list", Origin="http://evil.example")
-    )
+    refused = _post(url, _request("tools/list"), _headers("tools/list", Origin="http://evil.example"))
     served = _post(url, _request("tools/list"), _headers("tools/list"))
 
     assert refused.status_code == 403

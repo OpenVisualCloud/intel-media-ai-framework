@@ -143,7 +143,7 @@ def test_the_mcp_pair_stays_pinned_exactly():
     }
 
     assert declared["mcp"] == "==2.3.0"
-    assert declared["fastmcp"] == "==4.0.11"
+    assert declared["fastmcp"] == "==4.1.8"
 
 
 def test_the_image_installs_only_the_hashed_runtime_export():

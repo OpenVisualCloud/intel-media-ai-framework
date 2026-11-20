@@ -8,7 +8,7 @@ evidence: tests/protocol/test_http_transport.py drives the HTTP transport over a
 
 The canonical protocol is
 [MCP `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28), served through the
-official `mcp==2.0.0` SDK. `python -m media_mcp` serves either stdio or Streamable HTTP, selected by
+official `mcp==2.3.0` SDK. `python -m media_mcp` serves either stdio or Streamable HTTP, selected by
 configuration; both reach the same tools through the same handlers. The
 [Glossary](glossary.md) defines the protocol terms used below.
 
@@ -39,7 +39,7 @@ change without a test failing here first:
 | An unsupported requested protocol version | `400` with `-32022`, naming the modern-path version |
 | An unknown method | `404` with `-32601` |
 | A list result | `resultType`, `ttlMs`, and `cacheScope` |
-| An accepted handshake-era notification | `202` with no body |
+| An accepted notification, handshake-era or modern | `202` with no body |
 
 A conforming client sends `Accept: application/json, text/event-stream`, and each request carries
 `io.modelcontextprotocol/protocolVersion` in `_meta` alongside the required `MCP-Protocol-Version`,
@@ -65,10 +65,6 @@ origin while leaving server-side clients untouched, because they send no `Origin
 do not expose this endpoint on a routable address. A deployment that needs to bind anywhere other than
 loopback must supply an authentication and policy adapter, and must fail startup when none is
 configured.
-
-**One known limitation.** A *notification* carrying the modern `_meta` envelope is answered `400` with
-`-32600` rather than `202`; only the handshake-era notification shape is accepted. Nothing a client
-needs depends on it — progress travels on the response stream, and cancellation is the stream closing.
 
 ## stdio
 
