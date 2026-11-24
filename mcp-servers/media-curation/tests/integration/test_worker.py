@@ -134,12 +134,16 @@ async def test_the_background_loop_picks_up_and_finishes_queued_jobs(store):
     worker.start()
     rows: list = []
     try:
-        for _ in range(100):
+        # A deadlock breaker, not a speed claim: a fixed 5 s of polling leaves a loaded host little room
+        # for two jobs' worth of database round trips, so the bound is generous and the loop ends as
+        # soon as both jobs finish.
+        deadline = asyncio.get_running_loop().time() + 30
+        while True:
             rows = [await store.get(j["job_id"]) for j in (first, second)]
             if all(r["status"] == "succeeded" for r in rows):
                 break
+            if asyncio.get_running_loop().time() > deadline:
+                pytest.fail(f"jobs did not finish: {[r['status'] for r in rows]}")
             await asyncio.sleep(0.05)
-        else:
-            pytest.fail(f"jobs did not finish: {[r['status'] for r in rows]}")
     finally:
         await worker.stop()

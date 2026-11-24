@@ -1,7 +1,13 @@
+# One module for the tool's whole protocol layer; splitting it by concern is a separate change.
+# pylint: disable=too-many-lines
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from hashlib import sha256
-import json
 from pathlib import Path
 
 import anyio
@@ -10,10 +16,10 @@ from mcp import Client
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.contracts.audio import (
-    ExtractAudioRequest,
-    ExtractAudioResult,
     MAX_AUDIO_PIECES_PER_RESULT,
     NS_PER_AUDIO_SAMPLE,
+    ExtractAudioRequest,
+    ExtractAudioResult,
 )
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
@@ -95,9 +101,7 @@ def _planned_spans(plan: AudioPiecePlan) -> tuple[tuple[int, int], ...]:
     )
 
 
-def _emit_piece(
-    plan: AudioPiecePlan, index: int, span: tuple[int, int]
-) -> AudioPieceOutput:
+def _emit_piece(plan: AudioPiecePlan, index: int, span: tuple[int, int]) -> AudioPieceOutput:
     start_ns, end_ns = span
     plan.output_paths[index].write_bytes(b"RIFF" + b"controlled-wave-bytes")
     return AudioPieceOutput(
@@ -123,10 +127,7 @@ class FakeAudioExtractor:
         self.calls += 1
         self.plans.append(plan)
         return AudioExtraction(
-            pieces=tuple(
-                _emit_piece(plan, index, span)
-                for index, span in enumerate(_planned_spans(plan))
-            ),
+            pieces=tuple(_emit_piece(plan, index, span) for index, span in enumerate(_planned_spans(plan))),
             bus_outcome="eos",
             pipeline_final_state="NULL",
             gstreamer_version="1.28.2",
@@ -240,9 +241,7 @@ async def test_extract_audio_service_and_mcp_results_match(tmp_path) -> None:
     assert through_mcp.data.piece_count == len(through_mcp.artifacts) == 1
     assert through_mcp.data.actual_source_range == through_mcp.artifacts[0].source_range
     assert through_mcp.metrics.bus_outcome == direct.metrics.bus_outcome == "eos"
-    assert through_mcp.metrics.pipeline_final_state == (
-        direct.metrics.pipeline_final_state
-    ) == "NULL"
+    assert through_mcp.metrics.pipeline_final_state == (direct.metrics.pipeline_final_state) == "NULL"
 
 
 @pytest.mark.anyio
@@ -310,9 +309,7 @@ async def test_published_artifact_id_hashes_the_configuration_the_result_reports
     }
     canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"))
 
-    assert result.artifacts[0].artifact_id == sha256(
-        canonical.encode("utf-8")
-    ).hexdigest()
+    assert result.artifacts[0].artifact_id == sha256(canonical.encode("utf-8")).hexdigest()
     # There is no second identifier to keep in step: the artifact id is the piece's id.
 
 
@@ -391,9 +388,7 @@ async def test_extract_audio_replays_across_both_spellings_of_the_workspace(tmp_
         "idempotency_key": "either-spelling",
         "source": {"uri": "workspace://inputs/clip.mp4", "expected_sha256": digest},
     }
-    with_workspace = without_workspace | {
-        "workspace_id": context.workspace_handle.workspace_id
-    }
+    with_workspace = without_workspace | {"workspace_id": context.workspace_handle.workspace_id}
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         first_response = await client.call_tool("extract_audio", without_workspace)
@@ -484,9 +479,7 @@ async def test_extract_audio_rejects_non_seekable_media_before_extraction(
     tmp_path,
 ) -> None:
     class NonSeekableDiscoverer(FakeVideoDiscoverer):
-        async def discover(
-            self, source_path: Path, timeout_seconds: float
-        ) -> DiscoveredMedia:
+        async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
             discovered = await super().discover(source_path, timeout_seconds)
             return DiscoveredMedia(
                 container=discovered.container,
@@ -555,9 +548,7 @@ def _video_stream(**overrides) -> DiscoveredVideoStream:
         ),
     ],
 )
-async def test_extract_audio_rejects_video_outside_operating_envelope(
-    tmp_path, stream
-) -> None:
+async def test_extract_audio_rejects_video_outside_operating_envelope(tmp_path, stream) -> None:
     """The 1920x1080/60 fps envelope admits the same sources for audio as for frames.
 
     `docs/using/contract-semantics.md` freezes one envelope for the whole profile, so a source
@@ -601,9 +592,7 @@ async def test_extract_audio_rejects_video_outside_operating_envelope(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("duration_seconds", [2, 120, 121, 300, 900])
-async def test_a_bare_request_serves_every_admissible_source_length(
-    tmp_path, duration_seconds
-) -> None:
+async def test_a_bare_request_serves_every_admissible_source_length(tmp_path, duration_seconds) -> None:
     """No options at all has to work on any source the envelope admits, at every length.
 
     This is the guard on the tool's primary use case. A default piece length would turn a bare request
@@ -710,9 +699,7 @@ async def test_a_split_request_publishes_the_whole_piece_set_in_source_order(
     assert result.data.actual_source_range.end_ns == 29_000_000_000
     # Every piece is its own artifact. Two pieces of one source that hashed the same identity would
     # collide into one published file, and the count above would still pass.
-    assert len({artifact.artifact_id for artifact in result.artifacts}) == len(
-        expected_spans
-    )
+    assert len({artifact.artifact_id for artifact in result.artifacts}) == len(expected_spans)
     assert len({artifact.uri for artifact in result.artifacts}) == len(expected_spans)
     # One run staged one slot per piece, and the whole set came from a single admission.
     assert extractor.calls == 1
@@ -899,9 +886,7 @@ async def test_the_set_holds_only_the_pieces_the_run_filled(tmp_path) -> None:
             self.plans.append(plan)
             spans = _planned_spans(plan)[:-1]
             return AudioExtraction(
-                pieces=tuple(
-                    _emit_piece(plan, index, span) for index, span in enumerate(spans)
-                ),
+                pieces=tuple(_emit_piece(plan, index, span) for index, span in enumerate(spans)),
                 bus_outcome="eos",
                 pipeline_final_state="NULL",
                 gstreamer_version="1.28.2",
@@ -1106,6 +1091,7 @@ async def test_a_multi_piece_run_cancelled_mid_set_publishes_nothing(tmp_path) -
                     pipeline_final_state="NULL",
                     gstreamer_version="1.28.2",
                 ) from cancelled
+            raise AssertionError("unreachable")
 
     workspace_root, context, digest = _provision(tmp_path)
     extractor = MidSetCancellationExtractor()
@@ -1195,8 +1181,7 @@ async def test_a_split_request_replays_the_whole_set_and_refuses_a_changed_geome
         replay_response = await client.call_tool("extract_audio", request)
         conflict_response = await client.call_tool(
             "extract_audio",
-            request
-            | {"options": {"piece_duration_ns": 8_000_000_000, "overlap_ns": 3_000_000_000}},
+            request | {"options": {"piece_duration_ns": 8_000_000_000, "overlap_ns": 3_000_000_000}},
         )
 
     first = ExtractAudioResult.model_validate(first_response.structured_content)
@@ -1259,9 +1244,7 @@ async def test_the_piece_ceiling_names_a_length_that_is_accepted_on_retry(tmp_pa
 
     assert refused.status == "error"
     assert refused.error is not None
-    remedy = int(
-        refused.error.message.split("piece_duration_ns of at least ")[1].split(" ns")[0]
-    )
+    remedy = int(refused.error.message.split("piece_duration_ns of at least ")[1].split(" ns")[0])
     # Quantizing the remedy down is what the service does to any requested length, and the figure has
     # to survive it: 1000000001 ns per piece is what the exact division gives, and it rounds back to
     # 1000000000, which needs 257 pieces again.
@@ -1394,6 +1377,7 @@ async def test_extract_audio_schema_requires_idempotency_and_marks_artifact_writ
     # The surprise this tool is chosen despite: it extracts audio and still refuses an audio-only
     # source. A caller who learns that from a failure has already wasted the call, and the
     # description is the only channel reaching a model selecting between tools.
+    assert tool.description is not None
     assert "audio-only source is refused" in tool.description
     assert "probe_audio" in tool.description
 
@@ -1411,9 +1395,7 @@ async def test_extract_audio_reports_monotonic_request_progress(tmp_path) -> Non
     )
     updates: list[tuple[float, float | None, str | None]] = []
 
-    async def record_progress(
-        progress: float, total: float | None, message: str | None
-    ) -> None:
+    async def record_progress(progress: float, total: float | None, message: str | None) -> None:
         updates.append((progress, total, message))
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
@@ -1446,9 +1428,7 @@ async def test_extract_audio_pre_pipeline_cancellation_replays_null_diagnostics(
             self.started = anyio.Event()
             self.release = anyio.Event()
 
-        async def discover(
-            self, source_path: Path, timeout_seconds: float
-        ) -> DiscoveredMedia:
+        async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
             self.calls += 1
             self.started.set()
             await self.release.wait()
@@ -1537,6 +1517,7 @@ async def test_extract_audio_pipeline_cancellation_replays_native_diagnostics(
                     pipeline_final_state="NULL",
                     gstreamer_version="1.28.2",
                 ) from cancelled
+            raise AssertionError("unreachable")
 
     workspace_root, context, digest = _provision(tmp_path)
     extractor = PipelineCancellationExtractor()
@@ -1697,12 +1678,14 @@ async def test_extract_audio_rejects_excess_capacity_and_releases_slot(tmp_path)
     async def run_active() -> None:
         await service.extract(request("active"))
 
+    excess: ExtractAudioResult | None = None
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(run_active)
         await extractor.started.wait()
         excess = await service.extract(request("excess"))
         extractor.release.set()
 
+    assert excess is not None
     assert excess.status == "error"
     assert excess.error is not None
     assert excess.error.code == "CAPACITY_EXCEEDED"
@@ -1777,7 +1760,10 @@ async def test_extract_audio_unexpected_owner_failure_retries_waiter_and_replays
     async def run_waiter() -> None:
         waiter_results.append(await service.extract(request))
 
-    with anyio.fail_after(1):
+    # A deadlock breaker, not a timing assertion, as in the sibling services' versions of this test. It
+    # bounds two whole calls, each leasing and hashing its source in a worker thread, so a tight bound
+    # can fail on a loaded host while the handover itself is correct.
+    with anyio.fail_after(30):
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(run_owner)
             await extractor.started.wait()
@@ -1786,9 +1772,7 @@ async def test_extract_audio_unexpected_owner_failure_retries_waiter_and_replays
             extractor.release.set()
 
     replay = await service.extract(request)
-    assert [str(error) for error in owner_errors] == [
-        "injected unexpected extractor failure"
-    ]
+    assert [str(error) for error in owner_errors] == ["injected unexpected extractor failure"]
     assert len(waiter_results) == 1
     assert waiter_results[0].status == "ok"
     assert replay == waiter_results[0]
@@ -1852,11 +1836,10 @@ async def test_extract_audio_pre_pipeline_timeout_replays_null_diagnostics(
     tmp_path,
 ) -> None:
     class BlockingDiscoverer(FakeVideoDiscoverer):
-        async def discover(
-            self, source_path: Path, timeout_seconds: float
-        ) -> DiscoveredMedia:
+        async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
             self.calls += 1
             await anyio.sleep_forever()
+            raise AssertionError("unreachable")
 
     _, context, digest = _provision(tmp_path)
     discoverer = BlockingDiscoverer()
@@ -1918,6 +1901,7 @@ async def test_extract_audio_pipeline_outer_timeout_replays_native_diagnostics(
                     pipeline_final_state="NULL",
                     gstreamer_version="1.28.2",
                 ) from cancelled
+            raise AssertionError("unreachable")
 
     workspace_root, context, digest = _provision(tmp_path)
     extractor = OuterDeadlineExtractor()

@@ -6,10 +6,18 @@ that the reply is assembled onto the contract's grid and inside its bounds. Real
 and teardown belong to the integration and fault layers.
 """
 
+# One module for the tool's whole service layer; splitting it by concern is a separate change.
+# pylint: disable=too-many-lines
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import product
 from pathlib import Path
+from typing import Any, cast
 
 import anyio
 import numpy as np
@@ -25,23 +33,24 @@ from media_mcp.contracts.tracks import (
     GRID_DECIMALS,
     MAX_KEYPOINT_SAMPLES,
     MAX_TORSO_SAMPLES,
-    MIN_TORSO_EVERY_FRAMES,
     MAX_TRACK_SAMPLES,
     MAX_TRACKLETS,
+    MIN_TORSO_EVERY_FRAMES,
     TrackObjectsRequest,
     TrackObjectsResult,
 )
-from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
+from media_mcp.execution import LocalExecutionContext, LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.mcp.server import PROTOCOL_VERSION, InferenceDependencies, create_server
+from media_mcp.pipelines import track_objects as track_objects_module
 from media_mcp.pipelines.appearance import TorsoColour
 from media_mcp.pipelines.models import (
-    ModelProfileError,
-    ResolvedModelProfile,
     ModelProfile,
+    ModelProfileError,
+    ModelProfileResolver,
+    ResolvedModelProfile,
     profiles_directory,
 )
-from media_mcp.pipelines import track_objects as track_objects_module
 from media_mcp.pipelines.track_objects import (
     RESPONSE_CEILING_BYTES,
     TrackingModels,
@@ -95,6 +104,12 @@ class StubResolver:
         return _resolved(self.name)
 
 
+def _stub_resolver(name: str, calls: list[str], fail: bool = False) -> ModelProfileResolver:
+    """A `StubResolver` where the service declares the concrete resolver: the stub matches it by
+    behaviour, which is all the service relies on."""
+    return cast(ModelProfileResolver, StubResolver(name, calls, fail))
+
+
 @dataclass
 class StubAnalyzer:
     frames: tuple[AnalysedFrame, ...]
@@ -143,7 +158,7 @@ class StubOverride:
 @dataclass
 class Harness:
     service: TrackObjectsService
-    context: object
+    context: LocalExecutionContext
     calls: list[str]
 
 
@@ -173,10 +188,8 @@ def _harness(
         source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
         idempotency_repository=InMemoryIdempotencyRepository(),
         models=TrackingModels(
-            detection_profiles={
-                POSE: StubResolver("person-pose-v1", calls, fail=options.detection_fails)
-            },
-            reid_profiles={REID: StubResolver("person-reid-v1", calls)},
+            detection_profiles={POSE: _stub_resolver("person-pose-v1", calls, fail=options.detection_fails)},
+            reid_profiles={REID: _stub_resolver("person-reid-v1", calls)},
             analyzer=analyzer if analyzer is not None else StubAnalyzer(frames, calls),
             reid_override=options.override,
         ),
@@ -321,7 +334,9 @@ def test_the_result_names_both_models_by_the_bytes_that_ran_and_the_tracker(
 
 
 def test_turning_appearance_off_drops_the_vectors_and_changes_no_track(tmp_path: Path) -> None:
-    people = lambda i: [_person(200.0 + 2 * i, seed=1), _person(900.0 - 2 * i, seed=2)]  # noqa: E731
+    def people(i: int) -> list[FrameDetection]:
+        return [_person(200.0 + 2 * i, seed=1), _person(900.0 - 2 * i, seed=2)]
+
     frames = _frames(12, people)
     harness = _harness(tmp_path, frames=frames)
 
@@ -355,6 +370,7 @@ def test_torso_points_arrive_for_every_strided_sample_and_nowhere_else(tmp_path:
     """The stride counts analysed frames from the range's first, so a tracklet that appears late
     still gets its torso only on the shared every-third frames, and the four points are COCO 5, 6,
     11 and 12 in that order, exactly as the detection carried them."""
+
     def people(index: int) -> list[FrameDetection]:
         early = [_person(300.0 + index, seed=1)]
         return early + [_person(1200.0 - index, seed=2)] if index >= 2 else early
@@ -417,6 +433,7 @@ def test_a_tracklet_with_no_strided_sample_has_empty_torso_columns_not_null(
     tmp_path: Path,
 ) -> None:
     """Null means torso points were not asked for; asked for and absent is empty columns."""
+
     def people(index: int) -> list[FrameDetection]:
         always = [_person(300.0, seed=1)]
         return always + [_person(1200.0, seed=2)] if index in (1, 2) else always
@@ -479,11 +496,9 @@ def test_an_implausible_camera_estimate_is_reported_as_unknown(tmp_path: Path) -
 # ----------------------------------------------------------------------- ordering and refusals
 
 
-@pytest.mark.parametrize(
-    "unknown", [{"detection_profile_version": 2}, {"reid_profile_id": "person-reid-v9"}]
-)
+@pytest.mark.parametrize("unknown", [{"detection_profile_version": 2}, {"reid_profile_id": "person-reid-v9"}])
 def test_an_uninstalled_detector_or_reid_profile_is_refused_before_any_media_work(
-    tmp_path: Path, unknown: dict[str, object]
+    tmp_path: Path, unknown: dict[str, Any]
 ) -> None:
     """Refused before the source is opened, any profile byte is read, or any model loads."""
     harness = _harness(tmp_path, AnalyzerThatMustNotRun())
@@ -516,9 +531,7 @@ def test_a_wrong_source_checksum_is_refused_before_any_profile_is_verified(
 ) -> None:
     harness = _harness(tmp_path, AnalyzerThatMustNotRun())
     request = _request(harness)
-    request = request.model_copy(
-        update={"source": request.source.model_copy(update={"expected_sha256": "0" * 64})}
-    )
+    request = request.model_copy(update={"source": request.source.model_copy(update={"expected_sha256": "0" * 64})})
 
     result = _track(harness, request)
 
@@ -619,8 +632,8 @@ def test_the_deployment_feature_interval_sets_both_colour_and_corner_cadence(
         source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
         idempotency_repository=InMemoryIdempotencyRepository(),
         models=TrackingModels(
-            detection_profiles={POSE: StubResolver("person-pose-v1", calls)},
-            reid_profiles={REID: StubResolver("person-reid-v1", calls)},
+            detection_profiles={POSE: _stub_resolver("person-pose-v1", calls)},
+            reid_profiles={REID: _stub_resolver("person-reid-v1", calls)},
             analyzer=analyzer,
             feature_interval=1,
         ),
@@ -648,8 +661,8 @@ def test_the_feature_interval_is_named_in_every_results_execution_configuration(
             source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
             idempotency_repository=InMemoryIdempotencyRepository(),
             models=TrackingModels(
-                detection_profiles={POSE: StubResolver("person-pose-v1", calls)},
-                reid_profiles={REID: StubResolver("person-reid-v1", calls)},
+                detection_profiles={POSE: _stub_resolver("person-pose-v1", calls)},
+                reid_profiles={REID: _stub_resolver("person-reid-v1", calls)},
                 analyzer=analyzer,
                 feature_interval=interval,
             ),
@@ -713,9 +726,7 @@ def test_more_torso_samples_than_one_reply_carries_is_refused_not_thinned(tmp_pa
 
     frames = _frames(240, people)
     harness = _harness(tmp_path, frames=frames)
-    request = _request(
-        harness, source_range={"start_ns": 0, "end_ns": 8_000_000_000}, torso_every_frames=stride
-    )
+    request = _request(harness, source_range={"start_ns": 0, "end_ns": 8_000_000_000}, torso_every_frames=stride)
 
     result = _track(harness, request)
 
@@ -739,9 +750,7 @@ def _crowd(index: int) -> list[FrameDetection]:
         ("no frame in the range", "FRAME_NOT_FOUND"),
     ],
 )
-def test_every_media_shaped_refusal_is_reported_by_the_inference_stage(
-    tmp_path: Path, case: str, code: str
-) -> None:
+def test_every_media_shaped_refusal_is_reported_by_the_inference_stage(tmp_path: Path, case: str, code: str) -> None:
     """One category for one tool's model stage, as the registry's rule for `detect_objects` says.
 
     The adapter's width refusal, the assembly's bound refusals and an empty range are all decided by
@@ -758,9 +767,7 @@ def test_every_media_shaped_refusal_is_reported_by_the_inference_stage(
         analyzer = StubAnalyzer((), calls)
     harness = _harness(tmp_path, analyzer, calls=calls)
 
-    result = _track(
-        harness, _request(harness, source_range={"start_ns": 0, "end_ns": 8_000_000_000})
-    )
+    result = _track(harness, _request(harness, source_range={"start_ns": 0, "end_ns": 8_000_000_000}))
 
     assert result.status == "error"
     assert result.error is not None
@@ -807,16 +814,12 @@ def test_a_reply_the_contract_refuses_becomes_a_typed_failure(tmp_path: Path) ->
     assert result.error is not None and result.error.code == "UNSUPPORTED_MEDIA"
 
 
-@pytest.mark.parametrize(
-    ("code", "retryable"), [("MODEL_PROFILE_UNAVAILABLE", False), ("DEADLINE_EXCEEDED", True)]
-)
+@pytest.mark.parametrize(("code", "retryable"), [("MODEL_PROFILE_UNAVAILABLE", False), ("DEADLINE_EXCEEDED", True)])
 def test_an_analysis_failure_keeps_its_code_and_pipeline_diagnostics(
     tmp_path: Path, code: str, retryable: bool
 ) -> None:
     calls: list[str] = []
-    error = TrackingError(
-        code, "failed", retryable=retryable, bus_outcome="error", pipeline_final_state="NULL"
-    )
+    error = TrackingError(code, "failed", retryable=retryable, bus_outcome="error", pipeline_final_state="NULL")
     harness = _harness(tmp_path, StubAnalyzer((), calls, error=error), calls=calls)
 
     result = _track(harness, _request(harness))
@@ -893,8 +896,7 @@ def test_a_repeated_key_replays_and_a_changed_request_under_it_conflicts(tmp_pat
 
 
 KEYPOINT_CAP_RANGES = [
-    {"start_ns": start * PERIOD_NS, "end_ns": start * PERIOD_NS + 100_000_001}
-    for start in (10, 50, 90)
+    {"start_ns": start * PERIOD_NS, "end_ns": start * PERIOD_NS + 100_000_001} for start in (10, 50, 90)
 ] + [{"start_ns": 130 * PERIOD_NS, "end_ns": 130 * PERIOD_NS + 199_999_997}]
 
 
@@ -962,8 +964,8 @@ def _server(harness: Harness, analyzer, calls: list[str]):
         idempotency_repository=InMemoryIdempotencyRepository(),
         inference=InferenceDependencies(
             tracking=TrackingModels(
-                detection_profiles={POSE: StubResolver("person-pose-v1", calls)},
-                reid_profiles={REID: StubResolver("person-reid-v1", calls)},
+                detection_profiles={POSE: _stub_resolver("person-pose-v1", calls)},
+                reid_profiles={REID: _stub_resolver("person-reid-v1", calls)},
                 analyzer=analyzer,
             )
         ),
@@ -1013,9 +1015,7 @@ def test_an_uninstalled_profile_is_refused_through_a_client_too(tmp_path: Path) 
 
     async def call():
         async with Client(server, mode=PROTOCOL_VERSION) as client:
-            return await client.call_tool(
-                "track_objects", _arguments(_request(harness, reid_profile_version=2))
-            )
+            return await client.call_tool("track_objects", _arguments(_request(harness, reid_profile_version=2)))
 
     response = anyio.run(call)
 
@@ -1034,9 +1034,7 @@ def test_an_uninstalled_profile_is_refused_through_a_client_too(tmp_path: Path) 
     ],
     ids=["keypoints", "torso"],
 )
-def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(
-    tmp_path: Path, pose: dict
-) -> None:
+def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(tmp_path: Path, pose: dict) -> None:
     """The translation drops nothing: status, tracks, pose, lineage, metrics, final state."""
     calls: list[str] = []
     frames = _frames(6, lambda i: [_person(300.0 + 2 * i, colour=_colour(0.4))])
@@ -1047,9 +1045,7 @@ def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(
 
     async def call():
         async with Client(_server(harness, analyzer, calls), mode=PROTOCOL_VERSION) as client:
-            return await client.call_tool(
-                "track_objects", _arguments(_request(harness, key="through-mcp", **pose))
-            )
+            return await client.call_tool("track_objects", _arguments(_request(harness, key="through-mcp", **pose)))
 
     response = anyio.run(call)
 
@@ -1060,9 +1056,7 @@ def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(
     assert through_mcp.model_dump(exclude={"operation_id", "metrics"}) == direct.model_dump(
         exclude={"operation_id", "metrics"}
     )
-    assert through_mcp.metrics.model_dump(exclude={"elapsed_ns"}) == direct.metrics.model_dump(
-        exclude={"elapsed_ns"}
-    )
+    assert through_mcp.metrics.model_dump(exclude={"elapsed_ns"}) == direct.metrics.model_dump(exclude={"elapsed_ns"})
 
 
 def test_advertised_schema_enforces_the_result_truth_table(tmp_path: Path) -> None:
@@ -1073,9 +1067,7 @@ def test_advertised_schema_enforces_the_result_truth_table(tmp_path: Path) -> No
     """
     calls: list[str] = []
     harness = _harness(tmp_path, calls=calls)
-    schema = anyio.run(_listed, _server(harness, AnalyzerThatMustNotRun(), calls))[
-        "track_objects"
-    ].output_schema
+    schema = anyio.run(_listed, _server(harness, AnalyzerThatMustNotRun(), calls))["track_objects"].output_schema
     assert schema is not None
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
@@ -1096,9 +1088,7 @@ def test_advertised_schema_enforces_the_result_truth_table(tmp_path: Path) -> No
         ("cancelled", False, True),
         ("error", False, True),
     }
-    for status, has_data, has_error in product(
-        ("ok", "partial", "cancelled", "error"), (False, True), (False, True)
-    ):
+    for status, has_data, has_error in product(("ok", "partial", "cancelled", "error"), (False, True), (False, True)):
         example = payload | {
             "status": status,
             "data": data if has_data else None,
@@ -1144,10 +1134,12 @@ def test_every_advertised_track_objects_field_carries_a_description(tmp_path: Pa
 class NativeWorkAnalyzer:
     """Stands in for the adapter during native work: a cancel arrives as `TrackingCancelled`."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_entry: Callable[[], None] = lambda: None) -> None:
         self.entered = anyio.Event()
+        self.on_entry = on_entry
 
     async def analyze(self, request, timeout_seconds) -> TrackingAnalysis:
+        self.on_entry()
         self.entered.set()
         try:
             await anyio.sleep_forever()
@@ -1157,12 +1149,14 @@ class NativeWorkAnalyzer:
 
 
 def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_work_deadline
 ) -> None:
     """The budget runs out while the analyzer is inside native work; the caller sees a typed,
-    retryable deadline with the pipeline's state, never a bare cancellation."""
-    monkeypatch.setattr(track_objects_module, "fail_after", lambda _seconds: anyio.fail_after(0.05))
-    analyzer = NativeWorkAnalyzer()
+    retryable deadline with the pipeline's state, never a bare cancellation. The deadline expires as
+    the analyzer starts rather than after a fixed time, which a loaded host could spend leasing the
+    source."""
+    monkeypatch.setattr(track_objects_module, "fail_after", native_work_deadline.fail_after)
+    analyzer = NativeWorkAnalyzer(on_entry=native_work_deadline.expire)
     harness = _harness(tmp_path, analyzer)
 
     result = _track(harness, _request(harness))

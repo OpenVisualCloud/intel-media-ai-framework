@@ -1,3 +1,8 @@
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
@@ -7,26 +12,25 @@ import pytest
 from mcp import Client
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
-from media_mcp.contracts.events import MAX_EVENTS_PER_RESULT, DetectVideoEventsResult
+from media_mcp.contracts.events import MAX_EVENTS_PER_RESULT, DetectVideoEventsRequest, DetectVideoEventsResult
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.mcp.server import (
     PROTOCOL_VERSION,
-    InferenceDependencies,
     EventAnalysisDependencies,
+    InferenceDependencies,
     create_server,
 )
+from media_mcp.pipelines import detect_video_events as detect_video_events_module
+from media_mcp.pipelines.detect_video_events import DetectVideoEventsService
 from media_mcp.pipelines.events import (
     DetectedEvent,
     EventAnalysis,
-    ObservedFrame,
     Observation,
+    ObservedFrame,
+    VideoEventAnalysisCancelled,
     VideoEventAnalysisError,
 )
-from media_mcp.contracts.events import DetectVideoEventsRequest
-from media_mcp.pipelines import detect_video_events as detect_video_events_module
-from media_mcp.pipelines.detect_video_events import DetectVideoEventsService
-from media_mcp.pipelines.events import VideoEventAnalysisCancelled
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
 SOURCE_BYTES = b"a finite video"
@@ -69,27 +73,17 @@ class StubAnalyzer:
     frames: tuple[ObservedFrame, ...]
     calls: list[str] = field(default_factory=list)
 
-    async def analyze(
-        self, source_path, profile, start_ns, end_ns, timeout_seconds
-    ) -> EventAnalysis:
+    async def analyze(self, source_path, profile, start_ns, end_ns, timeout_seconds) -> EventAnalysis:
         self.calls.append("analyze")
-        return EventAnalysis(
-            frames=self.frames, bus_outcome="range-complete", pipeline_final_state="NULL"
-        )
+        return EventAnalysis(frames=self.frames, bus_outcome="range-complete", pipeline_final_state="NULL")
 
-    async def capture_frame(
-        self, source_path, profile, source_pts_ns, timeout_seconds
-    ) -> bytes:
+    async def capture_frame(self, source_path, profile, source_pts_ns, timeout_seconds) -> bytes:
         self.calls.append(f"capture:{source_pts_ns}")
         return b"\xff\xd8jpeg\xff\xd9"
 
 
 def _observed(pts_ns: int, *, detected: bool) -> ObservedFrame:
-    observations = (
-        (Observation(label="rim", confidence=0.9, x=1.0, y=1.0, w=1.0, h=1.0),)
-        if detected
-        else ()
-    )
+    observations = (Observation(label="rim", confidence=0.9, x=1.0, y=1.0, w=1.0, h=1.0),) if detected else ()
     return ObservedFrame(source_pts_ns=pts_ns, observations=observations)
 
 
@@ -107,7 +101,9 @@ def _server(tmp_path: Path, analyzer: StubAnalyzer, profiles=None):
         source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
         artifact_store=WorkspaceArtifactStore(),
         idempotency_repository=InMemoryIdempotencyRepository(),
-        inference=InferenceDependencies(event_analysis=EventAnalysisDependencies(profiles=installed, analyzer=analyzer)),
+        inference=InferenceDependencies(
+            event_analysis=EventAnalysisDependencies(profiles=installed, analyzer=analyzer)
+        ),
     )
     return server, context, workspace_root
 
@@ -148,9 +144,7 @@ def test_detect_video_events_is_advertised_when_its_dependencies_are_supplied(
 
 
 def test_events_carry_profile_lineage_and_a_published_thumbnail(tmp_path: Path) -> None:
-    analyzer = StubAnalyzer(
-        frames=(_observed(0, detected=True), _observed(1_000_000_000, detected=False))
-    )
+    analyzer = StubAnalyzer(frames=(_observed(0, detected=True), _observed(1_000_000_000, detected=False)))
     server, context, workspace_root = _server(tmp_path, analyzer)
 
     result = anyio.run(_call, server, _payload(context))
@@ -209,23 +203,13 @@ def test_event_identity_is_deterministic_under_the_same_source_and_profile(
     tmp_path: Path,
 ) -> None:
     frames = (_observed(0, detected=True),)
-    first = anyio.run(
-        _call,
-        *(lambda pair: (pair[0], _payload(pair[1])))(
-            _server(tmp_path / "one", StubAnalyzer(frames=frames))[:2]
-        ),
-    )
-    second = anyio.run(
-        _call,
-        *(lambda pair: (pair[0], _payload(pair[1])))(
-            _server(tmp_path / "two", StubAnalyzer(frames=frames))[:2]
-        ),
-    )
+    server_one, context_one, _ = _server(tmp_path / "one", StubAnalyzer(frames=frames))
+    first = anyio.run(_call, server_one, _payload(context_one))
+    server_two, context_two, _ = _server(tmp_path / "two", StubAnalyzer(frames=frames))
+    second = anyio.run(_call, server_two, _payload(context_two))
 
     assert first.data is not None and second.data is not None
-    assert [event.event_id for event in first.data.events] == [
-        event.event_id for event in second.data.events
-    ]
+    assert [event.event_id for event in first.data.events] == [event.event_id for event in second.data.events]
 
 
 def test_an_uninstalled_profile_is_refused_before_any_media_work(tmp_path: Path) -> None:
@@ -330,9 +314,7 @@ def test_a_failure_after_verification_still_names_the_verified_source(tmp_path: 
     class FailingAnalyzer(StubAnalyzer):
         async def analyze(self, source_path, profile, start_ns, end_ns, timeout_seconds):
             self.calls.append("analyze")
-            raise VideoEventAnalysisError(
-                "FRAME_NOT_FOUND", "The requested frame was not reached."
-            )
+            raise VideoEventAnalysisError("FRAME_NOT_FOUND", "The requested frame was not reached.")
 
     analyzer = FailingAnalyzer(frames=())
     server, context, _ = _server(tmp_path, analyzer)
@@ -364,10 +346,11 @@ async def test_a_deadline_is_reported_as_a_deadline_and_not_as_an_artifact_failu
     class BlockingAnalyzer(StubAnalyzer):
         entered: anyio.Event = field(default_factory=anyio.Event)
 
-        async def analyze(self, *args, **kwargs):
+        async def analyze(self, source_path, profile, start_ns, end_ns, timeout_seconds) -> EventAnalysis:
             self.calls.append("analyze")
             self.entered.set()
             await anyio.sleep_forever()
+            raise AssertionError("unreachable")
 
     analyzer = BlockingAnalyzer(frames=(_observed(0, detected=True),))
     server, context, _ = _server(tmp_path, analyzer)
@@ -391,10 +374,12 @@ class NativeWorkAnalyzer:
     """Stands in for the adapter during native work: a cancel arrives as its own cancelled type,
     carrying the pipeline's terminal state, as `run_native` translates it."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_entry: Callable[[], None] = lambda: None) -> None:
         self.entered = anyio.Event()
+        self.on_entry = on_entry
 
     async def analyze(self, source_path, profile, start_ns, end_ns, timeout_seconds) -> EventAnalysis:
+        self.on_entry()
         self.entered.set()
         try:
             await anyio.sleep_forever()
@@ -422,15 +407,14 @@ def _direct_service(tmp_path: Path, analyzer) -> tuple[DetectVideoEventsService,
 
 @pytest.mark.anyio
 async def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_work_deadline
 ) -> None:
     """The budget runs out while the analysis is inside native work. The adapter's cancellation is not
     the scope's own exception, so without the service asking which scope fired it escapes as a bare
-    cancellation. Shortened rather than waited out, so it holds on any host."""
-    monkeypatch.setattr(
-        detect_video_events_module, "fail_after", lambda _seconds: anyio.fail_after(0.05)
-    )
-    analyzer = NativeWorkAnalyzer()
+    cancellation. The deadline expires as native work starts rather than after a fixed time, so it holds
+    on any host."""
+    monkeypatch.setattr(detect_video_events_module, "fail_after", native_work_deadline.fail_after)
+    analyzer = NativeWorkAnalyzer(on_entry=native_work_deadline.expire)
     service, context = _direct_service(tmp_path, analyzer)
 
     result = await service.detect(DetectVideoEventsRequest.model_validate(_payload(context)))

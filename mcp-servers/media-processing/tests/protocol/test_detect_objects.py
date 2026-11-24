@@ -1,3 +1,10 @@
+# One module for the tool's whole protocol layer; splitting it by concern is a separate change.
+# pylint: disable=too-many-lines
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
+from collections.abc import Callable
 from hashlib import sha256
 from itertools import product
 from pathlib import Path, PurePosixPath
@@ -16,10 +23,10 @@ from media_mcp.artifacts.workspace import ArtifactPublication, WorkspaceArtifact
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.common import SourceIdentity
 from media_mcp.contracts.detections import (
+    MAX_DETECTIONS_PER_FRAME,
     DetectionImageRef,
     DetectObjectsRequest,
     DetectObjectsResult,
-    MAX_DETECTIONS_PER_FRAME,
 )
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
@@ -28,9 +35,9 @@ from media_mcp.mcp.server import (
     InferenceDependencies,
     create_server,
 )
+from media_mcp.pipelines import detect_objects as detect_objects_module
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.detect_objects import DetectObjectsService
-from media_mcp.pipelines import detect_objects as detect_objects_module
 from media_mcp.pipelines.detections import (
     DetectedObject,
     DetectorSpec,
@@ -38,7 +45,6 @@ from media_mcp.pipelines.detections import (
     ImageDetectionCancelled,
     ImageDetectionError,
 )
-from media_mcp.sources.workspace import WorkspaceSourceResolver
 from media_mcp.pipelines.models import (
     ModelCompatibility,
     ModelFileSpec,
@@ -46,9 +52,11 @@ from media_mcp.pipelines.models import (
     ModelInferenceSpec,
     ModelProcSpec,
     ModelProfile,
+    ProfileSource,
     ResolvedModelProfile,
     StaticInputShape,
 )
+from media_mcp.sources.workspace import WorkspaceSourceResolver
 
 PROTOCOL_VERSION = "2026-07-28"
 #: A fixture identity, not a catalog one. `_profile` below fabricates every field — a static 960x960
@@ -118,13 +126,13 @@ def _profile(tmp_path: Path, *, version: int = 1) -> ResolvedModelProfile:
         role="object_detection",
         model_family="test-detector",
         precision="FP32",
-        source={
-            "provider": "test",
-            "revision": "1",
-            "license": "Apache-2.0",
-            "license_url": "https://example.invalid/license",
-            "model_card_url": "https://example.invalid/card",
-        },
+        source=ProfileSource(
+            provider="test",
+            revision="1",
+            license="Apache-2.0",
+            license_url="https://example.invalid/license",
+            model_card_url="https://example.invalid/card",
+        ),
         files=[
             ModelFileSpec(
                 role="network",
@@ -142,9 +150,7 @@ def _profile(tmp_path: Path, *, version: int = 1) -> ResolvedModelProfile:
             ),
         ],
         model_proc=ModelProcSpec(path="model-proc.json", sha256="3" * 64),
-        input=StaticInputShape(
-            kind="static", width=960, height=960, layout="NCHW", color_order="BGR"
-        ),
+        input=StaticInputShape(kind="static", width=960, height=960, layout="NCHW", color_order="BGR"),
         # The two labels this fixture's model emits, in the order it emits them: what used to be a
         # list of id-and-name pairs is now the ordered list the network or its model-proc declares.
         fingerprint=ModelFingerprint(digest="4" * 64, model_type=None, labels=["ball", "rim"]),
@@ -155,9 +161,7 @@ def _profile(tmp_path: Path, *, version: int = 1) -> ResolvedModelProfile:
             inference_interval=1,
             threshold=0.25,
         ),
-        compatibility=ModelCompatibility(
-            image="pinned-image", gstreamer="1.28.2", dl_streamer="2026.1.0"
-        ),
+        compatibility=ModelCompatibility(image="pinned-image", gstreamer="1.28.2", dl_streamer="2026.1.0"),
         # Both files record their origin URL above, which is what a content hash pins.
         pin="content_hash",
     )
@@ -233,23 +237,17 @@ async def _publish_frame(
                     origin=ArtifactOrigin(
                         artifact_id=name,
                         media_type="image/jpeg",
-                        source_range=SourceTimeRange(
-                            start_ns=FRAME_PTS_NS, end_ns=FRAME_PTS_NS + 33_333_333
-                        ),
+                        source_range=SourceTimeRange(start_ns=FRAME_PTS_NS, end_ns=FRAME_PTS_NS + 33_333_333),
                         source=source or _source(),
                         tool_contract="sample_frames@0.1.0",
                     ),
                 ),
             ),
         )
-    return DetectionImageRef(
-        artifact_uri=stored.uri, expected_sha256=f"sha256:{stored.sha256}"
-    )
+    return DetectionImageRef(artifact_uri=stored.uri, expected_sha256=f"sha256:{stored.sha256}")
 
 
-def _service(
-    context, resolver, detector, *, version=1, capacity=None, profile_id=PROFILE_ID
-):
+def _service(context, resolver, detector, *, version=1, capacity=None, profile_id=PROFILE_ID):
     return DetectObjectsService(
         execution_context=context,
         artifact_reader=WorkspaceArtifactReader(),
@@ -270,9 +268,7 @@ def _server(context, resolver, detector, *, version=1):
         artifact_store=WorkspaceArtifactStore(),
         idempotency_repository=InMemoryIdempotencyRepository(),
         inference=InferenceDependencies(
-            detection=DetectionDependencies(
-                profiles={(PROFILE_ID, version): resolver}, detector=detector
-            )
+            detection=DetectionDependencies(profiles={(PROFILE_ID, version): resolver}, detector=detector)
         ),
     )
 
@@ -289,9 +285,7 @@ def _payload(images, key="call-1", profile_id=PROFILE_ID, **options):
     }
 
 
-def _request(
-    context, images, key="call-1", profile_id=PROFILE_ID, **options
-) -> DetectObjectsRequest:
+def _request(context, images, key="call-1", profile_id=PROFILE_ID, **options) -> DetectObjectsRequest:
     return DetectObjectsRequest.model_validate(
         {
             "workspace_id": context.workspace_handle.workspace_id,
@@ -315,9 +309,7 @@ async def test_an_uninstalled_profile_version_is_refused_before_any_model_work(
     resolver = FailingProfileResolver()
     detector = StubImageDetector(error=AssertionError("the detector must not be reached"))
 
-    result = await _service(context, resolver, detector).detect(
-        _request(context, [image], detection_profile_version=2)
-    )
+    result = await _service(context, resolver, detector).detect(_request(context, [image], detection_profile_version=2))
 
     assert result.status == "error"
     assert result.error is not None
@@ -387,9 +379,7 @@ def test_a_source_uri_in_the_images_argument_is_refused() -> None:
     # A bare digest is the *source* form, and accepting it here would invite the confusion the
     # prefix exists to prevent.
     with pytest.raises(ValidationError):
-        DetectionImageRef(
-            artifact_uri="workspace://artifacts/frames/f.jpg", expected_sha256="a" * 64
-        )
+        DetectionImageRef(artifact_uri="workspace://artifacts/frames/f.jpg", expected_sha256="a" * 64)
 
 
 @pytest.mark.anyio
@@ -440,9 +430,9 @@ async def test_lineage_names_which_version_of_the_profile_answered(tmp_path) -> 
     image = await _publish_frame(store, context, name="frame1", payload=b"\xff\xd8\xff-1")
     detector = StubImageDetector([DetectedObject("rim", 1, 0.94, 0.6, 0.1, 0.7, 0.2)])
 
-    result = await _service(
-        context, StubProfileResolver(tmp_path, version=2), detector, version=2
-    ).detect(_request(context, [image], key="v2", detection_profile_version=2))
+    result = await _service(context, StubProfileResolver(tmp_path, version=2), detector, version=2).detect(
+        _request(context, [image], key="v2", detection_profile_version=2)
+    )
 
     assert result.status == "ok", result.error
     assert result.model is not None
@@ -466,9 +456,7 @@ async def test_a_model_proc_less_profile_reports_where_post_processing_came_from
     image = await _publish_frame(store, context, name="frame1", payload=b"\xff\xd8\xff-1")
     detector = StubImageDetector([DetectedObject("car", 2, 0.83, 0.1, 0.2, 0.3, 0.4)])
 
-    result = await _service(
-        context, ModelProcLessResolver(tmp_path), detector, profile_id="coco-detection-v1"
-    ).detect(
+    result = await _service(context, ModelProcLessResolver(tmp_path), detector, profile_id="coco-detection-v1").detect(
         _request(context, [image], key="embedded", profile_id="coco-detection-v1")
     )
 
@@ -481,7 +469,8 @@ async def test_a_model_proc_less_profile_reports_where_post_processing_came_from
     assert result.model.input_layout == "NCHW"
     assert result.model.input_color_order == "BGR"
     assert result.model.preprocessing_backend == "auto"
-    (spec,) = detector.detector_specs
+    assert len(detector.detector_specs) == 1
+    spec = detector.detector_specs[0]
     assert spec.model_proc_path is None
     assert spec.color_order == "BGR"
     assert spec.preprocessing_backend == "auto"
@@ -506,7 +495,8 @@ async def test_a_profile_with_a_model_proc_reports_it_and_hands_it_to_the_adapte
     assert result.model.post_processing == "model_proc"
     assert result.model.model_proc_sha256 == "3" * 64
     assert (result.model.input_width, result.model.input_height) == (960, 960)
-    (spec,) = detector.detector_specs
+    assert len(detector.detector_specs) == 1
+    spec = detector.detector_specs[0]
     assert spec.model_proc_path == tmp_path / "model-proc.json"
 
 
@@ -519,9 +509,7 @@ async def test_an_image_with_no_detection_is_ok_rather_than_a_failure(tmp_path) 
     second = await _publish_frame(store, context, name="frame2", payload=b"\xff\xd8\xff-2")
     detector = StubImageDetector()
 
-    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
-        _request(context, [first, second])
-    )
+    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(_request(context, [first, second]))
 
     assert result.status == "ok"
     assert result.data is not None
@@ -551,10 +539,7 @@ async def test_a_result_past_the_detection_bound_is_refused_rather_than_truncate
     store = WorkspaceArtifactStore()
     image = await _publish_frame(store, context, name="frame1", payload=b"\xff\xd8\xff-1")
     detector = StubImageDetector(
-        [
-            DetectedObject("ball", 0, 0.5, 0.1, 0.1, 0.2, 0.2)
-            for _ in range(MAX_DETECTIONS_PER_FRAME + 1)
-        ]
+        [DetectedObject("ball", 0, 0.5, 0.1, 0.1, 0.2, 0.2) for _ in range(MAX_DETECTIONS_PER_FRAME + 1)]
     )
 
     result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
@@ -590,9 +575,7 @@ async def test_images_from_two_sources_are_refused_before_any_model_work(tmp_pat
     )
     detector = StubImageDetector()
 
-    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
-        _request(context, [first, second])
-    )
+    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(_request(context, [first, second]))
 
     assert result.status == "error"
     assert result.error is not None
@@ -628,9 +611,7 @@ async def test_crops_publish_all_or_none_and_carry_the_frame_instant(tmp_path) -
     assert len(result.artifacts) == 2
     assert len(detector.crop_calls) == 2
     published = {artifact.artifact_id for artifact in result.artifacts}
-    cited = {
-        detection.crop_artifact_id for detection in result.data.images[0].detections
-    }
+    cited = {detection.crop_artifact_id for detection in result.data.images[0].detections}
     assert cited == published
     for artifact in result.artifacts:
         assert artifact.media_type == "image/jpeg"
@@ -650,9 +631,7 @@ async def test_a_crop_failure_publishes_nothing(tmp_path) -> None:
             self.crop_calls.append(request.output_path)
             raise ImageDetectionError("MEDIA_CORRUPT", "The crop could not be written.")
 
-    detector = FailingCropDetector(
-        [DetectedObject("rim", 1, 0.94, 0.61, 0.18, 0.71, 0.27)]
-    )
+    detector = FailingCropDetector([DetectedObject("rim", 1, 0.94, 0.61, 0.18, 0.71, 0.27)])
     result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
         _request(context, [image], publish_crops=True)
     )
@@ -677,15 +656,13 @@ async def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(
     image = await _publish_frame(store, context, name="frame1", payload=b"\xff\xd8\xff-1")
     detections = [DetectedObject("rim", 1, 0.94, 0.61, 0.18, 0.71, 0.27)]
 
-    direct = await _service(
-        context, StubProfileResolver(tmp_path), StubImageDetector(detections)
-    ).detect(_request(context, [image], key="direct"))
+    direct = await _service(context, StubProfileResolver(tmp_path), StubImageDetector(detections)).detect(
+        _request(context, [image], key="direct")
+    )
 
     server = _server(context, StubProfileResolver(tmp_path), StubImageDetector(detections))
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "detect_objects", _payload([image], key="through-mcp")
-        )
+        response = await client.call_tool("detect_objects", _payload([image], key="through-mcp"))
 
     through_mcp = DetectObjectsResult.model_validate(response.structured_content)
     assert response.is_error is False
@@ -759,6 +736,7 @@ async def test_capacity_refusal_releases_the_slot_for_a_following_operation(
     tmp_path,
 ) -> None:
     """A refused call must not keep the single pipeline slot it never got."""
+
     class BlockingDetector(StubImageDetector):
         def __init__(self) -> None:
             super().__init__()
@@ -781,14 +759,14 @@ async def test_capacity_refusal_releases_the_slot_for_a_following_operation(
         capacity=MediaOperationCapacity(1),
     )
 
+    refused: DetectObjectsResult | None = None
     async with anyio.create_task_group() as task_group:
-        task_group.start_soon(
-            lambda: service.detect(_request(context, [image], key="active"))
-        )
+        task_group.start_soon(lambda: service.detect(_request(context, [image], key="active")))
         await detector.started.wait()
         refused = await service.detect(_request(context, [image], key="excess"))
         detector.release.set()
 
+    assert refused is not None
     assert refused.status == "error"
     assert refused.error is not None
     assert refused.error.code == "CAPACITY_EXCEEDED"
@@ -806,16 +784,12 @@ async def test_a_tampered_artifact_is_refused_before_the_detector(tmp_path) -> N
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     image = await _publish_frame(store, context, name="frame1", payload=b"\xff\xd8\xff-1")
-    published = (
-        context.workspace_root / "artifacts" / "frames" / "frame1.jpg"
-    )
+    published = context.workspace_root / "artifacts" / "frames" / "frame1.jpg"
     published.chmod(0o600)
     published.write_bytes(b"\xff\xd8\xff-tampered")
     detector = StubImageDetector()
 
-    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
-        _request(context, [image])
-    )
+    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(_request(context, [image]))
 
     assert result.status == "error"
     assert result.error is not None
@@ -891,9 +865,7 @@ async def test_advertised_schema_enforces_the_result_truth_table_and_box_order(
         ("cancelled", False, True),
         ("error", False, True),
     }
-    for status, has_data, has_error in product(
-        ("ok", "partial", "cancelled", "error"), (False, True), (False, True)
-    ):
+    for status, has_data, has_error in product(("ok", "partial", "cancelled", "error"), (False, True), (False, True)):
         example = payload | {
             "status": status,
             "data": data if has_data else None,
@@ -1013,10 +985,12 @@ class NativeWorkDetector:
     """Stands in for the adapter while native work runs: a cancel reaches the worker, which reports
     it as the adapter does, with the pipeline's terminal state, through `run_native`'s translation."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_entry: Callable[[], None] = lambda: None) -> None:
         self.entered = anyio.Event()
+        self.on_entry = on_entry
 
     async def detect(self, image_path, detector, timeout_seconds) -> ImageAnalysis:
+        self.on_entry()
         self.entered.set()
         try:
             await anyio.sleep_forever()
@@ -1030,20 +1004,19 @@ class NativeWorkDetector:
 
 @pytest.mark.anyio
 async def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, native_work_deadline
 ) -> None:
     """Measured in the pinned image at load 2.8: with the model still loading inside `set_state` when
     the budget ran out, the adapter's cancellation escaped the service as a bare `CancelledError`.
 
-    The budget is shortened rather than waited out, so the deadline fires while the detector is
-    inside its work on every run, whatever the host's load.
+    The deadline expires as the detector starts its work rather than after a fixed time, so it fires
+    inside that work on every run, whatever the host's load. A fixed 0.05 s budget also covered reading
+    and hashing the published frame, and a loaded runner could spend it before the detector was reached.
     """
-    monkeypatch.setattr(detect_objects_module, "fail_after", lambda _seconds: anyio.fail_after(0.05))
+    monkeypatch.setattr(detect_objects_module, "fail_after", native_work_deadline.fail_after)
     context = _context(tmp_path)
-    image = await _publish_frame(
-        WorkspaceArtifactStore(), context, name="frame1", payload=b"\xff\xd8\xff-1"
-    )
-    detector = NativeWorkDetector()
+    image = await _publish_frame(WorkspaceArtifactStore(), context, name="frame1", payload=b"\xff\xd8\xff-1")
+    detector = NativeWorkDetector(on_entry=native_work_deadline.expire)
 
     result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
         _request(context, [image], key="slow-model")
@@ -1060,9 +1033,7 @@ async def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
 async def test_a_callers_own_cancel_during_native_work_stays_a_cancellation(tmp_path) -> None:
     """The other half of the discrimination: only the service's own deadline becomes a failure."""
     context = _context(tmp_path)
-    image = await _publish_frame(
-        WorkspaceArtifactStore(), context, name="frame1", payload=b"\xff\xd8\xff-1"
-    )
+    image = await _publish_frame(WorkspaceArtifactStore(), context, name="frame1", payload=b"\xff\xd8\xff-1")
     detector = NativeWorkDetector()
     service = _service(context, StubProfileResolver(tmp_path), detector)
     cancelled: list[BaseException] = []

@@ -1,3 +1,7 @@
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import logging
 from hashlib import sha256
 from io import BytesIO
@@ -5,6 +9,7 @@ from pathlib import Path
 from threading import Event, get_ident
 
 import anyio
+import anyio.to_thread
 import pytest
 
 import media_mcp.paths as media_paths
@@ -115,10 +120,7 @@ async def test_verified_snapshot_isolated_from_hard_link_mutation(tmp_path) -> N
             async with resolver.lease(
                 context,
                 SourceRef(
-                    uri=(
-                        f"workspace://inputs/{snapshot_root.name}/"
-                        f"{snapshot_path.name}"
-                    ),
+                    uri=(f"workspace://inputs/{snapshot_root.name}/{snapshot_path.name}"),
                     expected_sha256=resolved.sha256,
                 ),
             ):
@@ -136,9 +138,7 @@ async def test_verified_snapshot_isolated_from_hard_link_mutation(tmp_path) -> N
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("symlink_location", ["input-root", "intermediate"])
-async def test_symlinked_source_directories_fail_closed(
-    tmp_path, symlink_location
-) -> None:
+async def test_symlinked_source_directories_fail_closed(tmp_path, symlink_location) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     outside_root = tmp_path / "outside"
@@ -176,9 +176,7 @@ async def test_symlinked_source_directories_fail_closed(
 
 
 @pytest.mark.anyio
-async def test_mutation_during_snapshot_copy_cannot_produce_unverified_bytes(
-    tmp_path, monkeypatch
-) -> None:
+async def test_mutation_during_snapshot_copy_cannot_produce_unverified_bytes(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -240,9 +238,7 @@ async def test_mutation_during_snapshot_copy_cannot_produce_unverified_bytes(
 
 
 @pytest.mark.anyio
-async def test_failed_snapshot_cleanup_retries_transient_removal_failure(
-    tmp_path, monkeypatch, caplog
-) -> None:
+async def test_failed_snapshot_cleanup_retries_transient_removal_failure(tmp_path, monkeypatch, caplog) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -287,9 +283,7 @@ async def test_failed_snapshot_cleanup_retries_transient_removal_failure(
 
 
 @pytest.mark.anyio
-async def test_failed_snapshot_cleanup_warns_after_persistent_removal_failure(
-    tmp_path, monkeypatch, caplog
-) -> None:
+async def test_failed_snapshot_cleanup_warns_after_persistent_removal_failure(tmp_path, monkeypatch, caplog) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -355,19 +349,23 @@ async def test_verified_snapshot_cleans_up_after_failure_and_cancellation(
         expected_sha256=sha256(b"verified").hexdigest(),
     )
 
+    failed_path: Path | None = None
     with pytest.raises(RuntimeError, match="consumer failed"):
         async with resolver.lease(context, source) as resolved:
             failed_path = resolved.path
             raise RuntimeError("consumer failed")
+    assert failed_path is not None
     assert not failed_path.exists()
     assert not failed_path.parent.exists()
 
+    cancelled_path: Path | None = None
     with anyio.CancelScope() as cancel_scope:
         async with resolver.lease(context, source) as resolved:
             cancelled_path = resolved.path
             cancel_scope.cancel()
             await anyio.sleep(0)
     assert cancel_scope.cancelled_caught is True
+    assert cancelled_path is not None
     assert not cancelled_path.exists()
     assert not cancelled_path.parent.exists()
 
@@ -418,9 +416,7 @@ async def test_source_snapshot_copy_runs_without_blocking_event_loop(tmp_path) -
 
 
 @pytest.mark.anyio
-async def test_source_snapshot_copy_observes_cancellation_and_cleans_partial(
-    tmp_path, monkeypatch
-) -> None:
+async def test_source_snapshot_copy_observes_cancellation_and_cleans_partial(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -493,9 +489,7 @@ async def test_source_snapshot_copy_observes_cancellation_and_cleans_partial(
 
 
 @pytest.mark.anyio
-async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(
-    tmp_path, monkeypatch
-) -> None:
+async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -541,11 +535,13 @@ async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(
     )
     finished = anyio.Event()
     timed_out = False
+    deadlines: list[anyio.CancelScope] = []
 
     async def acquire_snapshot() -> None:
         nonlocal timed_out
         try:
-            with anyio.fail_after(0.05):
+            with anyio.fail_after(None) as deadline:
+                deadlines.append(deadline)
                 async with resolver.lease(context, source):
                     pytest.fail("a timed-out snapshot lease must not yield")
         except TimeoutError:
@@ -553,9 +549,14 @@ async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(
         finally:
             finished.set()
 
+    deadline_observed: anyio.CancelScope | None = None
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(acquire_snapshot)
         assert await anyio.to_thread.run_sync(copy_active.wait, 5)
+        # The deadline runs out only once the copy is under way. A fixed 0.05 s budget also covered
+        # reaching the copy thread, so a loaded host could spend it first, and the copy then never
+        # started at all.
+        deadlines[0].deadline = anyio.current_time()
         # The deadline must be observed *between chunks*, while the reader still has bytes
         # to give: `stop_copy` is set only after this wait returns, so a copy loop that
         # skipped its cancellation checks could never finish here and the guard would fire.
@@ -571,6 +572,7 @@ async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(
         stop_copy.set()
         await finished.wait()
 
+    assert deadline_observed is not None
     assert deadline_observed.cancel_called is False
     assert timed_out is True
     assert list(staging_root.iterdir()) == []
@@ -581,9 +583,7 @@ async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(
     "failure_point",
     ["mkdtemp", "open", "write", "fsync", "chmod", "replace"],
 )
-async def test_staging_os_errors_are_mapped_to_source_unavailable(
-    tmp_path, monkeypatch, failure_point
-) -> None:
+async def test_staging_os_errors_are_mapped_to_source_unavailable(tmp_path, monkeypatch, failure_point) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -619,9 +619,7 @@ async def test_staging_os_errors_are_mapped_to_source_unavailable(
         monkeypatch.setattr(
             workspace_module,
             "mkdtemp",
-            lambda *args, **kwargs: (_ for _ in ()).throw(
-                OSError("injected staging creation failure")
-            ),
+            lambda *args, **kwargs: (_ for _ in ()).throw(OSError("injected staging creation failure")),
         )
     elif failure_point == "open":
         monkeypatch.setattr(
@@ -647,25 +645,19 @@ async def test_staging_os_errors_are_mapped_to_source_unavailable(
         monkeypatch.setattr(
             workspace_module.os,
             "fsync",
-            lambda *args: (_ for _ in ()).throw(
-                OSError("injected staging fsync failure")
-            ),
+            lambda *args: (_ for _ in ()).throw(OSError("injected staging fsync failure")),
         )
     elif failure_point == "chmod":
         monkeypatch.setattr(
             Path,
             "chmod",
-            lambda *args, **kwargs: (_ for _ in ()).throw(
-                OSError("injected staging chmod failure")
-            ),
+            lambda *args, **kwargs: (_ for _ in ()).throw(OSError("injected staging chmod failure")),
         )
     else:
         monkeypatch.setattr(
             Path,
             "replace",
-            lambda *args, **kwargs: (_ for _ in ()).throw(
-                OSError("injected staging rename failure")
-            ),
+            lambda *args, **kwargs: (_ for _ in ()).throw(OSError("injected staging rename failure")),
         )
 
     with pytest.raises(SourcePolicyError) as error:
@@ -682,16 +674,14 @@ async def test_staging_os_errors_are_mapped_to_source_unavailable(
     assert str(tmp_path) not in str(error.value)
     assert list(staging_root.iterdir()) == []
 
+
 def test_source_size_limit_defaults_to_the_profile_ceiling() -> None:
     # The media operating envelope in `docs/using/contract-semantics.md` freezes a 2 GiB source
     # ceiling. Before this default existed, an integrator wiring the resolver from that profile
     # either got a `TypeError` or picked a limit of their own, and nothing in `src/` carried the
     # documented figure.
     assert workspace_module.DEFAULT_MAX_SOURCE_BYTES == 2 * 1024 * 1024 * 1024
-    assert (
-        WorkspaceSourceResolver()._max_source_bytes
-        == workspace_module.DEFAULT_MAX_SOURCE_BYTES
-    )
+    assert WorkspaceSourceResolver()._max_source_bytes == workspace_module.DEFAULT_MAX_SOURCE_BYTES
     assert WorkspaceSourceResolver(max_source_bytes=1024)._max_source_bytes == 1024
 
 
