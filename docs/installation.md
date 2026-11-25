@@ -86,3 +86,7 @@ the index database, then re-run the script. **This deletes the search index:**
 docker exec agentic-postgres psql -U postgres -c 'DROP DATABASE agentdb WITH (FORCE)' \
   -c 'CREATE DATABASE agentdb OWNER agentuser' -c 'REVOKE CONNECT ON DATABASE agentdb FROM PUBLIC'
 ```
+
+## Secure configuration
+
+For secure configuration follow the document [security.md](security.md)

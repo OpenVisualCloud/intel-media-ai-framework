@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1056" viewBox="0 0 1560 1056" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
+<title>Media AI Framework: video curation and indexing flow</title>
+<style>
+  .bg{fill:#ffffff}
+  .host{fill:#fbfcfe;stroke:#334155;stroke-width:2}
+  .k8s{fill:#f8fafc;stroke:#475569;stroke-width:1.8;stroke-dasharray:8 5}
+  .grp{fill:#f1f5f9;stroke:#94a3b8;stroke-width:1.3;stroke-dasharray:6 4}
+  .grp-mcp{fill:#eff6ff;stroke:#60a5fa;stroke-width:1.4;stroke-dasharray:6 4}
+  .grp-llm{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.4;stroke-dasharray:6 4}
+  .grp-store{fill:#fefce8;stroke:#eab308;stroke-width:1.4;stroke-dasharray:6 4}
+  .comp{fill:#ffffff;stroke:#3b82f6;stroke-width:1.6}
+  .comp-mcp{fill:#dbeafe;stroke:#1d4ed8;stroke-width:1.8}
+  .comp-llm{fill:#dcfce7;stroke:#15803d;stroke-width:1.8}
+  .comp-ui{fill:#e0e7ff;stroke:#4338ca;stroke-width:1.6}
+  .comp-opt{fill:#f8fafc;stroke:#64748b;stroke-width:1.5;stroke-dasharray:5 3}
+  .store{fill:#fef9c3;stroke:#a16207;stroke-width:1.6}
+  .actor{fill:#e2e8f0;stroke:#334155;stroke-width:1.6}
+  .phase{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.1}
+  .note{fill:#eff6ff;stroke:#3b82f6;stroke-width:1.2}
+  .life{fill:none;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:4 4}
+  .flow{fill:none;stroke:#1e40af;stroke-width:1.8}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:1.8}
+  .flow-opt{fill:none;stroke:#64748b;stroke-width:1.5;stroke-dasharray:6 4}
+  .reply{fill:none;stroke:#475569;stroke-width:1.6;stroke-dasharray:6 4}
+  .step{fill:#1e40af} .step-data{fill:#15803d} .badge{fill:#0f766e}
+  text{fill:#0f172a}
+  .ht{font-size:15.5px;font-weight:700;fill:#0f172a}
+  .dt{font-size:12.5px;font-weight:700;fill:#334155}
+  .pt{font-size:11.5px;font-weight:700;fill:#475569}
+  .nt{font-size:12.5px;font-weight:700;fill:#0f172a}
+  .nd{font-size:10.8px;fill:#334155}
+  .bt{font-size:10.5px;font-weight:700;fill:#ffffff}
+  .fl{font-size:10.8px;font-weight:600;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
+  .fld{font-size:10.8px;font-weight:600;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
+  .flo{font-size:10.8px;fill:#475569;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
+  .ml{font-size:11.5px;fill:#0f172a;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
+  .mlb{font-size:11.5px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
+  .lg{font-size:12px;fill:#1e293b}
+  .lt{font-size:13px;font-weight:700;fill:#0f172a}
+</style>
+<defs>
+  <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
+  <marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+</defs>
+<rect width="1560" height="1056" class="bg"/>
+<rect x="20" y="108" width="1520" height="210" rx="6" class="phase"/>
+<text x="32" y="125" class="pt" text-anchor="start">1. Source Discovery &amp; Async Job Submission</text>
+<rect x="20" y="330" width="1520" height="304" rx="6" class="phase"/>
+<text x="32" y="347" class="pt" text-anchor="start">2. Visual Pipeline (repeated per frame window, up to 128 frames)</text>
+<rect x="20" y="646" width="1520" height="188" rx="6" class="phase"/>
+<text x="32" y="663" class="pt" text-anchor="start">3. Speech Pipeline (per audio piece) &amp; Completion</text>
+<rect x="20" y="846" width="1520" height="96" rx="6" class="phase"/>
+<text x="32" y="863" class="pt" text-anchor="start">4. Progress Polling</text>
+<path d="M110,90 L110,950" class="life"/>
+<rect x="22" y="34" width="176" height="56" rx="22" class="actor"/>
+<text x="110" y="58.5" class="nt" text-anchor="middle">AI Agent</text>
+<text x="110" y="73.5" class="nd" text-anchor="middle">MCP client</text>
+<path d="M330,90 L330,950" class="life"/>
+<rect x="242" y="34" width="176" height="56" rx="6" class="comp-mcp"/>
+<text x="330" y="58.5" class="nt" text-anchor="middle">media-curation</text>
+<text x="330" y="73.5" class="nd" text-anchor="middle">:8766 (worker)</text>
+<path d="M550,90 L550,950" class="life"/>
+<rect x="462" y="34" width="176" height="56" rx="6" class="comp-mcp"/>
+<text x="550" y="58.5" class="nt" text-anchor="middle">media-processing</text>
+<text x="550" y="73.5" class="nd" text-anchor="middle">:8765 (GStreamer)</text>
+<path d="M770,90 L770,950" class="life"/>
+<path class="store" d="M682,44 a88,10 0 0,0 176,0 v36 a88,10 0 0,1 -176,0 z"/>
+<ellipse class="store" cx="770" cy="44" rx="88" ry="10"/>
+<text x="770" y="67.5" class="nt" text-anchor="middle">Workspace</text>
+<text x="770" y="82.5" class="nd" text-anchor="middle">inputs/ &amp; artifacts/</text>
+<path d="M990,90 L990,950" class="life"/>
+<rect x="902" y="34" width="176" height="56" rx="6" class="comp-llm"/>
+<text x="990" y="58.5" class="nt" text-anchor="middle">LiteLLM + Models</text>
+<text x="990" y="73.5" class="nd" text-anchor="middle">VLM, ASR, Embed</text>
+<path d="M1210,90 L1210,950" class="life"/>
+<rect x="1122" y="34" width="176" height="56" rx="6" class="comp-mcp"/>
+<text x="1210" y="58.5" class="nt" text-anchor="middle">video-curation-search</text>
+<text x="1210" y="73.5" class="nd" text-anchor="middle">:8000 (indexing)</text>
+<path d="M1445,90 L1445,950" class="life"/>
+<path class="store" d="M1357,44 a88,10 0 0,0 176,0 v36 a88,10 0 0,1 -176,0 z"/>
+<ellipse class="store" cx="1445" cy="44" rx="88" ry="10"/>
+<text x="1445" y="67.5" class="nt" text-anchor="middle">PostgreSQL</text>
+<text x="1445" y="82.5" class="nd" text-anchor="middle">agentdb + curation</text>
+<path d="M116,156 L546,156" class="flow" marker-end="url(#ab)"/>
+<circle cx="127" cy="156" r="9.5" class="step"/>
+<text x="127" y="159.8" class="bt" text-anchor="middle">1</text>
+<text x="330" y="144" class="mlb" text-anchor="middle">list_workspace_inputs()</text>
+<path d="M556,184 L766,184" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="567" cy="184" r="9.5" class="step-data"/>
+<text x="567" y="187.8" class="bt" text-anchor="middle">2</text>
+<text x="660" y="172" class="ml" text-anchor="middle">scan &amp; SHA-256 hash inputs/</text>
+<path d="M544,212 L114,212" class="reply" marker-end="url(#ar)"/>
+<circle cx="533" cy="212" r="9.5" class="step"/>
+<text x="533" y="215.8" class="bt" text-anchor="middle">3</text>
+<text x="330" y="200" class="ml" text-anchor="middle">workspace://inputs/&lt;file&gt; + expected_sha256</text>
+<path d="M116,252 L326,252" class="flow" marker-end="url(#ab)"/>
+<circle cx="127" cy="252" r="9.5" class="step"/>
+<text x="127" y="255.8" class="bt" text-anchor="middle">4</text>
+<text x="220" y="240" class="mlb" text-anchor="middle">start_curation(source_uri, sha256, plan, classification)</text>
+<path d="M336,280 L1441,280" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="347" cy="280" r="9.5" class="step-data"/>
+<text x="347" y="283.8" class="bt" text-anchor="middle">5</text>
+<text x="887.5" y="268" class="ml" text-anchor="middle">INSERT queued job (curation.job); claim with lease</text>
+<path d="M324,306 L114,306" class="reply" marker-end="url(#ar)"/>
+<circle cx="313" cy="306" r="9.5" class="step"/>
+<text x="313" y="309.8" class="bt" text-anchor="middle">6</text>
+<text x="220" y="294" class="ml" text-anchor="middle">job_id (returns immediately; runs in background)</text>
+<path d="M336,376 L546,376" class="flow" marker-end="url(#ab)"/>
+<circle cx="347" cy="376" r="9.5" class="step"/>
+<text x="347" y="379.8" class="bt" text-anchor="middle">7</text>
+<text x="440" y="364" class="mlb" text-anchor="middle">probe_video(source_uri, expected_sha256)</text>
+<path d="M556,404 L766,404" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="567" cy="404" r="9.5" class="step-data"/>
+<text x="567" y="407.8" class="bt" text-anchor="middle">8</text>
+<text x="660" y="392" class="ml" text-anchor="middle">copy verified read-only snapshot; inspect streams</text>
+<path d="M336,442 L546,442" class="flow" marker-end="url(#ab)"/>
+<circle cx="347" cy="442" r="9.5" class="step"/>
+<text x="347" y="445.8" class="bt" text-anchor="middle">9</text>
+<text x="440" y="430" class="mlb" text-anchor="middle">sample_frames + optional detect_objects (OpenVINO)</text>
+<path d="M556,470 L766,470" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="567" cy="470" r="9.5" class="step-data"/>
+<text x="567" y="473.8" class="bt" text-anchor="middle">10</text>
+<text x="660" y="458" class="ml" text-anchor="middle">write frame/crop JPEGs to artifacts/</text>
+<path d="M336,506 L546,506" class="flow" marker-end="url(#ab)"/>
+<circle cx="347" cy="506" r="9.5" class="step"/>
+<text x="347" y="509.8" class="bt" text-anchor="middle">11</text>
+<text x="440" y="494" class="mlb" text-anchor="middle">caption_image(frame &amp; region refs)</text>
+<path d="M556,532 L986,532" class="flow" marker-end="url(#ab)"/>
+<circle cx="567" cy="532" r="9.5" class="step"/>
+<text x="567" y="535.8" class="bt" text-anchor="middle">12</text>
+<text x="770" y="520" class="mlb" text-anchor="middle">POST /v1/chat/completions (frames -&gt; VLM)</text>
+<path d="M336,564 L1206,564" class="flow" marker-end="url(#ab)"/>
+<circle cx="347" cy="564" r="9.5" class="step"/>
+<text x="347" y="567.8" class="bt" text-anchor="middle">13</text>
+<text x="770" y="552" class="mlb" text-anchor="middle">index_chunk(frame bundles, &lt;= 30/call)</text>
+<path d="M1204,590 L994,590" class="flow" marker-end="url(#ab)"/>
+<circle cx="1193" cy="590" r="9.5" class="step"/>
+<text x="1193" y="593.8" class="bt" text-anchor="middle">14</text>
+<text x="1100" y="578" class="mlb" text-anchor="middle">POST /v1/embeddings</text>
+<path d="M1216,620 L1441,620" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="1227" cy="620" r="9.5" class="step-data"/>
+<text x="1227" y="623.8" class="bt" text-anchor="middle">15</text>
+<text x="1327.5" y="608" class="ml" text-anchor="middle">upsert chunks &amp; 1024-dim vectors (agentdb)</text>
+<path d="M336,692 L546,692" class="flow" marker-end="url(#ab)"/>
+<circle cx="347" cy="692" r="9.5" class="step"/>
+<text x="347" y="695.8" class="bt" text-anchor="middle">16</text>
+<text x="440" y="680" class="mlb" text-anchor="middle">extract_audio -&gt; transcribe_audio(audio pieces)</text>
+<path d="M556,720 L986,720" class="flow" marker-end="url(#ab)"/>
+<circle cx="567" cy="720" r="9.5" class="step"/>
+<text x="567" y="723.8" class="bt" text-anchor="middle">17</text>
+<text x="770" y="708" class="mlb" text-anchor="middle">POST /v1/audio/transcriptions (audio -&gt; Whisper ASR)</text>
+<path d="M336,756 L1206,756" class="flow" marker-end="url(#ab)"/>
+<circle cx="347" cy="756" r="9.5" class="step"/>
+<text x="347" y="759.8" class="bt" text-anchor="middle">18</text>
+<text x="770" y="744" class="mlb" text-anchor="middle">index_chunk(transcript bundles)</text>
+<path d="M1216,784 L1441,784" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="1227" cy="784" r="9.5" class="step-data"/>
+<text x="1227" y="787.8" class="bt" text-anchor="middle">19</text>
+<text x="1327.5" y="772" class="ml" text-anchor="middle">embed &amp; upsert chunks + indexing_record (agentdb)</text>
+<path d="M336,816 L1441,816" class="flow-data" marker-end="url(#ag)"/>
+<circle cx="347" cy="816" r="9.5" class="step-data"/>
+<text x="347" y="819.8" class="bt" text-anchor="middle">20</text>
+<text x="887.5" y="804" class="ml" text-anchor="middle">checkpoint completed_units; mark job succeeded / partial</text>
+<path d="M116,890 L326,890" class="flow" marker-end="url(#ab)"/>
+<circle cx="127" cy="890" r="9.5" class="step"/>
+<text x="127" y="893.8" class="bt" text-anchor="middle">21</text>
+<text x="220" y="878" class="mlb" text-anchor="middle">get_curation_job(job_id)</text>
+<path d="M324,924 L114,924" class="reply" marker-end="url(#ar)"/>
+<circle cx="313" cy="924" r="9.5" class="step"/>
+<text x="313" y="927.8" class="bt" text-anchor="middle">22</text>
+<text x="220" y="912" class="ml" text-anchor="middle">status, counts, warnings/errors (no raw captions/frames)</text>
+<rect x="40" y="678" width="250" height="56" rx="6" class="note"/>
+<text x="165" y="696" class="nt" text-anchor="middle">Context efficiency:</text>
+<text x="165" y="710" class="nd" text-anchor="middle">Derived frames, captions and</text>
+<text x="165" y="724" class="nd" text-anchor="middle">transcripts never pass through agent</text>
+<rect x="20" y="974" width="1520" height="74" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<text x="40" y="998" class="lt" text-anchor="start">Legend</text>
+<path d="M40,1024 L96,1024" class="flow" marker-end="url(#ab)"/>
+<text x="108" y="1028" class="lg" text-anchor="start">MCP / HTTP service call</text>
+<path d="M330,1024 L386,1024" class="flow-data" marker-end="url(#ag)"/>
+<text x="398" y="1028" class="lg" text-anchor="start">Database or workspace I/O</text>
+<path d="M640,1024 L696,1024" class="reply" marker-end="url(#ar)"/>
+<text x="708" y="1028" class="lg" text-anchor="start">Tool / API response</text>
+</svg>
