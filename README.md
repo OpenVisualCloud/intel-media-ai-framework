@@ -1,24 +1,59 @@
 # Media AI Framework
 
-The Media AI Framework, powered by Intel(R) Agentic Toolkit, is a software stack that exposes deterministic media
-processing, asynchronous video curation, and hybrid semantic search to AI agents as
-[Model Context Protocol](https://modelcontextprotocol.io/) (MCP) tools. It ships three decoupled MCP
-servers—`media-processing` (built on GStreamer, Intel DL Streamer, and local OpenVINO models), `media-curation`
-(background job orchestration), and `video-curation-search` (dense `pgvector` and sparse full-text retrieval with
-reranking)—along with generated, sealed JSON Schema contracts for media tool outputs. The stack routes vision,
-speech-to-text, embedding, reranking, and reasoning requests through a LiteLLM gateway to locally hosted CPU models
-served by vLLM and a lightweight Florence-2 adapter, backed by PostgreSQL with `pgvector`. Source media and derived
-artifacts stay in a local workspace referenced by URI and SHA-256 digest while curation runs server-side, keeping
-large intermediate payloads out of the calling agent's context window. A single-host Docker Compose installer
-(`installation.sh`) deploys the full platform alongside a read-only Control Plane dashboard and optional Langflow
-and pgAdmin interfaces, while Helm charts support deploying the media processing and search servers on Kubernetes.
+**Video understanding for AI agents, running on your own Intel® Xeon® servers.**
+
+The Media AI Framework, powered by Intel® Agentic Toolkit, gives AI agents
+[Model Context Protocol](https://modelcontextprotocol.io/) (MCP) tools to process, index and search video. An agent
+indexes a video with one call, then asks for moments in plain language. It gets back exact timestamps and the
+evidence behind each match. All models run locally on CPU, and your media stays on your host.
 
 ![Media AI Framework system architecture and component connections](docs/images/architecture_overview.svg)
 
-## Links
+## Features
 
-- To install the whole Media AI Framework software stack on one host, follow
-  [`docs/installation.md`](docs/installation.md).
-- For an overview of the stack's components, connections and typical data flows, read
-  [`docs/architecture.md`](docs/architecture.md).
-- To develop software follow [`docs/contribuiting.md`](docs/contributing.md)
+- **Media tools:** probe, sample frames, clip, chunk, extract audio, detect and track objects, OCR, captioning and
+  speech transcription, built on GStreamer, Intel® DL Streamer and OpenVINO™.
+- **One-call indexing:** a background job does the whole video for the agent, so frames, captions and transcripts
+  never fill up the agent's context window.
+- **Hybrid search:** vector similarity and keyword search with reranking, plus the evidence behind every match.
+- **Local models:** vision, speech, embedding, reranking and reasoning models served on CPU behind a LiteLLM
+  gateway.
+- **Traceable results:** every answer points back to the exact source file (by SHA-256) and to the nanosecond.
+- **Easy to deploy:** a one-command installer for a single host, and Helm charts for Kubernetes.
+
+## Get started
+
+You need an Intel® Xeon® host with Intel® AMX running Ubuntu, about 250 GB RAM, 150 GB free disk, and Docker
+Compose v2.24.4 or newer.
+
+```bash
+git clone https://github.com/intel-innersource/applications.media.ai.framework.git
+cd applications.media.ai.framework
+./installation.sh
+```
+
+The first run downloads all models and can take over an hour. When it finishes, open the dashboard at
+<http://127.0.0.1:8080> and connect your MCP client to:
+
+- `http://127.0.0.1:8765/mcp`: media-processing
+- `http://127.0.0.1:8766/mcp`: media-curation
+- `http://127.0.0.1:8000/mcp`: video-curation-search
+
+Full instructions: [installation guide](docs/installation.md).
+
+> [!WARNING]
+> The MCP servers and model servers have no login. Run the stack on a trusted host, firewall the model ports, and
+> read the [security guide](docs/security.md) before you connect an agent.
+
+## Learn more
+
+- [Architecture](docs/architecture.md): components, data flows, storage and deployment options
+- [Media processing tools](mcp-servers/media-processing/README.md)
+- [Media curation](mcp-servers/media-curation/README.md)
+- [Video curation search](mcp-servers/video-curation-search/docs/architecture.md)
+- [Security guide](docs/security.md) and [threat model](docs/threat_model.md)
+- [Contributing](docs/contributing.md)
+
+## License
+
+[Apache License 2.0](LICENSE). To report a security issue, see [SECURITY.md](SECURITY.md).
