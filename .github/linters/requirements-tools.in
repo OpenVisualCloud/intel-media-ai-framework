@@ -11,5 +11,5 @@ pyright[nodejs]==1.1.414
 pylint==4.1.3
 # For editors (.vscode/settings.json). Their versions follow the hook revisions in .pre-commit-config.yaml, which
 # Dependabot bumps; ./check.sh fails in CI while the two differ.
-ruff==0.17.4
+ruff==0.17.5
 shellcheck-py==0.11.0.1
