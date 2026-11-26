@@ -23,6 +23,8 @@ TEST_DISABLE=--disable=redefined-outer-name,protected-access,unused-argument,too
 
 is_test_file() {
   case "/${1#"$ROOT"/}" in
+    # tests/src/ is the tests/ harness library: shipped-quality code, linted with the full rule set.
+    /tests/src/*) return 1 ;;
     */tests/* | */conftest.py) return 0 ;;
     *) return 1 ;;
   esac

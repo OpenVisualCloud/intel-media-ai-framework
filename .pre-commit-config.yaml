@@ -26,7 +26,8 @@ repos:
     hooks:
       - id: bandit
         args: [-c, .github/linters/bandit.config, --quiet]
-        exclude: (^|/)tests/
+        # Test code is exempt, except tests/src/, the library of the tests/ harness.
+        exclude: ^(?!tests/src/)(.*/)?tests/
 
   # pylint and pyright run in the owning uv project's locked environment, and pylint relaxes a few rules for
   # test code; see the wrapper for both.

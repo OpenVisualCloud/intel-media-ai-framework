@@ -1,7 +1,9 @@
 # Coverity CLI project configuration (read from --project-dir).
 # tests/ holds deliberate fixtures (fake credentials for leak checks, a 0o777
-# bind-mount dir, SHA-1 cache keys) that are not shipped code; .venv/ is
-# third-party code installed locally; .coverity/ is coverity.sh's own output.
+# bind-mount dir, SHA-1 cache keys) that are not shipped code, except tests/src/,
+# the library of the tests/ harness, which is analysed in full. The regex spells
+# "any tests/ child but src" without lookahead, since paths may be absolute. .venv/ is third-party
+# code installed locally; .coverity/ is coverity.sh's own output.
 capture:
   files:
-    exclude-regex: (.*/)?(tests|\.venv|\.coverity)/.*
+    exclude-regex: ^(.*/)?((\.venv|\.coverity)/.*|tests/([^s/][^/]*|s|sr|s[^r/][^/]*|sr[^c/][^/]*|src[^/]+)(/.*)?)$
