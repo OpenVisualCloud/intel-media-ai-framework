@@ -25,6 +25,7 @@ Run them from the repository root without committing:
 ./check.sh --all       # the whole repository
 ./check.sh --hook pyright --all   # one hook; ./check.sh --help lists every option
 ./check.sh --test      # mcp-server host tests in parallel; Docker integration tests serially; needs Docker
+                       # also the tests/ harness's offline self-tests
 ```
 
 The first run installs everything under `.tools/` (git-ignored) and `~/.cache/pre-commit`. That covers uv,
@@ -67,6 +68,18 @@ It needs `uv` (see the server README), Docker for the image, and `helm` for the 
 check compares your branch with `origin/main`; set `SIGN_OFF_BASE` to compare with another ref.
 The integration and fault layers run separately, `make test-integration` and `make test-fault`,
 and need the pinned image (`make image`) and a verified model cache (`make prepare-models`).
+
+## End-to-end scenarios
+
+`tests/scenarios/` checks an installed stack (`./installation.sh`) the way a user drives it, and is not in CI.
+Run it on a host with the stack before opening a pull request that changes how the services behave together:
+
+```bash
+.tools/envs/tests/bin/pytest tests/scenarios/e2e            # everything; -m smoke for the quick checks
+```
+
+A service a scenario needs that is down fails the scenario with the fix; it is not skipped. See
+[`tests/README.md`](../tests/README.md).
 
 ## License
 

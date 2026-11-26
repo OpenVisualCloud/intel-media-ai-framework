@@ -42,6 +42,11 @@
         "../../mcp-servers/video-curation-search/src",
         "../../.tools/envs/media-curation/lib/python3.12/site-packages"
       ]
+    },
+    {
+      // Mirrors pytest's pythonpath = ["src"] for the tests/ harness.
+      "root": "../../tests",
+      "extraPaths": ["../../tests/src", "../../.tools/envs/tests/lib/python3.12/site-packages"]
     }
   ]
 }

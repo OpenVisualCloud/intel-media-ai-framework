@@ -51,6 +51,7 @@ Full instructions: [installation guide](docs/installation.md).
 - [Media processing tools](mcp-servers/media-processing/README.md)
 - [Media curation](mcp-servers/media-curation/README.md)
 - [Video curation search](mcp-servers/video-curation-search/docs/architecture.md)
+- [End-to-end tests](tests/README.md): pytest scenarios that check an installed stack the way a user drives it
 - [Security guide](docs/security.md) and [threat model](docs/threat_model.md)
 - [Contributing](docs/contributing.md)
 

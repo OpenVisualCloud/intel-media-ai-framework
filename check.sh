@@ -26,7 +26,8 @@ including uncommitted and untracked files):
   --files FILE...       exactly these files (must be the last option)
 
   --coverity            run the Coverity static analysis check
-  --test                run the mcp-servers test suites: host tests in parallel, Docker integration serially
+  --test                run the mcp-servers test suites (host tests in parallel, Docker integration serially)
+                        and the offline self-tests of the tests/ harness
 
 Other options:
   --hook ID             run only the hook with this id (e.g. pylint, pyright, ruff-format, trivy)
@@ -101,19 +102,21 @@ if [ "$mode" = tests ]; then
   ensure_project_env "$ROOT/mcp-servers/media-processing"
   ensure_project_env "$ROOT/mcp-servers/video-curation-search"
   ensure_project_env "$ROOT/mcp-servers/media-curation"
+  ensure_project_env "$ROOT/tests"
   unlock_tools
   # The lock tests of video-curation-search and media-curation run the pinned uv from PATH, and skip when
   # they find none.
   PATH="$(dirname "$UV"):$PATH"
 
-  # run_tests <project> <default workers> [pytest arguments...]: the project's suite, from its directory.
+  # run_tests <project directory> <default workers> [pytest arguments...]: the project's suite, from its
+  # repository-relative directory.
   # Past ~16 workers start-up costs more than it saves.
   run_tests() {
     local project=$1 workers=${TEST_WORKERS:-$2}
     shift 2
     log "$project: pytest${*:+ $*}"
     # shellcheck disable=SC2086 # $workers is a pytest-xdist option list.
-    (cd "mcp-servers/$project" && "$(project_env_dir "$project")/bin/python" -m pytest "$@" -n $workers)
+    (cd "$project" && "$(project_env_dir "$project")/bin/python" -m pytest "$@" -n $workers)
   }
   status=0
   # media-processing's host-side layers and its lock and manifest checks; integration and fault need the
@@ -122,13 +125,15 @@ if [ "$mode" = tests ]; then
   [ -z "${TEST_WORKERS:-}" ] || make_args+=(PYTEST_WORKERS="$TEST_WORKERS")
   log "media-processing: make check-fast"
   make -C mcp-servers/media-processing check-fast "${make_args[@]}" || status=1
-  run_tests video-curation-search "auto --maxprocesses=16" tests/unit tests/contract || status=1
+  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract || status=1
   # Concurrent pgvector containers can collide while rootless Docker assigns their host ports. Keep this
   # container-backed suite serial; the unit and contract suites above still use xdist.
-  run_tests video-curation-search 0 tests/integration || status=1
-  run_tests media-curation "auto --maxprocesses=16" tests/unit tests/contract || status=1
+  run_tests mcp-servers/video-curation-search 0 tests/integration || status=1
+  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract || status=1
   # As above, concurrent integration workers can collide while rootless Docker assigns PostgreSQL host ports.
-  run_tests media-curation 0 tests/integration || status=1
+  run_tests mcp-servers/media-curation 0 tests/integration || status=1
+  # The tests/ harness's own offline self-tests; its scenarios need an installed stack and are not run here.
+  run_tests tests "auto --maxprocesses=16" selftests || status=1
   exit "$status"
 fi
 

@@ -68,6 +68,8 @@ Without a terminal it takes the default models. To pick models without the menu,
 - **Healthy state:**
   - `docker ps --format 'table {{.Names}}\t{{.Status}}'` shows every service as `(healthy)`.
   - `mcp-servers-video-curation-search-schema-1` is a one-shot job, so `Exited (0)` is expected.
+  - The end-to-end smoke scenarios pass: `.tools/envs/tests/bin/pytest tests/scenarios/e2e -m smoke` (after
+    `./check.sh --install-only`). See [`tests/README.md`](../tests/README.md) for the full suite.
 - **LiteLLM MCP gateway:** LiteLLM proxies the three MCP servers as `video_curation_search`,
   `media_processing` and `media_curation` at `http://127.0.0.1:4000/<name>/mcp` (header
   `x-litellm-api-key: Bearer <master key>`). LiteLLM prefixes each tool with the server name, for

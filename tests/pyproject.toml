@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "maif-tests"
+version = "0.1.0"
+description = "Functional and end-to-end tests for an installed Media AI Framework stack"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Every plain HTTP call (health probes, Langflow, demo UI, Docker logs); always trust_env=False.
+    "httpx>=0.28,<1",
+    # The MCP client, pinned to the release the repository's MCP servers use. It also validates every
+    # tool result against the tool's outputSchema.
+    "mcp==2.3.0",
+    # Checks that each advertised outputSchema is a valid Draft 2020-12 schema.
+    "jsonschema>=4.23,<5",
+    # The scenario runner and plugin API.
+    "pytest>=8.3,<9",
+]
+
+[dependency-groups]
+dev = [
+    # Parallel offline self-tests (`-n auto`).
+    "pytest-xdist>=3.6,<4",
+]
+
+[tool.uv]
+# A floor, not the pin: the uv this repository runs is pinned once, in
+# mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt.
+required-version = ">=0.13.4"
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers --import-mode=importlib"
+# `pytest` with no path runs only the offline self-tests; scenarios need an installed stack.
+testpaths = ["selftests"]
+pythonpath = ["src"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maif_tests"]

@@ -130,7 +130,7 @@ lock_tools() {
 check_uv_pin() {
   local pyproject floor
   [ -n "$UV_VERSION" ] || die "no uv==<version> pin in ${UV_REQUIREMENT#"$ROOT"/}"
-  for pyproject in "$ROOT"/mcp-servers/*/pyproject.toml; do
+  for pyproject in "$ROOT"/mcp-servers/*/pyproject.toml "$ROOT/tests/pyproject.toml"; do
     [ -f "$pyproject" ] || continue
     floor=$(sed -n 's/^required-version *= *">=\([^",]*\)".*/\1/p' "$pyproject")
     if [ -n "$floor" ] && [ "$(printf '%s\n%s\n' "$floor" "$UV_VERSION" | sort -V | head -1)" != "$floor" ]; then

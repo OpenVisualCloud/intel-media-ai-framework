@@ -1,0 +1,87 @@
+"""Curation job polling and capacity retries on a fake clock."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from maif_tests.clients import ToolCall
+from maif_tests.wait import poll_curation_job, retry_capacity, timeout_scale
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += max(seconds, 0.01)
+
+
+class _Curation:
+    def __init__(self, statuses: list[str]) -> None:
+        self.statuses = statuses
+        self.calls: list[str] = []
+
+    def call(self, tool: str, arguments: dict[str, Any]) -> ToolCall:
+        self.calls.append(tool)
+        status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+        return ToolCall(tool, {"job_id": arguments["job_id"], "status": status}, False, "")
+
+
+def test_poll_returns_the_terminal_job() -> None:
+    clock = _Clock()
+    cur = _Curation(["queued", "running", "succeeded"])
+    job = poll_curation_job(cur, "j1", clock=clock, sleep=clock.sleep)  # type: ignore[arg-type]
+    assert job["status"] == "succeeded"
+    assert cur.calls == ["get_curation_job"] * 3
+
+
+def test_poll_cancels_and_fails_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MAIF_TIMEOUT_SCALE", "2")
+    clock = _Clock()
+    cur = _Curation(["running"])
+    with pytest.raises(AssertionError, match=r"still 'running' after 20s; cancelled"):
+        poll_curation_job(cur, "j1", timeout_s=10, clock=clock, sleep=clock.sleep)  # type: ignore[arg-type]
+    assert cur.calls[-1] == "cancel_curation_job"
+    assert clock.now >= 20
+
+
+def test_poll_fails_on_a_tool_error() -> None:
+    class _Broken:
+        def call(self, tool: str, arguments: dict[str, Any]) -> ToolCall:
+            del arguments
+            return ToolCall(tool, None, True, "no curation job")
+
+    with pytest.raises(AssertionError, match="no curation job"):
+        poll_curation_job(_Broken(), "j1")  # type: ignore[arg-type]
+
+
+def _busy(retryable: bool = True) -> ToolCall:
+    return ToolCall("probe_video", {}, True, "busy", "CAPACITY_EXCEEDED", retryable, "error")
+
+
+def test_retry_capacity_retries_only_retryable_capacity_refusals() -> None:
+    clock = _Clock()
+    answers = [_busy(), _busy(), ToolCall("probe_video", {"status": "ok"}, False, "")]
+    assert not retry_capacity(lambda: answers.pop(0), clock=clock, sleep=clock.sleep).is_error
+
+    other = [_busy(retryable=False), ToolCall("probe_video", {}, False, "")]
+    assert retry_capacity(lambda: other.pop(0), clock=clock, sleep=clock.sleep).error_code == "CAPACITY_EXCEEDED"
+
+
+def test_retry_capacity_gives_up_at_the_deadline() -> None:
+    clock = _Clock()
+    assert retry_capacity(_busy, timeout_s=3, clock=clock, sleep=clock.sleep).is_error
+    assert 3 <= clock.now < 4
+
+
+def test_timeout_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAIF_TIMEOUT_SCALE", raising=False)
+    assert timeout_scale() == 1.0
+    monkeypatch.setenv("MAIF_TIMEOUT_SCALE", "0")
+    with pytest.raises(ValueError, match="positive"):
+        timeout_scale()

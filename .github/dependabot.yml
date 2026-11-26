@@ -22,6 +22,7 @@ updates:
       - /mcp-servers/media-processing
       - /mcp-servers/video-curation-search
       - /mcp-servers/media-curation
+      - /tests
     schedule:
       interval: weekly
       day: monday
