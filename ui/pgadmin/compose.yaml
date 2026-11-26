@@ -1,4 +1,4 @@
-# IMF: pgAdmin for the toolkit's Postgres. Host network, 127.0.0.1 only, like Langflow.
+# Intel Media AI Framework: pgAdmin for the toolkit's Postgres. Host network, 127.0.0.1 only, like Langflow.
 # The postgres superuser pgpass lives in the pgadmin-data volume; installation.sh writes it from the toolkit vault.yml.
 name: imf-pgadmin
 services:

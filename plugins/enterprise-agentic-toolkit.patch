@@ -1,5 +1,5 @@
 diff --git a/docker/docker-compose.yml b/docker/docker-compose.yml
-index 4368d40..7e16eac 100644
+index 4368d40..a356a33 100644
 --- a/docker/docker-compose.yml
 +++ b/docker/docker-compose.yml
 @@ -56,7 +56,8 @@ services:
@@ -7,11 +7,20 @@ index 4368d40..7e16eac 100644
        - SETUID
      ports:
 -      - "5432:5432"
-+      # IMF: loopback only; the MCP search server reaches it over agentic-net.
++      # Intel Media AI Framework: loopback only; the MCP search server reaches it over agentic-net.
 +      - "127.0.0.1:5432:5432"
      environment:
        POSTGRES_USER: postgres
        POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+@@ -129,6 +130,8 @@ services:
+       DATABASE_URL: postgresql://${LITELLM_DB_USER:-litellm}:${LITELLM_DB_PASSWORD}@postgres:5432/${LITELLM_DB_NAME:-litellm}
+       REDIS_URL: "redis://litellm:${LITELLM_REDIS_PASSWORD}@redis:6379"
+       STORE_MODEL_IN_DB: "True"
++      # Intel Media AI Framework: MCP tool calls (e.g. frame captioning on CPU) outlast the 60 s default.
++      LITELLM_MCP_CLIENT_TIMEOUT: "720"
+       LANGFUSE_SECRET_KEY: "${LANGFUSE_SECRET_KEY:-}"
+       LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
+       LANGFUSE_HOST: "http://langfuse-web:3000"
 diff --git a/docker/scripts/generate-docker-compose.sh b/docker/scripts/generate-docker-compose.sh
 index 2d299a7..c3a43ad 100755
 --- a/docker/scripts/generate-docker-compose.sh
@@ -30,7 +39,7 @@ index 2d299a7..c3a43ad 100755
        - "${port}:8000"
      volumes:
 -      - vllm-model-cache-${index}:/root/.cache/huggingface
-+      # IMF: one cache per model, so a changed model list does not re-download into another model's volume.
++      # Intel Media AI Framework: one cache per model, so a changed model list does not re-download into another model's volume.
 +      - vllm-model-cache-${served_name}:/root/.cache/huggingface
  $(get_model_volumes "$model_id")
      shm_size: "${shm_size}"
@@ -72,7 +81,7 @@ index 578798c..5e28d95 100644
      resources:
        memory: "128g"
        shm_size: "16g"
-+  # IMF: copied from a previously working deployment. Vision-capable: also serves caption_image.
++  # Intel Media AI Framework: copied from a previously working deployment. Vision-capable: also serves caption_image.
 +  "Qwen/Qwen3.5-9B":
 +    environment:
 +      VLLM_CPU_KVCACHE_SPACE: "10"
@@ -118,7 +127,7 @@ index 578798c..5e28d95 100644
      resources:
        memory: "128g"
        shm_size: "4g"
-+  # IMF: 1024-dim embedding for the MCP search server (replaces bge-base).
++  # Intel Media AI Framework: 1024-dim embedding for the MCP search server (replaces bge-base).
 +  "BAAI/bge-large-en-v1.5":
 +    served_name: "bge-large-en-v1-5"
 +    litellm_mode: "embedding"
@@ -133,7 +142,7 @@ index 578798c..5e28d95 100644
 +    command_args:
 +      - "--dtype"
 +      - "bfloat16"
-+      # IMF: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
++      # Intel Media AI Framework: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
 +      # low so startup doesn't fail when larger models already hold most host RAM.
 +      - "--gpu-memory-utilization"
 +      - "0.2"
@@ -147,7 +156,7 @@ index 578798c..5e28d95 100644
      command_args:
        - "--dtype"
        - "bfloat16"
-+      # IMF: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
++      # Intel Media AI Framework: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
 +      # low so startup doesn't fail when larger models already hold most host RAM.
 +      - "--gpu-memory-utilization"
 +      - "0.2"
@@ -161,7 +170,7 @@ index 578798c..5e28d95 100644
      resources:
        memory: "128g"
        shm_size: "8g"
-+  # IMF: as bge-large-en-v1.5 (1024 dims), but weights cached in the volume, not /tmp.
++  # Intel Media AI Framework: as bge-large-en-v1.5 (1024 dims), but weights cached in the volume, not /tmp.
 +  "BAAI/bge-m3":
 +    served_name: "bge-m3"
 +    litellm_mode: "embedding"
@@ -180,7 +189,7 @@ index 578798c..5e28d95 100644
 +    resources:
 +      memory: "8g"
 +      shm_size: "4g"
-+  # IMF: as bge-reranker-base, but weights cached in the volume, not /tmp.
++  # Intel Media AI Framework: as bge-reranker-base, but weights cached in the volume, not /tmp.
 +  "BAAI/bge-reranker-v2-m3":
 +    served_name: "bge-reranker-v2-m3"
 +    litellm_mode: "rerank"
@@ -199,7 +208,7 @@ index 578798c..5e28d95 100644
 +    resources:
 +      memory: "8g"
 +      shm_size: "4g"
-+  # IMF: as whisper-small, but weights cached in the volume, not /tmp.
++  # Intel Media AI Framework: as whisper-small, but weights cached in the volume, not /tmp.
 +  "openai/whisper-large-v3":
 +    served_name: "whisper-large-v3"
 +    litellm_mode: "audio_transcription"
@@ -223,7 +232,7 @@ index 578798c..5e28d95 100644
 +    resources:
 +      memory: "64g"
 +      shm_size: "8g"
-+  # IMF: Qwen3-30B-A3B-Instruct-2507's settings, with the model's own chat template and the hermes tool parser.
++  # Intel Media AI Framework: Qwen3-30B-A3B-Instruct-2507's settings, with the model's own chat template and the hermes tool parser.
 +  "Qwen/Qwen3-30B-A3B":
 +    served_name: "qwen3-30b-a3b"
 +    environment:
@@ -256,7 +265,7 @@ index 578798c..5e28d95 100644
 +    resources:
 +      memory: "128g"
 +      shm_size: "16g"
-+  # IMF: as Qwen3-30B-A3B; vision-language model, accepts images in chat.
++  # Intel Media AI Framework: as Qwen3-30B-A3B; vision-language model, accepts images in chat.
 +  "Qwen/Qwen3-VL-30B-A3B-Instruct":
 +    served_name: "qwen3-vl-30b-a3b-instruct"
 +    environment:

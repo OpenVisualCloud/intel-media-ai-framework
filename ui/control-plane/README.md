@@ -1,6 +1,6 @@
-# IMF Control Plane UI (V0)
+# Intel® Media AI Framework Control Plane UI (V0)
 
-The IMF Control Plane is the administration portal of the Intel Media Framework (IMF),
+The Control Plane is the administration portal of the Intel® Media AI Framework,
 an application built on the [Enterprise Agent Toolkit](https://github.com/intel/enterprise-agent-toolkit).
 The toolkit deploys the platform services (LiteLLM, Flowise, Langfuse, Grafana, Ray,
 PostgreSQL, Redis and others). The control plane does not deploy anything. It **reads
@@ -49,7 +49,7 @@ Development (Node.js 22):
 cd ui/control-plane
 npm install
 cp .env.example .env.local   # set the mode, profile and the URLs you have
-npm run dev                  # http://127.0.0.1:5173
+npm run dev                  # http://127.0.0.1:5174
 ```
 
 | Script | Purpose |
@@ -70,7 +70,7 @@ To run as a container, see [Container](#container).
 | Route | Page | Content |
 |---|---|---|
 | `/` | Overview | Environment and profile, integration cards, service readiness list |
-| `/models-mcp` | Models & MCP | LiteLLM gateway state, read-only model catalogue, per-model health, MCP server reachability |
+| `/models-mcp` | Models & MCP | LiteLLM gateway state, read-only model catalogue (capability from LiteLLM's model mode), per-model health, MCP servers registered in LiteLLM with health and tool count |
 | `/pipeline-designer` | Pipeline Designer | Flowise (primary), Langflow (optional, external), registry placeholder |
 | `/data-services` | Data Services | PostgreSQL/pgvector, Redis, component-owned storage (MCP search index when `IMF_MCP_SEARCH_URL` is set), pgAdmin link |
 | `/distributed-execution` | Distributed Execution | Ray cluster, head and workers, KubeRay operator, Ray Dashboard link |
@@ -98,7 +98,7 @@ delete an id there to show that component under Docker again.
 | Overview | LiteLLM, Langflow, Data Services, PostgreSQL, pgAdmin, models, MCP servers | Flowise, Ray, Grafana, Langfuse, Kubernetes Dashboard, Redis |
 | Models & MCP | Everything | — |
 | Pipeline Designer | Langflow, registry placeholder | Flowise |
-| Data Services | PostgreSQL/pgvector, LiteLLM storage, MCP search index, pgAdmin | Redis (runs, unused by IMF), Flowise storage |
+| Data Services | PostgreSQL/pgvector, LiteLLM storage, MCP search index, pgAdmin | Redis (runs, unused by Intel Media AI Framework), Flowise storage |
 | Distributed Execution | Placeholder: "available for Kubernetes deployments", with what the page will show | Ray cluster, head and workers, jobs, KubeRay operator |
 | Observability | Placeholder: "available for Kubernetes deployments", with what the page will show | Grafana, Langfuse, Prometheus, Alertmanager, Loki, OTel Collector, MinIO |
 | Configuration | Profile, LiteLLM, Langflow, PostgreSQL, pgAdmin, MCP, `docker/config.cfg` | Flowise, Ray, Grafana, Langfuse, Kubernetes Dashboard, Redis; the three `core/inventory/` Kubernetes files |
@@ -140,7 +140,7 @@ browser, only `src/config/runtimeConfig.ts` reads configuration.
 These describe the platform, which the toolkit deploys. The control plane only reads
 them. Today they are filled in **by hand** from the toolkit's deployment: its ports and
 ingress hosts, the LiteLLM key it generated, the cluster's API address and CA. Later,
-the **IMF master setup script**, which is planned and not part of the toolkit, will
+the **Intel Media AI Framework master setup script**, which is planned and not part of the toolkit, will
 write them after bringing the toolkit up. The toolkit itself does not write this file.
 
 | Variable | Server only | Purpose |
@@ -153,9 +153,9 @@ write them after bringing the toolkit up. The toolkit itself does not write this
 | `IMF_GRAFANA_URL` | | Grafana |
 | `IMF_LANGFUSE_URL` | | Langfuse |
 | `IMF_KUBERNETES_DASHBOARD_URL` | | Kubernetes Dashboard |
-| `IMF_PGADMIN_URL` | | pgAdmin (not deployed by the toolkit; IMF deploys it from `ui/pgadmin/compose.yaml` at `http://localhost:5050`) |
-| `IMF_MCP_SEARCH_URL`, `IMF_MCP_MEDIA_URL` | | Video Curation Search and Media Processing MCP servers (not deployed by the toolkit), base URL without `/mcp`, e.g. `http://host:8000`. Probed only; they have no UI to open |
-| `IMF_LITELLM_API_KEY` | yes | LiteLLM key. Attached by the proxy to the three allowlisted LiteLLM reads only. `/health` and `/v1/models` need it; without it they return 401 and the model catalogue shows an explanation |
+| `IMF_PGADMIN_URL` | | pgAdmin (not deployed by the toolkit; Intel Media AI Framework deploys it from `ui/pgadmin/compose.yaml` at `http://localhost:5050`) |
+| `IMF_MCP_SEARCH_URL`, `IMF_MCP_MEDIA_URL`, `IMF_MCP_CURATION_URL` | | Video Curation Search, Media Processing and Media Curation MCP servers (not deployed by the toolkit), base URL without `/mcp`, e.g. `http://host:8000`. Direct `/health` probe, used when LiteLLM cannot report the server, and for servers not registered in LiteLLM; they have no UI to open |
+| `IMF_LITELLM_API_KEY` | yes | LiteLLM key. Attached by the proxy to the allowlisted LiteLLM reads only. `/health` and `/v1/models` need it; without it they return 401 and the model catalogue shows an explanation |
 | `NODE_EXTRA_CA_CERTS` | yes | PEM bundle of private CAs for `https` service URLs (a Node.js setting, read from the process environment: set it in the shell for development; in a container, mount the file and set its in-container path) |
 | `KUBECONFIG` | yes | Kubernetes profile. Kubeconfig of the read-only ServiceAccount; its current context is used. Default `~/.kube/config`. See [Kubernetes access](#kubernetes-access) |
 | `IMF_K8S_API_URL` | yes | Kubernetes profile, optional. Replaces the kubeconfig's server address. The API server certificate must be valid for this name |
@@ -171,7 +171,7 @@ The defaults are fine; they normally need no change.
 | Variable | Default | Purpose |
 |---|---|---|
 | `IMF_DATA_SOURCE_MODE` | `simulated` | `simulated` (sample data, no network) or `live` |
-| `IMF_PRODUCT_NAME` | `IMF Control Plane` | Header label |
+| `IMF_PRODUCT_NAME` | `Control Plane` | Header label |
 | `IMF_ENVIRONMENT_NAME` | | Environment badge, e.g. `Development` |
 | `IMF_REQUEST_TIMEOUT_MS` | `20000` | Timeout of each upstream call |
 | `IMF_SNAPSHOT_TTL_MS` | `10000` | How long one status reading is reused across a page |
@@ -181,7 +181,7 @@ The defaults are fine; they normally need no change.
 
 | Variable | Where | Default | Purpose |
 |---|---|---|---|
-| `VITE_APP_BASE_PATH` | build time (build arg in compose) | `/` | Serve the UI under a sub-path, e.g. `/imf/`. The only build-time setting |
+| `VITE_APP_BASE_PATH` | build time (build arg in compose) | `/` | Serve the UI under a sub-path, e.g. `/media-ai/`. The only build-time setting |
 | `IMF_CP_PORT` | compose | `8080` | Host port, always on `127.0.0.1` |
 | `IMF_ENV_FILE` | compose | `.env` | Env file passed to the container |
 | `IMF_KUBECONFIG_FILE` | compose | `./imf-control-plane.kubeconfig` | Host kubeconfig to mount, once the `volumes` lines are uncommented |
@@ -213,7 +213,7 @@ used by the dev server, preview and the container) provides:
 | Path | Target | What is forwarded |
 |---|---|---|
 | `/config.json` | Rendered from the variables in `config.allowlist.json` | — |
-| `/proxy/litellm` | `IMF_LITELLM_URL` | `/health`, `/health/readiness`, `/v1/models` (key attached) |
+| `/proxy/litellm` | `IMF_LITELLM_URL` | `/health`, `/health/readiness`, `/v1/models`; projected to the fields the UI uses: `/v1/model/info` (model name, mode), `/v1/mcp/server` (id, name, alias), `/v1/mcp/server/health` (id, status), `/v1/mcp/tools` (tool names). Key attached |
 | `/proxy/flowise` | `IMF_FLOWISE_URL` | `/` |
 | `/proxy/langfuse` | `IMF_LANGFUSE_URL` | `/api/public/health` |
 | `/proxy/grafana` | `IMF_GRAFANA_URL` | `/api/health` |
@@ -221,7 +221,7 @@ used by the dev server, preview and the container) provides:
 | `/proxy/ray` | `IMF_RAY_DASHBOARD_URL` | `/api/version` |
 | `/proxy/dashboard` | `IMF_KUBERNETES_DASHBOARD_URL` | `/` |
 | `/proxy/pgadmin` | `IMF_PGADMIN_URL` | `/misc/ping` |
-| `/proxy/mcp-search`, `/proxy/mcp-media` | `IMF_MCP_SEARCH_URL`, `IMF_MCP_MEDIA_URL` | `/health` |
+| `/proxy/mcp-search`, `/proxy/mcp-media`, `/proxy/mcp-curation` | `IMF_MCP_SEARCH_URL`, `IMF_MCP_MEDIA_URL`, `IMF_MCP_CURATION_URL` | `/health` |
 | `/k8s` | Kubernetes API (`kubernetes` profile only) | List calls for deployments, statefulsets, daemonsets, pods and `ray.io` rayclusters, in one namespace or cluster-wide |
 
 The rules are:
@@ -244,11 +244,12 @@ as `Unavailable` with the reason, e.g. "Unreachable: connection refused".
 |---|---|---|
 | LiteLLM and its models | Gateway readiness, model list, per-model health | Same, plus workload replicas |
 | Flowise, Langfuse, Grafana, Kubernetes Dashboard | HTTP probe of the URL | Workload replicas, refined by the probe when a URL is set |
-| Langflow, pgAdmin, MCP servers | HTTP probe | HTTP probe |
+| Langflow, pgAdmin | HTTP probe | HTTP probe |
+| MCP servers | Servers registered in LiteLLM, with LiteLLM's health check and tool count; direct HTTP probe as fallback | The same |
 | Ray | Dashboard probe only; head and worker state `Unknown` | `RayCluster` status and Ray pods, refined by the dashboard probe |
 | PostgreSQL/pgvector, LiteLLM storage | From LiteLLM's `/health/readiness` (`db: connected`) | Workload replicas |
 | MCP search index | The search server's `/health` probe (it queries its database) | The same probe |
-| Redis, other component storage | `Unknown`: TCP services, the control plane only probes HTTP. Redis is labelled as unused by IMF | Workload replicas |
+| Redis, other component storage | `Unknown`: TCP services, the control plane only probes HTTP. Redis is labelled as unused by Intel Media AI Framework | Workload replicas |
 | Prometheus, Alertmanager, Loki, OTel Collector, MinIO | `Unknown`: no HTTP health endpoint exposed | Workload replicas |
 
 The rules combining these sources live in `src/providers/http/deriveStatus.ts` and
@@ -261,7 +262,7 @@ domain pages and the Configuration preview never disagree.
 - Under Kubernetes, a running workload whose URL is blank still reports its workload
   state; only the `Open` button is disabled. If the cluster cannot be read and there
   is no URL, the result is `Unknown`, not `Not configured`.
-- Langflow is not part of the IMF deployment. With a URL it is always `External`, and
+- Langflow is not part of the Intel Media AI Framework deployment. With a URL it is always `External`, and
   the probe only refines its summary. Without a URL it is `Not configured`.
 
 ### Kubernetes lookups
@@ -343,10 +344,10 @@ kubectl config view --minify --raw \
   -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > ca.crt
 
 export KUBECONFIG=$PWD/imf-control-plane.kubeconfig
-kubectl config set-cluster imf --server="$SERVER" --certificate-authority=ca.crt --embed-certs
-kubectl config set-credentials imf --token="$TOKEN"
-kubectl config set-context imf --cluster=imf --user=imf
-kubectl config use-context imf
+kubectl config set-cluster media-ai --server="$SERVER" --certificate-authority=ca.crt --embed-certs
+kubectl config set-credentials media-ai --token="$TOKEN"
+kubectl config set-context media-ai --cluster=media-ai --user=media-ai
+kubectl config use-context media-ai
 kubectl auth can-i list secrets -A   # expect: no
 ```
 
@@ -357,8 +358,9 @@ Keep the kubeconfig out of the repository (`*.kubeconfig` is in `.gitignore`).
 
 - Ray **jobs** are reported as `Unknown`. Listing them needs the Ray dashboard API,
   which the toolkit does not expose through an ingress.
-- MCP servers are checked by `GET /health` only. Their tools are not listed: that needs
-  an MCP `tools/list` call, a `POST`, which the read-only proxy does not forward.
+- MCP tools are counted from LiteLLM's tool list, so a server not registered in LiteLLM
+  shows no tool count: listing its tools directly needs an MCP `tools/list` call, a
+  `POST`, which the read-only proxy does not forward.
 - LiteLLM router aliases cannot be health checked; the gateway rejects them with
   `Unmapped LLM provider`. They are reported as `Unknown`, not as failures.
 - The Configuration page lists the toolkit's configuration file names for
@@ -376,7 +378,7 @@ always shown as text plus an indicator, never by colour alone.
 | `Unavailable` | Expected to be running but not serving, unreachable, or answering with a server error |
 | `Not configured` | Nothing is deployed, or no URL is configured |
 | `Unknown` | The source could not be read, or cannot be observed under this profile. Never replaced by an optimistic value |
-| `External` | Owned outside the IMF deployment, so IMF does not assert its health |
+| `External` | Owned outside the Intel Media AI Framework deployment, so Intel Media AI Framework does not assert its health |
 
 ## Architecture
 
@@ -504,7 +506,8 @@ Rules for contributors:
   anyone who can load the page may read it. Never add a credential.
 - **Every proxied path is a capability.** Add one to `UPSTREAMS` or `KUBERNETES_READS`
   in `vite.proxy.ts` only if it is a read. If the UI needs a new Kubernetes field,
-  extend `projectKubernetesList` rather than forwarding whole objects.
+  extend `projectKubernetesList` rather than forwarding whole objects. LiteLLM admin
+  reads go through `LITELLM_PROJECTIONS` for the same reason: they carry credentials.
 - **No credentials in the repository.** Never commit a populated env file or a
   kubeconfig; `.env.example` holds blank values. The UI shows credential *references*
   only.
@@ -515,6 +518,7 @@ Residual risks, accepted for now:
   - the service URLs in `/config.json`;
   - the model names, backend addresses and error messages in LiteLLM's `/health` and
     `/v1/models` responses;
+  - the names of the MCP servers and tools registered in LiteLLM;
   - the names, labels and replica counts of workloads the ServiceAccount can list.
 - The ClusterRole is bound cluster-wide. To narrow it, bind it per namespace with
   RoleBindings; the default lookups are all namespaced, but a `*` namespace override
@@ -523,7 +527,7 @@ Residual risks, accepted for now:
 ## Enterprise Agent Toolkit reference
 
 These facts about the toolkit (`intel/enterprise-agent-toolkit`) matter to the
-control plane and the future IMF master setup script.
+control plane and the future Intel Media AI Framework master setup script.
 
 **Docker deployment** (`docker/docker-compose.yml`, `docker/deploy.sh`,
 `docker/config.cfg`):
@@ -552,14 +556,14 @@ configured through `core/inventory/agentic-config.cfg`, `kuberay-config.yaml` an
   the toolkit's own charts.
 - **Loki and OTel Collector** chart versions are not pinned in the toolkit, so their
   labels may drift between deployments.
-- **Langflow and pgAdmin** are not part of the toolkit; IMF deploys both as optional extras.
+- **Langflow and pgAdmin** are not part of the toolkit; Intel Media AI Framework deploys both as optional extras.
 
 ## Decisions
 
 | Decision | Reason |
 |---|---|
 | Configuration is read at runtime from `/config.json` | `VITE_*` values are fixed at build time; one image must run in any environment |
-| One URL per service, blank means not deployed, no enable flags | The IMF master setup script (or a person, until it exists) only has to slot in URLs; the toolkit decides what is deployed |
+| One URL per service, blank means not deployed, no enable flags | The Intel Media AI Framework master setup script (or a person, until it exists) only has to slot in URLs; the toolkit decides what is deployed |
 | The platform profile is set explicitly | Docker and Kubernetes offer different status sources; guessing would produce wrong states |
 | Kubernetes components are found by label selector, with per-component overrides | Survives Helm release renames; the target is a real multi-node Kubernetes showcase |
 | The browser never holds a credential; the server holds keys and filters responses | The page has no login, so anything sent to the browser must be public |
@@ -573,7 +577,7 @@ configured through `core/inventory/agentic-config.cfg`, `kuberay-config.yaml` an
 
 **Editing toolkit configuration and restarting it.** Designed, not built. A small
 backend service, the "toolkit host service", will be installed on the machine that
-deploys the toolkit by the IMF master setup script, not by this compose file:
+deploys the toolkit by the Intel Media AI Framework master setup script, not by this compose file:
 
 - on the Docker host, for the `docker` profile;
 - on the deployment machine, for `kubernetes`.

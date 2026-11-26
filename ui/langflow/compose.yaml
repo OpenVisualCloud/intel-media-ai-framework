@@ -1,4 +1,4 @@
-# IMF: Langflow in Docker. Host network so flows use the same localhost URLs as the
+# Intel Media AI Framework: Langflow in Docker. Host network so flows use the same localhost URLs as the
 # control plane: LiteLLM http://localhost:4000/v1, MCP http://127.0.0.1:8000/mcp and :8765/mcp.
 name: imf-langflow
 services:
@@ -20,9 +20,10 @@ services:
       NO_PROXY: "host.docker.internal,${NO_PROXY:-localhost,127.0.0.1}"
       no_proxy: "host.docker.internal,${NO_PROXY:-localhost,127.0.0.1}"
       # CPU models are slow: defaults (300 s run, 180 s per MCP tool) cut off agent runs and caption_image (server cap 300 s).
+      # The MCP tool timeout matches LiteLLM's LITELLM_MCP_CLIENT_TIMEOUT (720 s) for the *-litellm servers.
       LANGFLOW_WORKER_TIMEOUT: "1800"
       LANGFLOW_WORKFLOW_EXECUTION_TIMEOUT: "1800"
-      LANGFLOW_MCP_TOOL_EXECUTION_TIMEOUT: "360"
+      LANGFLOW_MCP_TOOL_EXECUTION_TIMEOUT: "720"
     extra_hosts:
       - "host.docker.internal:127.0.0.1"
     volumes:

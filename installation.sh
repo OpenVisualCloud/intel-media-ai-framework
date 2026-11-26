@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# IMF one-stop installer: toolkit (LiteLLM + vLLM + Postgres) -> Florence-2 -> MCP servers -> Langflow, pgAdmin -> control plane.
+# Intel Media AI Framework one-stop installer: toolkit (LiteLLM + vLLM + Postgres) -> Florence-2 -> MCP servers -> Langflow, pgAdmin -> control plane -> demo UI.
 # Re-runnable: every step checks before acting. Guide: docs/installation.md.
 set -euo pipefail
 
@@ -15,7 +15,8 @@ OPTS=("Qwen/Qwen3.5-9B Qwen/Qwen3-30B-A3B"
       "openai/whisper-large-v3 openai/whisper-small"
       "microsoft/Florence-2-base Qwen/Qwen3-VL-30B-A3B-Instruct")
 YQ_VERSION=v4.44.1
-UV_VERSION=0.12.3
+# The repo's one uv pin; the MCP projects' [tool.uv] required-version (>=0.13.4) is a floor below it.
+UV_VERSION=$(sed -n 's/^uv==\([^ ;]*\).*/\1/p' "$(dirname "${BASH_SOURCE[0]}")/mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt")
 WAIT_SET=${WAIT_SECS:+yes}
 WAIT_SECS=${WAIT_SECS:-5400}   # first run downloads every model
 
@@ -26,11 +27,11 @@ MCP=$ROOT/mcp-servers
 CP=$ROOT/ui/control-plane
 export PATH=$HOME/.local/bin:$PATH
 
-say()  { printf '\033[0;36m[imf]\033[0m %s\n' "$*"; }
-ok()   { printf '\033[0;32m[imf] ✔\033[0m %s\n' "$*"; }
+say()  { printf '\033[0;36m[Intel Media AI Framework]\033[0m %s\n' "$*"; }
+ok()   { printf '\033[0;32m[Intel Media AI Framework] ✔\033[0m %s\n' "$*"; }
 WARNS=()   # repeated in the summary; warnings from subshells are not collected
-warn() { printf '\033[1;33m[imf] ⚠\033[0m %s\n' "$*"; WARNS+=("$*"); }
-die()  { printf '\033[0;31m[imf] ✘\033[0m %s\n' "$*" >&2; exit 1; }
+warn() { printf '\033[1;33m[Intel Media AI Framework] ⚠\033[0m %s\n' "$*"; WARNS+=("$*"); }
+die()  { printf '\033[0;31m[Intel Media AI Framework] ✘\033[0m %s\n' "$*" >&2; exit 1; }
 step() { printf '\n\033[1;34m== %s ==\033[0m\n' "$*"; }
 ask()  { local a; read -r -p "$1 " a || true; [[ $a =~ ^[Yy] ]]; }
 
@@ -117,7 +118,7 @@ case ${1:-} in
 esac
 
 # --- 1. Prerequisites ----------------------------------------------------------
-step "1/12 Prerequisites"
+step "1/13 Prerequisites"
 # Proxy: the toolkit's config.cfg is the only source. Asked once on the first run, saved there in step 4.
 # Set = corporate network; empty = public network.
 cfgval() { sed -n "s/^$1=//p" "$TK/docker/config.cfg" | tail -1; }
@@ -153,15 +154,38 @@ else
 fi
 
 if ! command -v docker >/dev/null; then
-  warn "Docker is not installed. Every IMF component runs in Docker."
-  if ask "Install Docker now with sudo (get.docker.com)? (y/N)"; then
-    curl -fsSL https://get.docker.com | sudo --preserve-env=http_proxy,https_proxy,no_proxy sh
-    sudo usermod -aG docker "$USER"
-    die "Docker installed. Log out and back in (or run: newgrp docker), then re-run $0."
-  fi
-  die "Install Docker, then re-run:
-    curl -fsSL https://get.docker.com | sudo sh
-    sudo usermod -aG docker \"\$USER\""
+  warn "Docker is not installed. Every Intel Media AI Framework component runs in Docker."
+  [[ $(. /etc/os-release && echo "$ID") == ubuntu ]] ||
+    die "Automatic Docker install supports Ubuntu only. Install Docker Engine (https://docs.docker.com/engine/install/), then re-run $0."
+  ask "Install Docker Engine now with sudo (Docker's official apt repository)? (y/N)" ||
+    die "Install Docker Engine (https://docs.docker.com/engine/install/ubuntu/), run: sudo usermod -aG docker \"\$USER\", then re-run $0."
+  # Steps from https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository
+  # Conflicting packages are not removed here: standalone containerd/runc may be running other containers.
+  conflicts=$(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx \
+    podman-docker containerd runc 2>/dev/null | awk '$2 == "install" {print $1}' | paste -sd' ' || true)
+  [[ -z $conflicts ]] || die "Packages conflicting with Docker Engine are installed: $conflicts
+    Check nothing depends on them, remove them, then re-run $0:
+    sudo apt-get remove $conflicts"
+  S=(sudo "--preserve-env=http_proxy,https_proxy,no_proxy")
+  "${S[@]}" apt-get update
+  "${S[@]}" apt-get install -y ca-certificates curl
+  sudo install -m 0755 -d /etc/apt/keyrings
+  "${S[@]}" curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  sudo chmod a+r /etc/apt/keyrings/docker.asc
+  sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+  "${S[@]}" apt-get update
+  "${S[@]}" apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  sudo systemctl enable --now docker
+  # Post-install: https://docs.docker.com/engine/install/linux-postinstall/
+  sudo usermod -aG docker "$USER"
+  die "Docker installed. Log out and back in (or run: newgrp docker), then re-run $0."
 fi
 docker info >/dev/null 2>&1 || die "Cannot talk to Docker. Start it (sudo systemctl start docker) or join the group:
     sudo usermod -aG docker \"\$USER\"   # then log out and back in"
@@ -200,7 +224,7 @@ if "default" not in c.get("proxies", {}):
     os.makedirs(os.path.dirname(p), exist_ok=True)
     os.umask(0o077)
     json.dump(c, open(p, "w"), indent=2)
-    print("[imf] Docker client proxy written to " + p)
+    print("[Intel Media AI Framework] Docker client proxy written to " + p)
 PY
 fi
 
@@ -210,8 +234,10 @@ if ! yq --version 2>/dev/null | grep -q 'version v4'; then
   curl -fsSL -o "$HOME/.local/bin/yq" "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_amd64"
   chmod +x "$HOME/.local/bin/yq"
 fi
-if ! command -v uv >/dev/null; then
-  say "installing uv $UV_VERSION into ~/.local/bin"
+[[ -n $UV_VERSION ]] || die "no uv==<version> pin in mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt"
+have_uv=$(uv --version 2>/dev/null | cut -d' ' -f2 || true)
+if [[ -z $have_uv || $(printf '%s\n' "$UV_VERSION" "$have_uv" | sort -V | head -1) != "$UV_VERSION" ]]; then
+  say "installing uv $UV_VERSION into ~/.local/bin${have_uv:+ (found $have_uv, older)}"
   curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | UV_NO_MODIFY_PATH=1 sh
 fi
 
@@ -228,7 +254,7 @@ docker image inspect python:3.11-slim >/dev/null 2>&1 || docker pull -q python:3
 ok "prerequisites"
 
 # --- 2. Ask (only what is not already on disk) --------------------------------
-step "2/12 Questions"
+step "2/13 Questions"
 HF_TOKEN=""
 if cfg_written; then
   ok "toolkit config.cfg exists; keeping it (delete it to re-enter the HF token)"
@@ -279,7 +305,7 @@ fi
 ok "models: ${picks[*]}"
 
 # --- 3. Fetch -------------------------------------------------------------------
-step "3/12 Fetch sources"
+step "3/13 Fetch sources"
 if [[ ! -d $TK/.git ]]; then
   git clone --filter=blob:none --no-checkout "$TK_URL" "$TK"
   git -C "$TK" sparse-checkout set docker core/helm-charts/vllm/files
@@ -294,11 +320,11 @@ ok "toolkit at $TK_REF"
 ok "MCP servers present"
 
 # --- 4. Patch the toolkit ----------------------------------------------------------
-step "4/12 Patch toolkit"
+step "4/13 Patch toolkit"
 if git -C "$TK" apply --reverse --check "$TK_PATCH" 2>/dev/null; then
   ok "$(basename "$TK_PATCH") already applied"
 else
-  # The toolkit is pinned, so the patched files differ from it only by an older IMF patch: reset them.
+  # The toolkit is pinned, so the patched files differ from it only by an older Intel Media AI Framework patch: reset them.
   mapfile -t patched < <(git -C "$TK" apply --numstat "$TK_PATCH" | cut -f3)
   git -C "$TK" checkout -q -- "${patched[@]}"
   git -C "$TK" apply "$TK_PATCH" && ok "$(basename "$TK_PATCH") applied"
@@ -324,7 +350,9 @@ EOF
 fi
 unset HF_TOKEN
 grep -q "^imf_models=" "$TK/docker/config.cfg" || echo "imf_models=" >> "$TK/docker/config.cfg"
-sed -i -e "s|^models=.*|models=$MODELS|" -e "s|^imf_models=.*|imf_models=$ALL_MODELS|" "$TK/docker/config.cfg"
+# no_proxy too: deploy.sh reads it from here, and step 1 may have added container names since it was saved.
+sed -i -e "s|^models=.*|models=$MODELS|" -e "s|^imf_models=.*|imf_models=$ALL_MODELS|" \
+  -e "s|^no_proxy=.*|no_proxy=$no_proxy|" "$TK/docker/config.cfg"
 IFS=, read -ra models <<<"$MODELS"
 
 [[ -f $TK/docker/vault.yml ]] || bash "$TK/docker/scripts/generate-vault-secrets.sh"
@@ -332,7 +360,7 @@ KEY=$(vaultval litellm_master_key) PGPW=$(vaultval pgvector_password)
 [[ -n $KEY && -n $PGPW ]] || die "litellm_master_key or pgvector_password missing from $TK/docker/vault.yml"
 
 # --- 5. Toolkit ----------------------------------------------------------------
-step "5/12 Toolkit (LiteLLM + vLLM)"
+step "5/13 Toolkit (LiteLLM + vLLM)"
 vllm=(); for m in "${models[@]}"; do vllm+=("$(vllm_name "$m")"); done
 for n in $(docker ps -a --format '{{.Names}}' | grep '^agentic-vllm-' || true); do
   [[ " ${vllm[*]} " == *" $n "* ]] || { docker rm -f "$n" >/dev/null && say "removed stale $n"; }
@@ -365,7 +393,7 @@ chmod 600 "$TK/docker/.env" "$TK/docker/config.cfg"   # deploy.sh writes .env wo
 LCFG=$TK/docker/litellm/config.yaml
 sed -i '/^litellm_settings:/,/^$/d' "$LCFG"
 [[ $FLORENCE == no ]] || grep -q 'agentic-florence2-base' "$LCFG" || cat >> "$LCFG" <<'EOF'
-  # IMF: added by installation.sh (served by docker-compose.florence2.yml).
+  # Intel Media AI Framework: added by installation.sh (served by docker-compose.florence2.yml).
   - model_name: microsoft/Florence-2-base
     litellm_params:
       model: openai/microsoft/Florence-2-base
@@ -375,7 +403,7 @@ EOF
 docker restart agentic-litellm >/dev/null && ok "LiteLLM config updated and restarted"
 
 # --- 6. Florence-2 ----------------------------------------------------------------
-step "6/12 Florence-2"
+step "6/13 Florence-2"
 if [[ $FLORENCE == yes ]]; then
   # Classic builder + base pulled in step 1: BuildKit's fetch tried IPv6 and failed on the reference host.
   # Always build (layer cache makes it a no-op); compose recreates only if plugins/florence2/ changed.
@@ -387,7 +415,7 @@ else
 fi
 
 # --- 7. MCP servers -------------------------------------------------------------
-step "7/12 MCP servers"
+step "7/13 MCP servers"
 # Same as `make prepare-models`, minus media-processing's 1 h export cap (too short behind slow proxies), without editing it.
 (cd "$MCP/media-processing" && uv sync --locked --all-groups --inexact -q && { make -s verify-models >/dev/null 2>&1 ||
   .venv/bin/python -c 'import runpy, sys; sys.path.insert(0, "."); import acquisition.containers as c; c.EXPORT_TIMEOUT_SECONDS = None; runpy.run_path("scripts/prepare_models.py", run_name="__main__")' \
@@ -420,10 +448,10 @@ done
 [[ -z $old_emb || $old_emb == "${prim[1]}" ]] || warn "Embedding model changed from $old_emb: an existing index needs the MCP reindex tool (mcp-servers/video-curation-search/docs/api-reference.md)."
 # up.sh does not rebuild, so updated mcp-servers/ code would run from a stale image; a no-op when nothing changed.
 (cd "$MCP" && docker compose up -d --build --wait) && ok "MCP servers up to date"
-SEARCH_PORT=$(envval VIDEO_SEARCH_PORT) MEDIA_PORT=$(envval MEDIA_PROCESSING_PORT)
+SEARCH_PORT=$(envval VIDEO_SEARCH_PORT) MEDIA_PORT=$(envval MEDIA_PROCESSING_PORT) CURATION_PORT=$(envval MEDIA_CURATION_PORT)
 
 # --- 8. Wait and validate models ---------------------------------------------------
-step "8/12 Wait for models (first run downloads them; can take an hour, a 30B model much longer)"
+step "8/13 Wait for models (first run downloads them; can take an hour, a 30B model much longer)"
 fl=(); [[ $FLORENCE == yes ]] && fl=(agentic-florence2-base)
 wait_healthy agentic-postgres agentic-redis agentic-litellm "${vllm[@]}" "${fl[@]}"
 wait_http http://localhost:4000/health/liveliness
@@ -451,7 +479,7 @@ for m in ${sel[0]}; do
 done
 
 # --- 9. MCP probe ------------------------------------------------------------------
-step "9/12 MCP probe"
+step "9/13 MCP probe"
 for p in "$SEARCH_PORT" "$MEDIA_PORT"; do wait_http "http://127.0.0.1:$p/health"; done
 # The probe runs on the host, where agentic-litellm does not resolve. No --call-model: its 1x1 PNG breaks Florence.
 # shellcheck source=/dev/null
@@ -459,12 +487,112 @@ for p in "$SEARCH_PORT" "$MEDIA_PORT"; do wait_http "http://127.0.0.1:$p/health"
   MEDIA_MCP_INFERENCE_BASE_URL=http://localhost:4000/v1 make -s probe-inference >/dev/null) ||
   die "make probe-inference failed (run it in $MCP/media-processing to see why)"
 ok "MCP servers healthy; inference gateway reachable"
+# LiteLLM proxies the MCP servers at http://127.0.0.1:4000/<name>/mcp (tools become <name>-<tool>); it reaches
+# them over agentic-net. Created if missing, URL fixed if changed; other servers in LiteLLM are left alone.
+LL_KEY=$KEY python3 - <<'PY'
+import json, os, urllib.error, urllib.request
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def call(method, path, body=None):
+    req = urllib.request.Request("http://127.0.0.1:4000" + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode())
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Authorization", "Bearer " + os.environ["LL_KEY"])
+    try:
+        with http.open(req, timeout=60) as r:
+            return json.loads(r.read() or "null")
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"[Intel Media AI Framework] LiteLLM {method} {path} failed: {e.code} {e.read()[:300]!r}")
+have = {s["server_name"]: s for s in call("GET", "/v1/mcp/server")}
+for name, url in (("media_processing", "http://media-processing:8765/mcp"),
+                  ("video_curation_search", "http://video-curation-search:8000/mcp"),
+                  ("media_curation", "http://media-curation:8000/mcp")):
+    want = {"server_name": name, "alias": name, "url": url, "transport": "http", "auth_type": "none"}
+    if name not in have:
+        call("POST", "/v1/mcp/server", want); print(f"[Intel Media AI Framework] LiteLLM: MCP server {name} added ({url})")
+    elif have[name]["url"] != url:
+        call("PUT", "/v1/mcp/server", {**want, "server_id": have[name]["server_id"]}); print(f"[Intel Media AI Framework] LiteLLM: MCP server {name} now {url}")
+PY
+ok "LiteLLM proxies the 3 MCP servers"
 
 # --- 10. Langflow --------------------------------------------------------------------
-step "10/12 Langflow and pgAdmin"
+step "10/13 Langflow and pgAdmin"
 if [[ $LANGFLOW == yes ]]; then
   docker compose -f "$ROOT/ui/langflow/compose.yaml" up -d
   wait_healthy imf-langflow
+  # Defaults: the MCP servers and gateway variables are set every run; the flow is imported once (users may edit it).
+  LF_MCP="mcp-search=http://127.0.0.1:$SEARCH_PORT/mcp mcp-media=http://127.0.0.1:$MEDIA_PORT/mcp media-curation=http://127.0.0.1:$CURATION_PORT/mcp" \
+  LF_KEY=$KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json python3 - <<'PY'
+import gzip, json, os, urllib.error, urllib.request
+PROJECT = "Intel Media AI Framework"
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+token = None
+def call(method, path, body=None):
+    req = urllib.request.Request("http://127.0.0.1:7860" + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode())
+    req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with http.open(req, timeout=60) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"[Intel Media AI Framework] Langflow {method} {path} failed: {e.code} {e.read()[:300]!r}")
+    raw = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+    return json.loads(raw) if raw else None
+def say(msg):
+    print("[Intel Media AI Framework] Langflow: " + msg)
+
+token = call("GET", "/api/v1/auto_login")["access_token"]
+
+have = {s["name"] for s in call("GET", "/api/v2/mcp/servers")}
+for name, url in (kv.split("=", 1) for kv in os.environ["LF_MCP"].split()):
+    want = {"url": url}
+    if name.endswith("-litellm"):
+        want["headers"] = {"x-litellm-api-key": "Bearer " + os.environ["LF_KEY"]}
+    if name not in have:
+        call("POST", f"/api/v2/mcp/servers/{name}", want); say(f"MCP server {name} added ({url})")
+    else:
+        cur = call("GET", f"/api/v2/mcp/servers/{name}")
+        if any(cur.get(k) != v for k, v in want.items()):
+            call("PATCH", f"/api/v2/mcp/servers/{name}", want); say(f"MCP server {name} now {url}")
+
+# Model provider: Langflow enables vLLM once both variables exist, and lists LiteLLM's models live.
+have = {v["name"]: v["id"] for v in call("GET", "/api/v1/variables/")}
+for name, value, kind in (("VLLM_API_BASE", "http://127.0.0.1:4000/v1", "Generic"),
+                          ("VLLM_API_KEY", os.environ["LF_KEY"], "Credential")):
+    if name in have:
+        call("PATCH", f"/api/v1/variables/{have[name]}", {"id": have[name], "name": name, "value": value})
+    else:
+        call("POST", "/api/v1/variables/", {"name": name, "value": value, "type": kind, "default_fields": []})
+# Default model for new components: the first Reasoning pick, unless the user already chose one.
+if not call("GET", "/api/v1/models/default_model?model_type=language").get("default_model"):
+    call("POST", "/api/v1/models/default_model",
+         {"model_name": os.environ["LF_MODEL"], "provider": "vLLM", "model_type": "language"})
+    say(f"default model {os.environ['LF_MODEL']}")
+
+pid = next((p["id"] for p in call("GET", "/api/v1/projects/") if p["name"] == PROJECT), None)
+if not pid:
+    pid = call("POST", "/api/v1/projects/", {"name": PROJECT, "description": "Intel Media AI Framework defaults, created by installation.sh."})["id"]
+flow = json.load(open(os.environ["LF_FLOW"]))
+if any(f["name"] == flow["name"] and f.get("folder_id") == pid
+       for f in call("GET", "/api/v1/flows/?get_all=true&header_flows=true")):
+    say(f"flow {flow['name']} exists in {PROJECT}; kept (delete it to get the default again)")
+else:
+    for node in flow["data"]["nodes"]:
+        model = node["data"].get("node", {}).get("template", {}).get("model", {})
+        if model.get("type") == "model":
+            for m in model["value"]:
+                m["name"] = os.environ["LF_MODEL"]
+        tpl = node["data"].get("node", {}).get("template", {})
+        if "mcp_server" in tpl:
+            tpl["mcp_server"]["value"]["name"] = tpl["mcp_server"]["value"]["name"].removesuffix("-litellm")
+            for row in tpl.get("tools_metadata", {}).get("value") or []:
+                row["tags"] = [t.split("-", 1)[-1] for t in row.get("tags", [])]
+    flow.pop("id", None)   # Langflow assigns a new one; an older import may hold this id
+    call("POST", "/api/v1/flows/", {**flow, "folder_id": pid})
+    say(f"flow {flow['name']} imported into {PROJECT} (model {os.environ['LF_MODEL']})")
+PY
+  ok "Langflow defaults: 3 MCP servers (direct), vLLM model provider (LiteLLM), Default_Media_Curation_Flow"
 else
   ok "Langflow skipped"
 fi
@@ -479,32 +607,89 @@ else
 fi
 
 # --- 11. Control plane ----------------------------------------------------------------
-step "11/12 Control plane"
-if [[ ! -f $CP/.env ]]; then
-  install -m 600 "$CP/.env.example" "$CP/.env"
-  lf_url=""; [[ $LANGFLOW == yes ]] && lf_url=http://localhost:7860
-  pga_url=""; [[ $PGADMIN == yes ]] && pga_url=http://localhost:5050
-  sed -i -e "s|^IMF_PLATFORM_PROFILE=.*|IMF_PLATFORM_PROFILE=docker|" \
-    -e "s|^IMF_DATA_SOURCE_MODE=.*|IMF_DATA_SOURCE_MODE=live|" \
-    -e "s|^IMF_LITELLM_URL=.*|IMF_LITELLM_URL=http://localhost:4000|" \
-    -e "s|^IMF_LITELLM_API_KEY=.*|IMF_LITELLM_API_KEY=$KEY|" \
-    -e "s|^IMF_MCP_SEARCH_URL=.*|IMF_MCP_SEARCH_URL=http://localhost:$SEARCH_PORT|" \
-    -e "s|^IMF_MCP_MEDIA_URL=.*|IMF_MCP_MEDIA_URL=http://localhost:$MEDIA_PORT|" \
-    -e "s|^IMF_LANGFLOW_URL=.*|IMF_LANGFLOW_URL=$lf_url|" \
-    -e "s|^IMF_PGADMIN_URL=.*|IMF_PGADMIN_URL=$pga_url|" \
-    -e "s|^IMF_LANGFUSE_URL=.*|IMF_LANGFUSE_URL=|" "$CP/.env"
-  ok "control-plane .env written"
-fi
+step "11/13 Control plane"
+# A new .env gets every value below. An existing one is the user's: only keys it lacks
+# (added in later releases) are appended, existing values are never changed.
+fresh=no
+[[ -f $CP/.env ]] || { install -m 600 "$CP/.env.example" "$CP/.env"; fresh=yes; }
+lf_url=""; [[ $LANGFLOW == yes ]] && lf_url=http://localhost:7860
+pga_url=""; [[ $PGADMIN == yes ]] && pga_url=http://localhost:5050
+added=()
+for kv in IMF_PLATFORM_PROFILE=docker IMF_DATA_SOURCE_MODE=live IMF_LITELLM_URL=http://localhost:4000 \
+  "IMF_LITELLM_API_KEY=$KEY" "IMF_MCP_SEARCH_URL=http://localhost:$SEARCH_PORT" \
+  "IMF_MCP_MEDIA_URL=http://localhost:$MEDIA_PORT" "IMF_MCP_CURATION_URL=http://localhost:$CURATION_PORT" \
+  "IMF_LANGFLOW_URL=$lf_url" "IMF_PGADMIN_URL=$pga_url" IMF_LANGFUSE_URL=; do
+  k=${kv%%=*}
+  if ! grep -q "^$k=" "$CP/.env"; then
+    echo "$kv" >>"$CP/.env"; added+=("$k")
+  elif [[ $fresh == yes ]]; then
+    sed -i "s|^$k=.*|$kv|" "$CP/.env"
+  fi
+done
+if [[ $fresh == yes ]]; then ok "control-plane .env written"
+elif ((${#added[@]})); then ok "control-plane .env: added ${added[*]}"
+else ok "control-plane .env up to date; existing values kept"; fi
 (cd "$CP" && docker compose -f compose.yaml -f compose.host-network.yaml up -d --build --quiet-pull)
 wait_http http://127.0.0.1:8080/config.json
 
-# --- 12. Summary -----------------------------------------------------------------------
-step "12/12 Done"
+# --- 12. Demo UI -----------------------------------------------------------------------
+step "12/13 Demo UI"
+DEMO=$ROOT/ui/demo
+if [[ $LANGFLOW == yes ]]; then
+  # The installer owns the keys below and rewrites them each run (the flow can be re-imported, a
+  # Langflow reset voids the API key); any other key in .env is the user's.
+  [[ -f $DEMO/.env ]] || install -m 600 "$DEMO/.env.example" "$DEMO/.env"
+  ids=$(LF_KEY=$(sed -n 's/^LANGFLOW_API_KEY=//p' "$DEMO/.env" | tail -1) \
+    LF_FLOW=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json") \
+    python3 - <<'PY'
+import gzip, json, os, urllib.error, urllib.request
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def call(method, path, body=None, **headers):
+    req = urllib.request.Request("http://127.0.0.1:7860" + path, method=method, headers=headers,
+                                 data=None if body is None else json.dumps(body).encode())
+    req.add_header("Content-Type", "application/json")
+    with http.open(req, timeout=60) as r:
+        raw = r.read()
+    raw = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
+    return json.loads(raw) if raw else None
+auth = {"Authorization": "Bearer " + call("GET", "/api/v1/auto_login")["access_token"]}
+pid = next(p["id"] for p in call("GET", "/api/v1/projects/", **auth) if p["name"] == "Intel Media AI Framework")
+flow = next(f["id"] for f in call("GET", "/api/v1/flows/?get_all=true&header_flows=true", **auth)
+            if f["name"] == os.environ["LF_FLOW"] and f.get("folder_id") == pid)
+key = os.environ["LF_KEY"]
+try:
+    call("GET", f"/api/v1/flows/{flow}", **{"x-api-key": key}) if key else None
+except urllib.error.HTTPError:
+    key = ""
+if not key:   # Langflow shows a key's value only when it is created
+    key = call("POST", "/api/v1/api_key/", {"name": "imf-demo-ui"}, **auth)["api_key"]
+print(flow, key)
+PY
+  ) || die "Langflow: cannot find the default flow or create the demo API key"
+  ws=$(envval MEDIA_WORKSPACE_HOST_PATH); ws=${ws:-./media-processing/.workspace}
+  [[ $ws == /* ]] || ws=$MCP/${ws#./}
+  tenant=$(envval MEDIA_MCP_TENANT_ID)
+  for kv in "LANGFLOW_FLOW_ID=${ids% *}" "LANGFLOW_API_KEY=${ids#* }" "LITELLM_API_KEY=$KEY" \
+    "PGPASSWORD=$PGPW" "DEMO_TENANT=${tenant:-local}"; do
+    k=${kv%%=*}
+    if grep -q "^$k=" "$DEMO/.env"; then sed -i "s|^$k=.*|$kv|" "$DEMO/.env"; else echo "$kv" >>"$DEMO/.env"; fi
+  done
+  (cd "$DEMO" && MEDIA_WORKSPACE_HOST_PATH=$ws docker compose up -d --build --quiet-pull)
+  wait_http http://127.0.0.1:5173/
+  ok "demo UI: flow ${ids% *}, workspace $ws"
+else
+  ok "Demo UI skipped (needs Langflow)"
+fi
+
+# --- 13. Summary -----------------------------------------------------------------------
+step "13/13 Done"
 cat <<EOF
   Control plane   http://127.0.0.1:8080
+$( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173" )
   LiteLLM         http://localhost:4000      (UI: /ui)
   MCP search      http://127.0.0.1:$SEARCH_PORT/mcp
   MCP media       http://127.0.0.1:$MEDIA_PORT/mcp
+  MCP curation    http://127.0.0.1:$CURATION_PORT/mcp
 $( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860" )
 $( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (no login; server agentic-postgres pre-registered)" )
 $(p=2080; for i in 0 1 2 3 4; do for m in ${sel[i]}; do

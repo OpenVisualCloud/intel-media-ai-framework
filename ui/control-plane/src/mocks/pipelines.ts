@@ -20,7 +20,7 @@ export const mockDesigners: DesignerIntegration[] = [
     ownership: "external",
     status: "external",
     externalUrlKey: "langflowUrl",
-    note: "Run and maintained outside the IMF deployment.",
+    note: "Run and maintained outside the Intel Media AI Framework deployment.",
   },
 ];
 

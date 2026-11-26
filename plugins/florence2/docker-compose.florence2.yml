@@ -29,7 +29,7 @@ services:
       NO_PROXY: ${NO_PROXY}
       no_proxy: ${NO_PROXY}
     ports:
-      # IMF: vLLM models take 2080-2088 (up to 9 picked); Florence comes after them.
+      # Intel Media AI Framework: vLLM models take 2080-2088 (up to 9 picked); Florence comes after them.
       - "2089:8000"
     volumes:
       - florence2-model-cache:/tmp/huggingface
@@ -41,7 +41,7 @@ services:
     networks:
       - agentic-net
     healthcheck:
-      # IMF: python:3.11-slim has no curl.
+      # Intel Media AI Framework: python:3.11-slim has no curl.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
       interval: 30s
       timeout: 10s

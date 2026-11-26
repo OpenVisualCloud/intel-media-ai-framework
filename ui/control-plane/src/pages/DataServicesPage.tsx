@@ -24,12 +24,12 @@ function DataServiceRow({ service }: { service: DataServiceSummary }) {
         <div>
           <dt className="uppercase tracking-wide text-[var(--color-ink-muted)]">Scope</dt>
           <dd className="mt-0.5 text-[var(--color-ink)]">
-            {service.scope === "imf-shared" ? "IMF shared service" : "Component-owned"}
+            {service.scope === "imf-shared" ? "Intel Media AI Framework shared service" : "Component-owned"}
           </dd>
         </div>
         <div>
           <dt className="uppercase tracking-wide text-[var(--color-ink-muted)]">Owner</dt>
-          <dd className="mt-0.5 text-[var(--color-ink)]">{service.owner ?? "IMF"}</dd>
+          <dd className="mt-0.5 text-[var(--color-ink)]">{service.owner ?? "Intel Media AI Framework"}</dd>
         </div>
         <div>
           <dt className="uppercase tracking-wide text-[var(--color-ink-muted)]">Capabilities</dt>
@@ -54,7 +54,10 @@ export function DataServicesPage() {
 
   return (
     <>
-      <PageHeader title="Data Services" purpose="Review the data services used by IMF and its supporting components." />
+      <PageHeader
+        title="Data Services"
+        purpose="Review the data services used by Intel Media AI Framework and its supporting components."
+      />
 
       <AsyncSection state={dataServices} loadingRows={4}>
         {(items) => {
@@ -64,8 +67,8 @@ export function DataServicesPage() {
           return (
             <div className="flex flex-col gap-6">
               <SectionCard
-                title="IMF shared data services"
-                description="Relational, vector and cache services provided for the IMF environment. pgvector is a PostgreSQL capability, not a separate database."
+                title="Intel Media AI Framework shared data services"
+                description="Relational, vector and cache services provided for the Intel Media AI Framework environment. pgvector is a PostgreSQL capability, not a separate database."
               >
                 {shared.length === 0 ? (
                   <EmptyState

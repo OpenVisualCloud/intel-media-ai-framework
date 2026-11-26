@@ -22,6 +22,34 @@ import { parse as parseYaml } from "yaml";
 
 export type ServingEnv = Record<string, string | undefined>;
 
+function pick(source: unknown, keys: string[]) {
+  if (!source || typeof source !== "object") return undefined;
+  const record = source as Record<string, unknown>;
+  return Object.fromEntries(keys.filter((key) => key in record).map((key) => [key, record[key]]));
+}
+
+function list(source: unknown): unknown[] {
+  return Array.isArray(source) ? source : [];
+}
+
+/**
+ * LiteLLM admin reads, answered with only the fields the UI uses. The full
+ * responses carry MCP server credentials and headers, and model backend keys.
+ */
+const LITELLM_PROJECTIONS: Record<string, (body: unknown) => unknown> = {
+  "/v1/mcp/server": (body) => list(body).map((server) => pick(server, ["server_id", "server_name", "alias"])),
+  "/v1/mcp/server/health": (body) => list(body).map((server) => pick(server, ["server_id", "status"])),
+  "/v1/mcp/tools": (body) => ({
+    tools: list((body as { tools?: unknown } | null)?.tools).map((tool) => pick(tool, ["name"])),
+  }),
+  "/v1/model/info": (body) => ({
+    data: list((body as { data?: unknown } | null)?.data).map((model) => ({
+      ...pick(model, ["model_name"]),
+      model_info: pick((model as { model_info?: unknown } | null)?.model_info, ["mode"]),
+    })),
+  }),
+};
+
 /**
  * Services reachable through /proxy. The URL is the same one the UI links to,
  * so one variable per service drives both the link and the status probe.
@@ -33,7 +61,7 @@ export type ServingEnv = Record<string, string | undefined>;
 export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[] }> = {
   litellm: {
     urlEnv: "IMF_LITELLM_URL",
-    paths: ["/health", "/health/readiness", "/v1/models"],
+    paths: ["/health", "/health/readiness", "/v1/models", ...Object.keys(LITELLM_PROJECTIONS)],
   },
   flowise: { urlEnv: "IMF_FLOWISE_URL", paths: ["/"] },
   langfuse: { urlEnv: "IMF_LANGFUSE_URL", paths: ["/api/public/health"] },
@@ -44,6 +72,7 @@ export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[] }> = {
   pgadmin: { urlEnv: "IMF_PGADMIN_URL", paths: ["/misc/ping"] },
   "mcp-search": { urlEnv: "IMF_MCP_SEARCH_URL", paths: ["/health"] },
   "mcp-media": { urlEnv: "IMF_MCP_MEDIA_URL", paths: ["/health"] },
+  "mcp-curation": { urlEnv: "IMF_MCP_CURATION_URL", paths: ["/health"] },
 };
 
 /**
@@ -92,6 +121,10 @@ function value(env: ServingEnv, key: string): string | undefined {
 
 function normaliseBase(base: string): string {
   return base.endsWith("/") ? base : `${base}/`;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 interface ConfigAllowlist {
@@ -149,7 +182,7 @@ function readKubeCredentials(env: ServingEnv): KubeCredentials | undefined {
   try {
     config = parseYaml(fs.readFileSync(configPath, "utf8")) as KubeConfig;
   } catch (cause) {
-    console.warn(`[imf] Could not read kubeconfig ${configPath}: ${String(cause)}`);
+    console.warn(`[Intel Media AI Framework] Could not read kubeconfig ${configPath}: ${String(cause)}`);
     return undefined;
   }
 
@@ -157,7 +190,7 @@ function readKubeCredentials(env: ServingEnv): KubeCredentials | undefined {
   const cluster = config.clusters?.find((entry) => entry.name === context?.cluster)?.cluster;
   const user = config.users?.find((entry) => entry.name === context?.user)?.user;
   if (!context || !cluster || !user) {
-    console.warn(`[imf] kubeconfig ${configPath} has no usable current context.`);
+    console.warn(`[Intel Media AI Framework] kubeconfig ${configPath} has no usable current context.`);
     return undefined;
   }
 
@@ -189,7 +222,7 @@ function readKubeCredentials(env: ServingEnv): KubeCredentials | undefined {
 
   if (!credentials.server || (!credentials.token && !credentials.cert)) {
     console.warn(
-      `[imf] kubeconfig context "${config["current-context"]}" has no client certificate or token. Exec and auth-provider logins are not supported.`,
+      `[Intel Media AI Framework] kubeconfig context "${config["current-context"]}" has no client certificate or token. Exec and auth-provider logins are not supported.`,
     );
     return undefined;
   }
@@ -202,11 +235,6 @@ function readKubeCredentials(env: ServingEnv): KubeCredentials | undefined {
  * container environment variables, which often hold plain-text secrets.
  */
 function projectKubernetesList(body: unknown): unknown {
-  const pick = (source: unknown, keys: string[]) => {
-    if (!source || typeof source !== "object") return undefined;
-    const record = source as Record<string, unknown>;
-    return Object.fromEntries(keys.filter((key) => key in record).map((key) => [key, record[key]]));
-  };
   const items = (body as { items?: unknown[] } | null)?.items ?? [];
 
   return {
@@ -239,30 +267,32 @@ function projectKubernetesList(body: unknown): unknown {
   };
 }
 
-/** Buffer the Kubernetes response and forward only the projected fields. */
-const trimKubernetesResponse: NonNullable<ProxyOptions["configure"]> = (proxy, options) => {
-  reportUpstreamFailure(proxy, options);
-  proxy.on("proxyRes", (upstream, _req, res) => {
-    const chunks: Buffer[] = [];
-    upstream.on("data", (chunk: Buffer) => chunks.push(chunk));
-    upstream.on("end", () => {
-      const status = upstream.statusCode ?? 502;
-      let body = JSON.stringify({ error: `Kubernetes API answered HTTP ${status}` });
-      if (status < 300) {
-        try {
-          body = JSON.stringify(projectKubernetesList(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
-        } catch {
-          body = JSON.stringify({ error: "Unreadable Kubernetes API response" });
+/** Buffer the upstream response and forward only the projected fields. */
+function projectResponse(project: (body: unknown) => unknown, source: string): NonNullable<ProxyOptions["configure"]> {
+  return (proxy, options) => {
+    reportUpstreamFailure(proxy, options);
+    proxy.on("proxyRes", (upstream, _req, res) => {
+      const chunks: Buffer[] = [];
+      upstream.on("data", (chunk: Buffer) => chunks.push(chunk));
+      upstream.on("end", () => {
+        const status = upstream.statusCode ?? 502;
+        let body = JSON.stringify({ error: `${source} answered HTTP ${status}` });
+        if (status < 300) {
+          try {
+            body = JSON.stringify(project(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+          } catch {
+            body = JSON.stringify({ error: `Unreadable ${source} response` });
+          }
         }
-      }
-      res.writeHead(status, {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
+        res.writeHead(status, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        });
+        res.end(body);
       });
-      res.end(body);
     });
-  });
-};
+  };
+}
 
 function usesKubernetes(env: ServingEnv): boolean {
   return value(env, "IMF_PLATFORM_PROFILE")?.toLowerCase() === "kubernetes";
@@ -277,7 +307,9 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
   // private CA with NODE_EXTRA_CA_CERTS rather than turning checks off.
   const verifyTls = value(env, "IMF_TLS_INSECURE_SKIP_VERIFY") !== "true";
   if (!verifyTls) {
-    console.warn("[imf] IMF_TLS_INSECURE_SKIP_VERIFY=true: upstream certificates are not verified.");
+    console.warn(
+      "[Intel Media AI Framework] IMF_TLS_INSECURE_SKIP_VERIFY=true: upstream certificates are not verified.",
+    );
   }
 
   for (const [segment, upstream] of Object.entries(UPSTREAMS)) {
@@ -286,13 +318,28 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
 
     const route = `${prefix}proxy/${segment}`;
     const apiKey = segment === "litellm" ? value(env, "IMF_LITELLM_API_KEY") : undefined;
-
-    proxy[route] = {
+    const upstreamOptions = {
       ...common,
       target,
       changeOrigin: true,
       secure: verifyTls,
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+    };
+
+    // Exact-match routes, registered before the prefix route because Vite uses the first match.
+    if (segment === "litellm") {
+      for (const [apiPath, project] of Object.entries(LITELLM_PROJECTIONS)) {
+        proxy[`^${escapeRegExp(route + apiPath)}$`] = {
+          ...upstreamOptions,
+          configure: projectResponse(project, "LiteLLM"),
+          selfHandleResponse: true,
+          rewrite: () => apiPath,
+        };
+      }
+    }
+
+    proxy[route] = {
+      ...upstreamOptions,
       rewrite: (requestPath) => requestPath.slice(route.length) || "/",
     };
   }
@@ -303,7 +350,7 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
       const route = `${prefix}k8s`;
       proxy[route] = {
         ...common,
-        configure: trimKubernetesResponse,
+        configure: projectResponse(projectKubernetesList, "Kubernetes API"),
         selfHandleResponse: true,
         target: credentials.server,
         changeOrigin: true,
@@ -318,7 +365,7 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
         rewrite: (requestPath) => requestPath.slice(route.length),
       };
     } else {
-      console.warn("[imf] No usable kubeconfig. Cluster-backed status will report as unknown.");
+      console.warn("[Intel Media AI Framework] No usable kubeconfig. Cluster-backed status will report as unknown.");
     }
   }
 

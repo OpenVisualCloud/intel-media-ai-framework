@@ -1,0 +1,31 @@
+# Intel Media AI Framework Demo UI, single node.
+#
+#   docker compose up -d --build        demo UI on 127.0.0.1:5173
+#
+# Configuration comes from .env (copy .env.example). installation.sh does both.
+#
+# Host network: the demo reaches Langflow, LiteLLM and Postgres on the host's
+# loopback, and listens on 127.0.0.1 only, since it has no login.
+name: imf-demo-ui
+
+services:
+  demo-ui:
+    build: .
+    image: imf-demo-ui:dev
+    container_name: imf-demo-ui
+    env_file: .env
+    network_mode: host
+    environment:
+      WORKSPACE_DIR: /workspace
+      DEMO_LISTEN_HOST: 127.0.0.1
+      DEMO_LISTEN_PORT: ${DEMO_PORT:-5173}
+    volumes:
+      # The media-processing workspace: input video and extracted frames.
+      - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}:/workspace:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/node_modules/.vite-temp:uid=1000,gid=1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

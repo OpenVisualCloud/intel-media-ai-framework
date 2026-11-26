@@ -1,9 +1,7 @@
 import type { ModelService } from "../../services/serviceContracts";
 import type { GatewaySummary, McpSummary, ModelCapability, ModelSummary } from "../../types/model";
-import { runtimeConfig } from "../../config/runtimeConfig";
-import { MCP_SERVERS } from "./clusterCatalog";
 import { getClusterSnapshot } from "./clusterSnapshot";
-import { modelCatalogProblem, readGateway, readProbeOnly } from "./componentStatus";
+import { modelCatalogProblem, readGateway, readMcpServers } from "./componentStatus";
 import { worstStatus } from "./deriveStatus";
 import { deriveModelHealth, type LiteLlmEndpoint } from "./liteLlmClient";
 
@@ -14,7 +12,21 @@ import { deriveModelHealth, type LiteLlmEndpoint } from "./liteLlmClient";
  * request and `/health` reports the result of dialling each backend.
  */
 
-function toCapability(modelId: string): ModelCapability {
+/** LiteLLM `model_info.mode` values with a capability of their own. */
+const MODE_CAPABILITY: Record<string, ModelCapability> = {
+  chat: "LLM",
+  completion: "LLM",
+  responses: "LLM",
+  embedding: "Embedding",
+  rerank: "Reranker",
+  audio_transcription: "Audio",
+  audio_speech: "Audio",
+};
+
+/** The gateway's configured mode decides; models without one are guessed from the name. */
+function toCapability(modelId: string, mode: string | undefined): ModelCapability {
+  const declared = mode && MODE_CAPABILITY[mode];
+  if (declared) return declared;
   const id = modelId.toLowerCase();
   if (id.includes("router")) return "Router";
   if (id.includes("rerank")) return "Reranker";
@@ -53,7 +65,7 @@ export function createHttpModelProvider(): ModelService {
 
     async getModels(): Promise<ModelSummary[]> {
       const snapshot = await getClusterSnapshot();
-      const { configured, modelIds, health } = snapshot.liteLlm;
+      const { configured, modelIds, modelModes, health } = snapshot.liteLlm;
 
       if (!configured) return [];
       // An unreadable list is an error, not an empty catalogue.
@@ -65,7 +77,7 @@ export function createHttpModelProvider(): ModelService {
         return {
           id: toSlug(modelId),
           name: toDisplayName(modelId),
-          capability: toCapability(modelId),
+          capability: toCapability(modelId, modelModes?.get(modelId)),
           backend: toBackend(verdict.endpoint),
           status: verdict.status,
           note: verdict.note,
@@ -75,17 +87,13 @@ export function createHttpModelProvider(): ModelService {
 
     async getMcpSummary(): Promise<McpSummary> {
       const snapshot = await getClusterSnapshot();
-      const servers = MCP_SERVERS.filter(({ urlKey }) => runtimeConfig.integrations[urlKey]).map(({ id, name }) => ({
-        id,
-        name,
-        ...readProbeOnly(snapshot, id),
-      }));
+      const servers = readMcpServers(snapshot);
 
       return {
         status: servers.length ? worstStatus(...servers.map((server) => server.status)) : "not-configured",
         servers,
         managementSurface: "MCP servers",
-        note: "Set IMF_MCP_SEARCH_URL or IMF_MCP_MEDIA_URL to check an MCP server. Tools are not listed.",
+        note: "Servers registered in LiteLLM, with the tools LiteLLM lists for each. Set IMF_MCP_SEARCH_URL, IMF_MCP_MEDIA_URL or IMF_MCP_CURATION_URL to also check a server directly.",
       };
     },
   };

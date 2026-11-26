@@ -1,4 +1,4 @@
-# IMF Control Plane, single node.
+# Intel Media AI Framework Control Plane, single node.
 #
 #   docker compose up -d --build               control plane on 127.0.0.1:8080
 #   docker compose --profile edge up -d        adds nginx in front (see below)

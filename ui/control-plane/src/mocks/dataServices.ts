@@ -4,7 +4,7 @@ import type { DataAdminIntegration, DataServiceSummary } from "../types/dataServ
 export const mockDataServices: DataServiceSummary[] = [
   {
     id: "imf-postgresql",
-    name: "IMF PostgreSQL / pgvector",
+    name: "Intel Media AI Framework PostgreSQL / pgvector",
     kind: "relational",
     scope: "imf-shared",
     status: "ready",
@@ -15,7 +15,7 @@ export const mockDataServices: DataServiceSummary[] = [
   },
   {
     id: "shared-redis",
-    name: "Shared IMF Redis",
+    name: "Shared Intel Media AI Framework Redis",
     kind: "cache",
     scope: "imf-shared",
     status: "ready",

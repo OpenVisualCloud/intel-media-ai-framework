@@ -2,7 +2,7 @@ import { runtimeConfig } from "../../config/runtimeConfig";
 import type { IntegrationUrlKey } from "../../types/integration";
 
 /**
- * Where the cluster state of each IMF component is looked up.
+ * Where the cluster state of each Intel Media AI Framework component is looked up.
  *
  * This is deployment configuration, not status: it records where to look,
  * while every reported state is read live from the cluster or the gateway.
@@ -135,16 +135,19 @@ export function rayLookup(): { namespace: string; selector?: string } {
 }
 
 /**
- * MCP servers, known only through their URL. Neither has a UI or an
- * inventory endpoint the proxy forwards, so only `/health` is probed.
+ * MCP servers this repo ships. LiteLLM is the live list (servers registered
+ * there, by `litellmName`); the URL adds a direct `/health` probe, used when
+ * LiteLLM cannot report the server.
  */
 export const MCP_SERVERS: {
   id: string;
   name: string;
+  litellmName: string;
   urlKey: IntegrationUrlKey;
 }[] = [
-  { id: "mcp-search", name: "Video Curation Search", urlKey: "mcpSearchUrl" },
-  { id: "mcp-media", name: "Media Processing", urlKey: "mcpMediaUrl" },
+  { id: "mcp-search", name: "Video Curation Search", litellmName: "video_curation_search", urlKey: "mcpSearchUrl" },
+  { id: "mcp-media", name: "Media Processing", litellmName: "media_processing", urlKey: "mcpMediaUrl" },
+  { id: "mcp-curation", name: "Media Curation", litellmName: "media_curation", urlKey: "mcpCurationUrl" },
 ];
 
 export interface ReachabilityTarget {

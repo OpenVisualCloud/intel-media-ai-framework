@@ -27,7 +27,7 @@ export function ModelsMcpPage() {
     <>
       <PageHeader
         title="Models & MCP"
-        purpose="View the model and MCP capabilities available to this IMF environment."
+        purpose="View the model and MCP capabilities available to this Intel Media AI Framework environment."
       />
 
       <SectionCard
@@ -55,7 +55,7 @@ export function ModelsMcpPage() {
 
       <SectionCard
         title="Model catalog"
-        description="Read-only IMF summary of models known to this environment."
+        description="Read-only Intel Media AI Framework summary of models known to this environment."
         bodyPadding={false}
       >
         <div className="px-5 py-4">

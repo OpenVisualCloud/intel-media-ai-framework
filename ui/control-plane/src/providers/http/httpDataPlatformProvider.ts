@@ -27,7 +27,7 @@ export function createHttpDataPlatformProvider(): DataPlatformService {
       const services: DataServiceSummary[] = [
         {
           id: "imf-postgresql",
-          name: "IMF PostgreSQL / pgvector",
+          name: "Intel Media AI Framework PostgreSQL / pgvector",
           kind: "relational",
           scope: "imf-shared",
           ...dataFields(snapshot, "pgvector"),
@@ -39,7 +39,7 @@ export function createHttpDataPlatformProvider(): DataPlatformService {
         },
         {
           id: "shared-redis",
-          name: "Shared IMF Redis",
+          name: "Shared Intel Media AI Framework Redis",
           kind: "cache",
           scope: "imf-shared",
           ...dataFields(snapshot, "redis"),

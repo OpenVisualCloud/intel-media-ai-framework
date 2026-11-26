@@ -30,7 +30,7 @@ export function createHttpPipelineProvider(): PipelineService {
           ownership: "external",
           status: langflowStatus(),
           externalUrlKey: "langflowUrl",
-          note: `Run and maintained outside the IMF deployment. ${langflow.summary}.`,
+          note: `Run and maintained outside the Intel Media AI Framework deployment. ${langflow.summary}.`,
         },
       ];
       return items.filter(shownOnPlatform);

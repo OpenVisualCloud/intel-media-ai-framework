@@ -25,7 +25,7 @@ export const mockReadiness: ServiceReadiness[] = [
     name: "Langflow",
     category: "Pipeline design",
     status: "external",
-    summary: "Optional designer, not managed by the IMF deployment",
+    summary: "External designer, not managed by the Intel Media AI Framework deployment",
     integrationId: "langflow",
   },
   {
@@ -73,7 +73,7 @@ export const mockReadiness: ServiceReadiness[] = [
     status: "ready",
     serving: true,
     summary: "Relational and vector data service",
-    details: "Integration ownership is pending team confirmation.",
+    details: "Feature coming soon.",
     integrationId: "data-services",
   },
   {

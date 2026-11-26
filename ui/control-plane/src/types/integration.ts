@@ -11,7 +11,8 @@ export type IntegrationUrlKey =
   | "kubernetesDashboardUrl"
   | "pgAdminUrl"
   | "mcpSearchUrl"
-  | "mcpMediaUrl";
+  | "mcpMediaUrl"
+  | "mcpCurationUrl";
 
 export type ManagementMode = "external-dashboard" | "internal-page" | "placeholder";
 

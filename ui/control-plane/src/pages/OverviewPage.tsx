@@ -26,7 +26,10 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeader title="Overview" purpose="Manage and inspect the services that support the IMF environment." />
+      <PageHeader
+        title="Overview"
+        purpose="Manage and inspect the services that support the Intel Media AI Framework environment."
+      />
 
       <SectionCard
         title="Platform summary"
@@ -51,7 +54,7 @@ export function OverviewPage() {
 
       <SectionCard
         title="Core integrations"
-        description="Major administration destinations and IMF platform areas."
+        description="Major administration destinations and Intel Media AI Framework platform areas."
         bodyPadding
       >
         <AsyncSection state={integrations} loadingRows={4}>
@@ -78,7 +81,7 @@ export function OverviewPage() {
 
       <SectionCard
         title="Service readiness"
-        description="Component-level state across the IMF environment."
+        description="Component-level state across the Intel Media AI Framework environment."
         bodyPadding={false}
       >
         <div className="px-5 py-4">

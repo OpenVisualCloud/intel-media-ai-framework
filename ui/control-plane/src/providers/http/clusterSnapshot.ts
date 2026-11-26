@@ -9,9 +9,12 @@ import {
 } from "./httpClient";
 import {
   fetchLiteLlmHealth,
+  fetchLiteLlmMcpServers,
   fetchLiteLlmModelIds,
+  fetchLiteLlmModelModes,
   fetchLiteLlmReadiness,
   type LiteLlmHealth,
+  type LiteLlmMcpServer,
   type LiteLlmReadiness,
 } from "./liteLlmClient";
 import {
@@ -49,11 +52,16 @@ export interface ClusterSnapshot {
     readiness?: LiteLlmReadiness;
     health?: LiteLlmHealth;
     modelIds?: string[];
+    /** Configured mode per model name; models without one are absent. */
+    modelModes?: Map<string, string>;
+    /** MCP servers registered in the gateway. */
+    mcpServers?: LiteLlmMcpServer[];
     /** Why each gateway read failed, when it did. */
     errors: {
       readiness?: SourceError;
       health?: SourceError;
       models?: SourceError;
+      mcp?: SourceError;
     };
   };
   /**
@@ -152,13 +160,16 @@ async function captureSnapshot(): Promise<ClusterSnapshot> {
   const readsKubernetes = runtimeConfig.app.platformProfile === "kubernetes";
   const gatewayConfigured = Boolean(runtimeConfig.integrations.litellmUrl);
 
-  const [readiness, health, modelIds, kubernetes, ...reachabilityResults] = await Promise.allSettled([
-    gatewayConfigured ? fetchLiteLlmReadiness() : notRequested(),
-    gatewayConfigured ? fetchLiteLlmHealth() : notRequested(),
-    gatewayConfigured ? fetchLiteLlmModelIds() : notRequested(),
-    readsKubernetes ? readKubernetes() : Promise.resolve(EMPTY_READING),
-    ...REACHABILITY_TARGETS.map(probeTarget),
-  ]);
+  const [readiness, health, modelIds, modelModes, mcpServers, kubernetes, ...reachabilityResults] =
+    await Promise.allSettled([
+      gatewayConfigured ? fetchLiteLlmReadiness() : notRequested(),
+      gatewayConfigured ? fetchLiteLlmHealth() : notRequested(),
+      gatewayConfigured ? fetchLiteLlmModelIds() : notRequested(),
+      gatewayConfigured ? fetchLiteLlmModelModes() : notRequested(),
+      gatewayConfigured ? fetchLiteLlmMcpServers() : notRequested(),
+      readsKubernetes ? readKubernetes() : Promise.resolve(EMPTY_READING),
+      ...REACHABILITY_TARGETS.map(probeTarget),
+    ]);
 
   const reachability = new Map<string, ReachabilityResult>();
   reachabilityResults.forEach((result, index) => {
@@ -180,11 +191,14 @@ async function captureSnapshot(): Promise<ClusterSnapshot> {
       readiness: settled(readiness as PromiseSettledResult<LiteLlmReadiness>),
       health: settled(health as PromiseSettledResult<LiteLlmHealth>),
       modelIds: settled(modelIds as PromiseSettledResult<string[]>),
+      modelModes: settled(modelModes as PromiseSettledResult<Map<string, string>>),
+      mcpServers: settled(mcpServers as PromiseSettledResult<LiteLlmMcpServer[]>),
       errors: gatewayConfigured
         ? {
             readiness: failure(readiness),
             health: failure(health),
             models: failure(modelIds),
+            mcp: failure(mcpServers),
           }
         : {},
     },

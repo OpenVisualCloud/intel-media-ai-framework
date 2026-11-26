@@ -32,6 +32,17 @@ interface LiteLlmModelList {
   data: { id: string }[];
 }
 
+/** LiteLLM's MCP registry, as projected by the proxy. */
+export interface LiteLlmMcpServer {
+  server_id: string;
+  server_name: string;
+  alias?: string | null;
+  /** From /v1/mcp/server/health: "healthy", "unhealthy" or "unknown". */
+  health?: string;
+  /** Tools LiteLLM lists for the server; undefined when the list failed. */
+  toolCount?: number;
+}
+
 // The gateway credential is never present in the browser. The reverse proxy
 // attaches it server side to the few read-only paths it forwards.
 
@@ -46,6 +57,38 @@ export function fetchLiteLlmHealth(): Promise<LiteLlmHealth> {
 export async function fetchLiteLlmModelIds(): Promise<string[]> {
   const result = await fetchJson<LiteLlmModelList>(proxyPath("litellm", "/v1/models"));
   return result.data.map((entry) => entry.id);
+}
+
+/** Model name to its configured mode (chat, embedding, rerank, audio_transcription...). */
+export async function fetchLiteLlmModelModes(): Promise<Map<string, string>> {
+  const result = await fetchJson<{ data: { model_name?: string; model_info?: { mode?: string | null } }[] }>(
+    proxyPath("litellm", "/v1/model/info"),
+  );
+  const modes = new Map<string, string>();
+  for (const { model_name, model_info } of result.data) {
+    if (model_name && model_info?.mode && !modes.has(model_name)) modes.set(model_name, model_info.mode);
+  }
+  return modes;
+}
+
+/**
+ * MCP servers registered in LiteLLM, with health and tool counts. The server
+ * list must be readable; health and tools only refine it.
+ */
+export async function fetchLiteLlmMcpServers(): Promise<LiteLlmMcpServer[]> {
+  const [servers, health, tools] = await Promise.all([
+    fetchJson<LiteLlmMcpServer[]>(proxyPath("litellm", "/v1/mcp/server")),
+    fetchJson<{ server_id: string; status?: string }[]>(proxyPath("litellm", "/v1/mcp/server/health")).catch(
+      () => undefined,
+    ),
+    fetchJson<{ tools: { name: string }[] }>(proxyPath("litellm", "/v1/mcp/tools")).catch(() => undefined),
+  ]);
+  return servers.map((server) => ({
+    ...server,
+    health: health?.find((entry) => entry.server_id === server.server_id)?.status,
+    // LiteLLM names tools `<server_name>-<tool>`; server names cannot contain "-".
+    toolCount: tools?.tools.filter((tool) => tool.name.startsWith(`${server.server_name}-`)).length,
+  }));
 }
 
 /**

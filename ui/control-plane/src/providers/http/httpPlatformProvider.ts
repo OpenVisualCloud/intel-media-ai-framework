@@ -2,7 +2,6 @@ import type { PlatformService } from "../../services/serviceContracts";
 import type { IntegrationCardModel, ServiceReadiness } from "../../types/integration";
 import { runtimeConfig } from "../../config/runtimeConfig";
 import { ROUTES } from "../../app/routePaths";
-import { MCP_SERVERS } from "./clusterCatalog";
 import { getClusterSnapshot } from "./clusterSnapshot";
 import {
   describeModelBackends,
@@ -11,6 +10,7 @@ import {
   readProbeOnly,
   readProbedService,
   readDataService,
+  readMcpServers,
   readRay,
   langflowStatus,
   shownOnPlatform,
@@ -79,7 +79,7 @@ export function createHttpPlatformProvider(): PlatformService {
         {
           id: "langflow",
           name: "Langflow",
-          description: "Optional external pipeline designer",
+          description: "External pipeline designer",
           status: langflowStatus(),
           summary: langflow.summary,
           enabled: true,
@@ -98,8 +98,8 @@ export function createHttpPlatformProvider(): PlatformService {
           description: "Relational, vector and cache services",
           status: dataStatus,
           summary: docker
-            ? "PostgreSQL / pgvector summarised in IMF"
-            : "PostgreSQL / pgvector and Redis summarised in IMF",
+            ? "PostgreSQL / pgvector summarised in Intel Media AI Framework"
+            : "PostgreSQL / pgvector and Redis summarised in Intel Media AI Framework",
           enabled: true,
           managementMode: "internal-page",
           primaryAction: {
@@ -187,13 +187,8 @@ export function createHttpPlatformProvider(): PlatformService {
         integrationId: "litellm",
       });
 
-      for (const { id, name } of MCP_SERVERS) {
-        push({
-          id,
-          name: `MCP: ${name}`,
-          category: "Models & MCP",
-          ...readProbeOnly(snapshot, id),
-        });
+      for (const { id, name, status, summary, details } of readMcpServers(snapshot)) {
+        push({ id, name: `MCP: ${name}`, category: "Models & MCP", status, summary, details });
       }
 
       push({
@@ -209,7 +204,7 @@ export function createHttpPlatformProvider(): PlatformService {
         name: "Langflow",
         category: "Pipeline design",
         status: langflowStatus(),
-        summary: "Optional designer, not managed by the IMF deployment",
+        summary: "External designer, not managed by the Intel Media AI Framework deployment",
         details: readProbeOnly(snapshot, "langflow").summary,
         integrationId: "langflow",
       });
@@ -251,7 +246,7 @@ export function createHttpPlatformProvider(): PlatformService {
         name: "PostgreSQL / pgvector",
         category: "Data services",
         ...readDataService(snapshot, "pgvector"),
-        details: "Integration ownership is pending team confirmation.",
+        details: "Feature coming soon.",
         integrationId: "data-services",
       });
 

@@ -132,7 +132,7 @@ export function parseRuntimeConfig(raw: RawConfig): RuntimeConfig {
 
   return Object.freeze({
     app: {
-      productName: readString(raw, "IMF_PRODUCT_NAME", "IMF Control Plane"),
+      productName: readString(raw, "IMF_PRODUCT_NAME", "Control Plane"),
       environmentName: readString(raw, "IMF_ENVIRONMENT_NAME", "Development"),
       dataSourceMode,
       platformProfile: readPlatformProfile(raw, dataSourceMode),
@@ -154,6 +154,7 @@ export function parseRuntimeConfig(raw: RawConfig): RuntimeConfig {
       pgAdminUrl: readUrl(raw, "IMF_PGADMIN_URL"),
       mcpSearchUrl: readUrl(raw, "IMF_MCP_SEARCH_URL"),
       mcpMediaUrl: readUrl(raw, "IMF_MCP_MEDIA_URL"),
+      mcpCurationUrl: readUrl(raw, "IMF_MCP_CURATION_URL"),
     },
     kubernetes: readKubernetesOverrides(raw),
   });

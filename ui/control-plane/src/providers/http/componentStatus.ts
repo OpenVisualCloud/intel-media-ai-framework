@@ -1,6 +1,6 @@
 import { runtimeConfig } from "../../config/runtimeConfig";
 import type { ServiceStatus } from "../../types/status";
-import type { ComponentId } from "./clusterCatalog";
+import { MCP_SERVERS, type ComponentId } from "./clusterCatalog";
 import type { ClusterSnapshot } from "./clusterSnapshot";
 import {
   combinedStatus,
@@ -31,7 +31,7 @@ const isDocker = () => runtimeConfig.app.platformProfile === "docker";
 /**
  * Hidden, not removed: components the Docker install does not deploy. They are
  * Kubernetes-only, optional toolkit add-ons (Flowise, Langfuse), or Redis, which
- * runs but no IMF component uses. Their code stays; the Kubernetes profile shows
+ * runs but no Intel Media AI Framework component uses. Their code stays; the Kubernetes profile shows
  * them all. To show one under Docker again, delete its id here.
  */
 const HIDDEN_UNDER_DOCKER = new Set([
@@ -97,7 +97,7 @@ export function readDataService(snapshot: ClusterSnapshot, id: ComponentId): Com
       return {
         status: "unknown",
         summary:
-          "Running for the toolkit (LiteLLM starts only after it), but not used by any IMF component. Not checked: the control plane probes HTTP endpoints only.",
+          "Running for the toolkit (LiteLLM starts only after it), but not used by any Intel Media AI Framework component. Not checked: the control plane probes HTTP endpoints only.",
       };
     }
     return {
@@ -141,8 +141,59 @@ export function readProbeOnly(snapshot: ClusterSnapshot, probeId: string): Compo
   };
 }
 
+export interface McpServerReading extends ComponentReading {
+  id: string;
+  name: string;
+  toolCount?: number;
+}
+
 /**
- * Langflow is not part of the IMF deployment, so a configured Langflow is
+ * MCP servers: those registered in LiteLLM (the path agents use), plus any
+ * shipped server with a URL that LiteLLM does not list. LiteLLM's health check
+ * decides the status; the direct /health probe is the fallback.
+ */
+export function readMcpServers(snapshot: ClusterSnapshot): McpServerReading[] {
+  const { configured, mcpServers, errors } = snapshot.liteLlm;
+  const probe = (id: string, urlKey: (typeof MCP_SERVERS)[number]["urlKey"]) =>
+    runtimeConfig.integrations[urlKey] ? readProbeOnly(snapshot, id) : undefined;
+
+  const readings: McpServerReading[] = (mcpServers ?? []).map((server) => {
+    const known = MCP_SERVERS.find((entry) => entry.litellmName === server.server_name);
+    const direct = known && probe(known.id, known.urlKey);
+    const reading: ComponentReading =
+      server.health === "healthy"
+        ? { status: "ready", summary: "Healthy, checked through LiteLLM" }
+        : server.health === "unhealthy"
+          ? { status: "unavailable", summary: "LiteLLM health check failed" }
+          : (direct ?? { status: "unknown", summary: "LiteLLM could not report its health" });
+    return {
+      id: known?.id ?? `mcp-${server.server_name}`,
+      name: known?.name ?? (server.alias || server.server_name),
+      toolCount: server.toolCount,
+      ...reading,
+      details: direct ? `Direct check: ${direct.summary}` : undefined,
+    };
+  });
+
+  for (const known of MCP_SERVERS) {
+    const direct = probe(known.id, known.urlKey);
+    if (!direct || readings.some((reading) => reading.id === known.id)) continue;
+    readings.push({
+      id: known.id,
+      name: known.name,
+      ...direct,
+      details: mcpServers
+        ? "Not registered in LiteLLM"
+        : configured
+          ? `LiteLLM's MCP list could not be read (${explainGatewayError(errors.mcp)})`
+          : undefined,
+    });
+  }
+  return readings;
+}
+
+/**
+ * Langflow is not part of the Intel Media AI Framework deployment, so a configured Langflow is
  * External whatever the probe says; the probe only refines the summary.
  */
 export function langflowStatus(): ServiceStatus {

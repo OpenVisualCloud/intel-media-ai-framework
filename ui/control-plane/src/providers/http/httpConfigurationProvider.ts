@@ -14,6 +14,7 @@ import { getClusterSnapshot, type ClusterSnapshot } from "./clusterSnapshot";
 import {
   readDataService,
   readGateway,
+  readMcpServers,
   readProbeOnly,
   readProbedService,
   readRay,
@@ -63,7 +64,7 @@ function buildComponents(snapshot: ClusterSnapshot): ComponentEnablement[] {
       id: "langflow",
       name: "Langflow",
       status: langflowStatus(),
-      note: "Optional designer managed outside the IMF deployment",
+      note: "External designer managed outside the Intel Media AI Framework deployment",
     },
     { id: "ray", name: "Ray", status: readRay(snapshot).status },
     {
@@ -85,7 +86,7 @@ function buildComponents(snapshot: ClusterSnapshot): ComponentEnablement[] {
       id: "postgresql",
       name: "PostgreSQL / pgvector",
       status: readDataService(snapshot, "pgvector").status,
-      note: "Topology pending team confirmation",
+      note: "Feature coming soon.",
     },
     {
       id: "redis",
@@ -97,10 +98,10 @@ function buildComponents(snapshot: ClusterSnapshot): ComponentEnablement[] {
       name: "pgAdmin",
       status: readProbeOnly(snapshot, "pgadmin").status,
     },
-    ...MCP_SERVERS.map(({ id, name }) => ({
+    ...readMcpServers(snapshot).map(({ id, name, status }) => ({
       id,
       name: `MCP: ${name}`,
-      status: readProbeOnly(snapshot, id).status,
+      status,
     })),
   ];
 
@@ -214,7 +215,7 @@ export function createHttpConfigurationProvider(): ConfigurationService {
         endpoints: ENDPOINTS.filter(shownOnPlatform),
         credentials: buildCredentials(snapshot),
         sourceFiles: SOURCE_FILES.filter(shownOnPlatform),
-        installationNote: "Installation and update actions are planned for a later milestone.",
+        installationNote: "Feature coming soon.",
       };
     },
   };

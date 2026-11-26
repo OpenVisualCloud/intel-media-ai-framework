@@ -29,7 +29,7 @@ function Header() {
         <span className="text-base font-semibold tracking-tight text-[var(--color-ink)]">
           {runtimeConfig.app.productName}
         </span>
-        <span className="text-xs text-[var(--color-ink-muted)]">Intel Media Framework</span>
+        <span className="text-xs text-[var(--color-ink-muted)]">Intel® Media AI Framework</span>
       </div>
       <div className="flex items-center gap-2 text-xs">
         {isLive ? <RefreshButton /> : null}

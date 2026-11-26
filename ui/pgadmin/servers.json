@@ -2,7 +2,7 @@
   "Servers": {
     "1": {
       "Name": "agentic-postgres",
-      "Group": "IMF",
+      "Group": "Intel Media AI Framework",
       "Host": "127.0.0.1",
       "Port": 5432,
       "MaintenanceDB": "postgres",

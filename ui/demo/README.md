@@ -1,0 +1,97 @@
+# Intel® Media AI Framework Video Intelligence Demo
+
+Demo UI for the Intel® Media AI Framework: chat with the default
+Langflow flow to index the workspace video and search it, and watch the
+frames, search hits and execution trace as the run progresses.
+React + TypeScript + Tailwind CSS + Vite.
+
+The UI does no video processing or inference itself. The flow
+(`Default_Media_Curation_Flow`) calls the MCP servers through LiteLLM; the UI
+reads what they produce.
+
+## Run
+
+`installation.sh` (step 12, when Langflow is installed) writes `.env` and starts
+the container at `http://127.0.0.1:5173`. To do it by hand:
+
+```bash
+cp .env.example .env          # then fill in the keys, see below
+docker compose up -d --build  # http://127.0.0.1:5173
+```
+
+After editing `.env`, apply it with `docker compose up -d`.
+
+The container uses the host network: it reaches Langflow, LiteLLM and Postgres
+on the host's loopback, and listens on `127.0.0.1` only (it has no login). Reach
+it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
+media-processing workspace read-only at `/workspace`
+(`MEDIA_WORKSPACE_HOST_PATH`, default `../../mcp-servers/media-processing/.workspace`).
+
+For development (Node 20.19+ or 22.12+):
+
+```bash
+npm ci
+npm run dev                   # same routes and proxy as the container
+```
+
+## Configuration
+
+`.env` is read server-side only (`vite.config.ts`, `vite-demo-server.ts`);
+nothing in it reaches browser code. See `.env.example`.
+
+| Key | Used for |
+| --- | --- |
+| `LANGFLOW_URL`, `LANGFLOW_FLOW_ID`, `LANGFLOW_API_KEY` | the chat: the flow to run, and the `x-api-key` the proxy injects |
+| `LITELLM_URL`, `LITELLM_API_KEY` | the Models table |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | the Frames and Curation JSON panels (read-only session) |
+| `DEMO_TENANT` | the tenant the MCP servers index under (`MEDIA_MCP_TENANT_ID`) |
+| `WORKSPACE_DIR` | input video and frame images; set to `/workspace` in the container |
+
+`installation.sh` rewrites the flow ID, both API keys, the Postgres password
+and the tenant on every run. It creates a Langflow API key named `imf-demo-ui`
+only when the stored one stops working.
+
+## How it works
+
+Server routes (`vite-demo-server.ts`, mounted on both `vite` and
+`vite preview`):
+
+| Route | Source |
+| --- | --- |
+| `/langflow/run`, `/langflow/flow`, `/langflow/traces` | proxied to Langflow with the API key (`vite.config.ts`) |
+| `/frames/list?since=<ms>` | `fusion_chunk` rows of type `video_frame`: those indexed since the query was sent, else the latest curation job's |
+| `/frames/img/<artifact_id>.jpg` | `<workspace>/artifacts/frames/` |
+| `/video/info`, `/video/file` | the newest `.mp4` in `<workspace>/inputs/` (range requests supported) |
+| `/models` | LiteLLM `/v1/model/info`: every model and its mode |
+
+Search results come from the `search` tool's output. Langflow has no single
+place for a tool's return value: it arrives in the stream's tool log events
+and in the execution trace. `src/api/payload.ts` scans every source, unwrapping
+JSON-in-a-string and Python `repr` layers, and `src/api/search.ts` recognises
+hits by shape (a caption plus a score). A frame hit's `chunk_id`
+(`frame:<artifact_id>`) names its thumbnail directly.
+
+```text
+src/
+├── api/langflow.ts     # runs the flow (streamed) and assembles the result
+├── api/payload.ts      # shape-based scanning of Langflow payloads
+├── api/search.ts       # search hits from the tool output
+├── api/traces.ts       # execution trace -> span tree
+├── api/frames.ts, video.ts
+├── components/         # one component per panel
+├── workspace/          # dockable panel layout
+├── types/demo.ts       # UI-owned data types
+└── App.tsx             # demo session state
+vite-demo-server.ts     # server routes above
+vite.config.ts          # env and Langflow proxy
+```
+
+## Limitations
+
+- `vite preview` is a development-grade server. Keep it on loopback.
+- Frames for the current run are matched by time (`since`), comparing the
+  browser's clock with Postgres's. That is exact only while both run on one host.
+- The Models table lists every LiteLLM model, not only the ones the flow uses.
+- The execution panel needs Langflow tracing. Without it, search hits still
+  come from the stream; a search whose output cannot be read is reported in
+  the panel rather than shown as empty.

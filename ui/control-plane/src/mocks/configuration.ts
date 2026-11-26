@@ -13,7 +13,7 @@ export const mockComponentEnablement: ComponentEnablement[] = [
     id: "langflow",
     name: "Langflow",
     state: "external",
-    note: "Optional designer managed outside the IMF deployment",
+    note: "External designer managed outside the Intel Media AI Framework deployment",
   },
   { id: "ray", name: "Ray", state: "enabled" },
   { id: "grafana", name: "Grafana", state: "enabled" },
@@ -28,7 +28,7 @@ export const mockComponentEnablement: ComponentEnablement[] = [
     id: "postgresql",
     name: "PostgreSQL / pgvector",
     state: "enabled",
-    note: "Topology pending team confirmation",
+    note: "Feature coming soon.",
   },
   { id: "redis", name: "Redis", state: "enabled" },
   { id: "pgadmin", name: "pgAdmin", state: "not-configured" },
@@ -113,4 +113,4 @@ export const mockSourceFiles: SourceFilePreview[] = [
 
 export const mockDeploymentMode = "Single-node Kubernetes";
 export const mockConfigurationSource = "Repository configuration files";
-export const mockInstallationNote = "Installation and update actions are planned for a later milestone.";
+export const mockInstallationNote = "Feature coming soon.";

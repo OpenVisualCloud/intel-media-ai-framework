@@ -1,0 +1,12 @@
+# Never send local configuration or credentials into the build context.
+.env
+.env.*
+!.env.example
+*.local
+
+node_modules
+dist
+demo_golden
+*.log
+.vscode
+.idea

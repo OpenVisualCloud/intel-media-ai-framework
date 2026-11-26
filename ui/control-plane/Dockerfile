@@ -1,4 +1,4 @@
-# IMF Control Plane image.
+# Intel Media AI Framework Control Plane image.
 #
 # Serves the built UI and the control plane's serving layer (/config.json,
 # /proxy, /k8s) with `vite preview`, which applies the same allowlist, key

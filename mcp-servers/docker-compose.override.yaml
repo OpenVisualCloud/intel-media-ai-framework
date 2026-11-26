@@ -1,4 +1,4 @@
-# IMF wiring, loaded automatically by `docker compose` and up.sh in this folder. installation.sh needs it:
+# Intel Media AI Framework wiring, loaded automatically by `docker compose` and up.sh in this folder. installation.sh needs it:
 # the search index lives in the Enterprise Agent Toolkit's Postgres (agentic-postgres, database agentdb)
 # instead of the bundled pgvector-db, and both servers join the toolkit's network to reach LiteLLM by name.
 # It needs the toolkit running (network docker_agentic-net) and Compose >= 2.24.4.

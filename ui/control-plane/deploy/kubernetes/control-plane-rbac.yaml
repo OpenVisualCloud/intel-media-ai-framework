@@ -1,4 +1,4 @@
-# Read-only identity for the IMF Control Plane (kubernetes profile).
+# Read-only identity for the Intel Media AI Framework Control Plane (kubernetes profile).
 #
 # Grants list access to the only resources the control plane reads. No get,
 # watch, secrets, configmaps or write verbs. Apply with:

@@ -28,11 +28,11 @@ function DesignerSection({ designer }: { designer: DesignerIntegration }) {
         items={[
           {
             label: "Role",
-            value: isPrimary ? "Primary IMF designer" : "Optional external designer",
+            value: isPrimary ? "Primary Intel Media AI Framework designer" : "External designer",
           },
           {
             label: "Management",
-            value: designer.ownership === "external" ? "External / unmanaged" : "IMF managed",
+            value: designer.ownership === "external" ? "External / unmanaged" : "Intel Media AI Framework managed",
           },
           { label: "Status", value: <StatusBadge status={designer.status} /> },
         ]}
@@ -50,7 +50,7 @@ export function PipelineDesignerPage() {
     <>
       <PageHeader
         title="Pipeline Designer"
-        purpose="Open the supported pipeline-design workspaces used with this IMF environment."
+        purpose="Open the supported pipeline-design workspaces used with this Intel Media AI Framework environment."
       />
 
       <AsyncSection state={designers} loadingRows={4}>

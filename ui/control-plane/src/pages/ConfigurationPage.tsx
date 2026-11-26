@@ -42,7 +42,7 @@ export function ConfigurationPage() {
     <>
       <PageHeader
         title="Configuration"
-        purpose="Preview the configuration that drives IMF integrations. Changes are not applied in UI V0."
+        purpose="Preview the configuration that drives Intel Media AI Framework integrations. Changes are not applied in UI V0."
         status={
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] ring-1 ring-inset ring-[var(--color-line)]">
             Read-only preview

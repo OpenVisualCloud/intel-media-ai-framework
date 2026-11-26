@@ -1,6 +1,6 @@
 import type { ServiceStatus } from "./status";
 
-export type ModelCapability = "LLM" | "Embedding" | "Reranker" | "Router";
+export type ModelCapability = "LLM" | "Embedding" | "Reranker" | "Audio" | "Router";
 
 export interface ModelSummary {
   id: string;
@@ -27,13 +27,13 @@ export interface McpServerSummary {
   name: string;
   status: ServiceStatus;
   summary?: string;
-  /** Unknown when the tool list is not read, as in the live provider. */
+  /** Unknown when the tool list could not be read, or the server is not in LiteLLM. */
   toolCount?: number;
 }
 
 export interface McpSummary {
   status: ServiceStatus;
-  /** The servers configured by URL. No registry or discovery is implemented. */
+  /** Servers registered in LiteLLM, plus shipped servers configured by URL. */
   servers: McpServerSummary[];
   /** Where MCP is administered today. */
   managementSurface: string;
