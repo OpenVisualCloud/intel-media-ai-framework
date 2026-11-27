@@ -23,4 +23,6 @@ select = [
 max-complexity = 15
 
 [lint.isort]
-known-first-party = ["media_mcp", "search", "curation", "acquisition", "publication", "scripts", "examples", "maif_tests"]
+known-first-party = [
+    "media_mcp", "search", "curation", "acquisition", "publication", "scripts", "examples", "maif_tests", "maif_bench",
+]

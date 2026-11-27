@@ -1,0 +1,61 @@
+# The product names maif_bench relies on (from #14's contracts.yaml): the compose projects whose running containers
+# are "the stack", each service's role and /metrics path, and the metric and call-log names, current first, with
+# the alternatives other product branches use. stack.load_contracts parses it.
+
+# The toolkit's compose project is `docker`; its vLLM services are generated per model pick (`vllm-<slug>`).
+projects: [mcp-servers, imf-langflow, imf-control-plane, imf-demo-ui, imf-pgadmin, docker]
+# #14's benchmark container; open_run refuses while one runs.
+bench_project: imf-bench
+
+# First match wins; `service` may be a glob. A service without `metrics` has no counters (W2 cannot see it).
+services:
+  - { service: "vllm-*whisper*", project: docker, role: asr, metrics: /metrics }
+  - { service: "vllm-*rerank*", project: docker, role: rerank, metrics: /metrics }
+  - { service: "vllm-*bge-m3*", project: docker, role: embed, metrics: /metrics }
+  - { service: "vllm-*embed*", project: docker, role: embed, metrics: /metrics }
+  - { service: "vllm-*", project: docker, role: llm, metrics: /metrics }
+  # Florence-2's /metrics comes with the installer change of this branch.
+  - { service: florence2-base, project: docker, role: vision, metrics: /metrics }
+  - { service: litellm, project: docker, role: gateway }
+  - { service: postgres, project: docker, role: db }
+  - { service: redis, project: docker, role: db }
+  - { service: media-processing, project: mcp-servers, role: processing }
+  - { service: media-curation, project: mcp-servers, role: curation }
+  - { service: video-curation-search, project: mcp-servers, role: search }
+  - { service: pgvector-db, project: mcp-servers, role: db }
+  - { service: langflow, project: imf-langflow, role: flow }
+  - { service: control-plane, project: imf-control-plane, role: ui }
+  - { service: demo-ui, project: imf-demo-ui, role: ui }
+  - { service: pgadmin, project: imf-pgadmin, role: ui }
+
+engine_port: 8000/tcp
+# Product env naming each role's model (read from media-processing and video-curation-search).
+model_env:
+  vision: MEDIA_MCP_INFERENCE_VISION_MODEL
+  asr: MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL
+  embed: EMBEDDING_MODEL
+  rerank: RERANK_MODEL
+
+names:
+  requests-success: [vllm:request_success_total, vllm:request_success]
+  requests-running: [vllm:num_requests_running]
+  requests-waiting: [vllm:num_requests_waiting]
+  prompt-tokens: [vllm:prompt_tokens_total]
+  generation-tokens: [vllm:generation_tokens_total]
+  prefix-cache-hits: [vllm:prefix_cache_hits_total, vllm:prefix_cache_hits]
+  mm-cache-hits: [vllm:mm_cache_hits_total, vllm:mm_cache_hits]
+  queue-time: [vllm:request_queue_time_seconds_sum]
+  prefill-time: [vllm:request_prefill_time_seconds_sum]
+  decode-time: [vllm:request_decode_time_seconds_sum]
+  ttft-sum: [vllm:time_to_first_token_seconds_sum]
+  ttft-count: [vllm:time_to_first_token_seconds_count]
+  itl-sum: [vllm:inter_token_latency_seconds_sum, vllm:time_per_output_token_seconds_sum]
+  itl-count: [vllm:inter_token_latency_seconds_count, vllm:time_per_output_token_seconds_count]
+
+# One CURATION_CALL_LOG line per upstream call (media-curation src/curation/calllog.py); times are monotonic ns.
+call_log: { event: upstream_call, job: job, stage: stage, tool: tool, start: t_start, end: t_end, status: status }
+# The product features the suite requires (manifest.py reads them): the call log is media-curation's env;
+# IMF_DETERMINISTIC=1 gives the sampling engines this argument; Florence-2 /metrics answers on the vision engine.
+call_log_env: CURATION_CALL_LOG
+deterministic_arg: --override-generation-config
+deterministic_roles: [llm, vision, asr]

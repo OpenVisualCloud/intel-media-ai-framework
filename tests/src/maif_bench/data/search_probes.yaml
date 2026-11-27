@@ -1,0 +1,76 @@
+# DRAFT, awaiting user sign-off. Do not treat as final gold data.
+#
+# Search probes for QLT-04 (retrieval): 12 queries, each with the clip intervals (seconds on the 90.125 s clip's
+# timeline) where a correct answer lies. A probe is a HIT when any of the top 5 results overlaps any gold interval
+# (the whole probe counts once). `critical: true` marks the probes the improved arm must not lose (gate G2).
+#
+# Basis. Visual gold follows the clip's shot cuts, detected with ffmpeg (`select='gt(scene,0.10)'`; the same 16
+# cuts at 0.25: 4.46 9.92 14.08 19.38 22.13 24.83 32.42 35.42 38.21 42.42 56.71 59.88 74.92 79.92 83.29 85.79 s)
+# and checked by eye on 2 frames/s contact sheets of the whole clip; intervals end about 0.1 s past a cut. Speech
+# gold comes from the film's published English subtitles (TOS-en.srt shifted by -60 s) and the verified transcript.
+#
+# For the user to check: (1) is each query something a person would ask, (2) does each interval hold
+# (play the clip with the subtitles), (3) the choice of the four critical probes.
+status: draft
+note: Intervals checked against the detected shot cuts and 2 fps contact sheets (2026-11-20); awaiting the user's sign-off.
+probes:
+  - id: P01
+    query: a man with a round camera device over one eye looking at a brain
+    gold: [[0.0, 4.6]]
+    critical: false
+    basis: shot 0-4.46 s (a man, a pink-lit brain, an eye device); the title fades in from the cut at 4.46 s
+  - id: P02
+    query: the title card "Tears of Steel" on a black background
+    gold: [[4.4, 10.0]]
+    critical: true
+    basis: title shot 4.46-9.92 s (fades in, readable from about 5.5 s); cut to the skyline at 9.92 s
+  - id: P03
+    query: foggy old city skyline with a church tower and giant machinery
+    gold: [[9.9, 14.2]]
+    critical: false
+    basis: shot 9.92-14.08 s (tower with a docked airship platform, smoke); cut to the bell-tower interior at 14.08 s
+  - id: P04
+    query: a hand holding a newspaper with the headline "Roboticist creates killer robots"
+    gold: [[19.3, 22.2]]
+    critical: true
+    basis: shot 19.38-22.13 s; the sniper in profile follows
+  - id: P05
+    query: extreme close-up of the sniper's eye behind the rifle scope
+    gold: [[32.3, 35.5]]
+    critical: false
+    basis: shot 32.42-35.42 s (the sniper is a man; the draft said a woman); scope views of the vessel on both sides
+  - id: P06
+    query: a large flying vessel with many spotlights seen through a circular scope
+    gold: [[24.7, 32.5], [35.3, 38.3], [42.3, 56.8]]
+    critical: false
+    basis: scope shots 24.83-32.42, 35.42-38.21 and 42.42-56.71 s; 38.21-42.42 s is the old man lying, not a scope view
+  - id: P07
+    query: someone says "This is pretty freaky"
+    gold: [[0.8, 5.1]]
+    critical: false
+    basis: transcript segment 0.812-5.052 s; subtitle cue at film 61-63 s (clip 1-3 s)
+  - id: P08
+    query: the flying vessel tilting and falling with debris over the rooftops
+    gold: [[52.0, 56.8]]
+    critical: false
+    basis: end of the scope shot 42.42-56.71 s; the vessel tilts from about 52.5 s and drops out of view
+  - id: P09
+    query: a grey-haired man holding his sore shoulder and wincing
+    gold: [[67.0, 71.5]]
+    critical: false
+    basis: shot 59.88-74.92 s; he clutches his shoulder from about 67.5 s to 70.5 s
+  - id: P10
+    query: the sniper drinking from a yellow Mango juice carton
+    gold: [[85.7, 90.125]]
+    critical: true
+    basis: shot 85.79 s to the end; the carton is in view for the whole shot, drinking from about 87 s (checklist f12)
+  - id: P11
+    query: someone says "It's not my fault, you know"
+    gold: [[76.0, 78.5]]
+    critical: true
+    basis: transcript 76.912-78.412 s; subtitle cue at film 136-138 s (clip 76-78 s), during the wide shot 74.92-79.92 s
+  - id: P12
+    query: someone says "I heard you guys talking last night"
+    gold: [[70.5, 73.6]]
+    critical: false
+    basis: subtitle cue at film 131-133 s (clip 71-73 s); the transcript segment runs 60.812-73.612 s

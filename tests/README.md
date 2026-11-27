@@ -11,6 +11,7 @@ against the services `./installation.sh` deployed.
 | `scenarios/e2e/` | End-to-end journeys: stack health, media processing, curation and search, the agent |
 | `scenarios/conftest.py` | Loads `maif_tests.plugin` for every suite under `scenarios/` (more suites go next to `e2e/`) |
 | `src/maif_tests/` | The harness: configuration, clients, media staging, waits, assertion helpers, pytest plugin |
+| `scenarios/bench/`, `src/maif_bench/` | The benchmarks and their measuring library: [docs/benchmarks.md](docs/benchmarks.md) |
 | `selftests/` | Offline tests of the harness itself, run by `./check.sh --test`; they need no stack |
 
 ## Running

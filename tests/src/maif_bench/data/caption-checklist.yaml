@@ -1,0 +1,297 @@
+# DRAFT, awaiting user sign-off. Do not treat as final gold data.
+#
+# Caption checklist for QLT-05 (caption accuracy): 30 Tears of Steel frames, the items written before any caption
+# existed (opt/q1/checklist.json, 86 essential "E" and the minor "m" items), plus the keyword groups of the rule
+# scorer. The 6 basketball frames of q1 are dropped (their licence is unknown).
+#
+# An item is covered when EVERY group in `groups` has at least one keyword in the caption (AND over groups, OR
+# within a group). A keyword matches at a word start, case-insensitively, so "rope" also hits "ropes" and "man"
+# does not hit "mangled"; a multi-word keyword needs those words in order. Keywords are meant to be the words
+# a faithful caption would use for the item, not words copied from any model's output.
+#
+# `t_s` is the label q1 used (seconds in the 3-minute extract, which is the film from second 60); the frame
+# really shown is at t_s - 0.79 s (measured on the sampler's frames). `imf-bench fetch-media` extracts the frames at
+# film time 60 + t_s - 0.79 from the official release; frames f13..f30 lie beyond the 90 s clip, in the film
+# 156..237 s.
+#
+# For the user to check: (1) the E/m weights (unchanged from q1), (2) each item's groups: are they too loose (a wrong
+# caption passes) or too strict (a right one fails)? (3) the descriptions.
+status: draft
+note: Drafted from opt/q1/checklist.json; keyword groups tuned once against opt/q1/raw for the offline validation (see the unit test).
+frames:
+  - id: f01
+    t_s: 3
+    desc: "Extreme close-up: a man peers over a human brain; a circular glowing lens device over his eye; reddish/pink light"
+    items:
+      - {item: "a man (face close-up) looking at / examining something", weight: E, groups: [[man, person, male, guy, scientist]]}
+      - {item: "a human brain (or brain model) in the foreground", weight: E, groups: [[brain]]}
+      - {item: "a circular lens / eyepiece device over one eye", weight: E, groups: [[lens, eyepiece, goggle, monocle, device, scope, camera, circular, eye patch, glasses, headset, visor], [eye]]}
+      - {item: "hand(s) holding a small tool / working", weight: m, groups: [[hand, finger, tool, tweezers, instrument]]}
+      - {item: "pink/red lighting or glowing curved light arcs", weight: m, groups: [[pink, red, magenta, purple, orange, glow, arc, curved]]}
+  - id: f02
+    t_s: 9
+    desc: "Title card: silver text on black"
+    items:
+      - {item: "on-screen text 'TEARS OF STEEL'", weight: E, text: true, groups: [["tears of steel"]]}
+      - {item: "black / dark plain background", weight: E, groups: [[black, dark]]}
+      - {item: "white / silver / metallic lettering", weight: m, groups: [[white, silver, metallic, grey, gray, chrome, steel-colored]]}
+  - id: f03
+    t_s: 12
+    desc: "Wide shot of a foggy old city skyline with a church tower and a huge dark mechanical structure"
+    items:
+      - {item: "city skyline / rooftops of old buildings", weight: E, groups: [[skyline, cityscape, city, rooftop, buildings, town, houses]]}
+      - {item: "tall church/clock tower or spire", weight: E, groups: [[tower, church, spire, steeple, cathedral, clock, minaret]]}
+      - {item: "large dark industrial / mechanical structure among the buildings", weight: E, groups: [[machine, mechanical, industrial, robot, crane, structure, factory, engine, apparatus, rig]]}
+      - {item: "overcast, foggy or smoky sky (smoke plume)", weight: m, groups: [[fog, smoke, mist, haze, overcast, cloud, smog, hazy, gray sky, grey sky]]}
+      - {item: "platform attached to the tower / cranes or masts", weight: m, groups: [[platform, crane, mast, scaffold, antenna, pole, gantry]]}
+  - id: f04
+    t_s: 17
+    desc: "Dark bell-tower interior; through ropes and bells, a person crouches with a rifle at a balustrade; another lies on the floor"
+    items:
+      - {item: "dark / dim interior", weight: E, groups: [[dark, dim, shadow, gloom, low light, low-light, dimly]]}
+      - {item: "large hanging bells", weight: E, groups: [[bell]]}
+      - {item: "a person crouched aiming a rifle at a railing", weight: E, groups: [[rifle, sniper, gun, weapon, firearm], [aim, crouch, kneel, point, hold, rest, position, lie]]}
+      - {item: "a person lying on the floor / bedding", weight: m, groups: [[lying, lies, laying, reclin, sleeping, prone, bedding, mattress, blanket, on the floor, on the ground]]}
+      - {item: "ropes / cables hanging", weight: m, groups: [[rope, cable, cord, string, chain, wire]]}
+      - {item: "balustrade with foggy view outside", weight: m, groups: [[balustrade, railing, balcony, banister, parapet, ledge, window, opening, arch], [fog, mist, haze, outside, smok, gray, grey, cloud, sky, view]]}
+  - id: f05
+    t_s: 21
+    desc: "Close-up of a newspaper lying over a gray-haired person; a hand holds it"
+    items:
+      - {item: "a newspaper", weight: E, groups: [[newspaper, newsprint, paper, headline, tabloid, gazette]]}
+      - {item: "headline text 'ROBOTICIST CREATES KILLER ROBOTS'", weight: E, text: true, groups: [["killer robots", "creates killer", roboticist]]}
+      - {item: "a hand holding / resting on the newspaper", weight: E, groups: [[hand, finger, hold, grip, grasp]]}
+      - {item: "masthead 'De Amsterdammer'", weight: m, text: true, groups: [["amsterdammer", "de amsterdam"]]}
+      - {item: "gray hair of a person under the paper (paper covering a face)", weight: m, groups: [[hair, head, person, man, face, bald, gray, grey, elderly, old man]]}
+      - {item: "blanket / fabric underneath", weight: m, groups: [[blanket, fabric, cloth, sheet, bedding, textile, clothing, jacket, coat, quilt]]}
+  - id: f06
+    t_s: 24
+    desc: "Profile of a man aiming a large scoped rifle on a bipod between stone balusters, foggy background"
+    items:
+      - {item: "a man aiming / looking through the scope of a rifle", weight: E, groups: [[man, person, sniper, soldier, shooter, marksman, figure, male, guy], [aim, scope, look, sight, point, peer, hold, crouch]]}
+      - {item: "a large rifle with a scope", weight: E, groups: [[rifle, sniper, gun, firearm, weapon], [scope, sight, optic, large, long, telescop]]}
+      - {item: "stone balusters / balcony railing", weight: m, groups: [[baluster, balustrade, railing, pillar, column, balcony, banister, parapet, stone, ledge, wall]]}
+      - {item: "dark padded jacket", weight: m, groups: [[jacket, coat, vest, padded, clothing, parka, hoodie, puffer, dark clothing, armor]]}
+      - {item: "foggy / misty background", weight: m, groups: [[fog, mist, haze, blur, gray, grey, hazy, overcast, smok, out of focus]]}
+      - {item: "bipod / candle", weight: m, groups: [[bipod, candle, tripod, stand, flame, light]]}
+  - id: f07
+    t_s: 29
+    desc: "View through a circular scope: a large mechanical vessel with many clustered lamps on masts, dark surround"
+    items:
+      - {item: "circular scope / telescope view (dark vignette)", weight: E, groups: [[scope, telescope, binocular, circular, circle, round, vignette, porthole, lens, peephole, crosshair, viewfinder]]}
+      - {item: "large mechanical vehicle / vessel / machine", weight: E, groups: [[vessel, vehicle, machine, mechanical, ship, spacecraft, airship, craft, robot, structure, tower, device, aircraft, rig, apparatus, engine]]}
+      - {item: "many spotlights / lamps mounted on poles", weight: E, groups: [[light, lamp, spotlight, searchlight, floodlight, bulb, lantern, beacon, glow]]}
+      - {item: "metal framework / cage / pipes", weight: m, groups: [[framework, frame, cage, pipe, scaffold, metal, girder, truss, lattice, tube, structure, grid, steel, wire, pole, mast]]}
+      - {item: "dark, blue-gray tones", weight: m, groups: [[dark, blue, gray, grey, night, dim, black, shadow, muted, monochrom]]}
+  - id: f08
+    t_s: 42
+    desc: "A gray-haired older man lies on his back in the foreground; behind him a man aims a scoped rifle over a balustrade; candles"
+    items:
+      - {item: "an older gray-haired man lying down / resting on his back", weight: E, groups: [[lying, lies, laid, laying, reclin, resting, sleeping, on his back, supine, prone, lays], [man, person, male, elderly, figure, guy, gray, grey, white-haired, older]]}
+      - {item: "a second person aiming a rifle in the background", weight: E, groups: [[rifle, sniper, gun, weapon, firearm, scope], [aim, point, hold, behind, background, kneel, crouch, behind him, shoot, position, rest]]}
+      - {item: "lit candles", weight: m, groups: [[candle]]}
+      - {item: "stone balustrade / railing", weight: m, groups: [[balustrade, railing, balcony, baluster, stone, pillar, column, ledge, parapet, wall]]}
+      - {item: "hanging rope in the foreground", weight: m, groups: [[rope, cord, cable, string, hanging]]}
+      - {item: "plaid shirt / jacket, hand on chest", weight: m, groups: [[plaid, checked, flannel, shirt, jacket, tartan, coat, clothing, hand on]]}
+  - id: f09
+    t_s: 50
+    desc: "Through a circular scope: a big flying vessel with bright lights hovers over city rooftops in fog"
+    items:
+      - {item: "circular scope / telescope view", weight: E, groups: [[scope, telescope, binocular, circular, circle, round, vignette, porthole, lens, peephole, crosshair, viewfinder]]}
+      - {item: "large flying vessel / airship / machine with bright lights", weight: E, groups: [[vessel, airship, spaceship, spacecraft, ship, craft, aircraft, zeppelin, blimp, drone, machine, robot, vehicle, helicopter, structure, hovering, flying, floating], [light, lamp, spotlight, glow, bright, illuminat, beam, lit]]}
+      - {item: "hovering above city rooftops / buildings", weight: E, groups: [[rooftop, roof, building, city, skyline, town, houses, cityscape, urban, street, tower], [hover, above, over, flying, float, fly, loom, hang, suspend, in the sky, sky, overlook]]}
+      - {item: "foggy sky", weight: m, groups: [[fog, mist, haze, cloud, smok, overcast, gray, grey, hazy, sky]]}
+      - {item: "robotic arms / figures on the vessel", weight: m, groups: [[robot, arm, figure, humanoid, mechanical arm, statue, silhouette, crew, soldier, person, people, tentacle]]}
+  - id: f10
+    t_s: 67
+    desc: "A gray-haired bearded man in a plaid jacket leans/gets up; a man aims a rifle behind him at a balustrade; candles"
+    items:
+      - {item: "a gray-haired bearded man in a plaid/checked jacket", weight: E, groups: [[man, person, male, guy, figure, elderly], [gray, grey, white, beard, plaid, checked, flannel, tartan, jacket, shirt]]}
+      - {item: "he is bending / getting up / leaning (not standing still)", weight: m, groups: [[bend, bent, lean, getting up, rising, rises, stand, crouch, stoop, motion, move, rise, sit, reach, lift]]}
+      - {item: "a second person with a rifle in the background", weight: E, groups: [[rifle, sniper, gun, weapon, firearm, scope], [behind, background, aim, kneel, crouch, point, hold, shoot, position]]}
+      - {item: "stone balustrade, fog outside", weight: m, groups: [[balustrade, railing, balcony, baluster, stone, pillar, column, ledge, parapet, fog, mist, haze, wall]]}
+      - {item: "candles in bottles", weight: m, groups: [[candle, bottle, flame, lantern, glass]]}
+      - {item: "hanging rope / pillar", weight: m, groups: [[rope, pillar, column, cord, cable, pole, post, beam, hanging]]}
+  - id: f11
+    t_s: 78
+    desc: "Dim tower interior: a gray-haired man sits on a raised ledge, coiled ropes on the floor; a rifleman behind; foggy balustrade"
+    items:
+      - {item: "dim / dark interior", weight: E, groups: [[dark, dim, shadow, gloom, low light, low-light, dimly, interior, indoor, room, tower]]}
+      - {item: "a man sitting on a ledge / platform", weight: E, groups: [[sit, seated, perched, squat, crouch, rest], [man, person, male, guy, figure, elderly, gray, grey]]}
+      - {item: "coiled ropes / hoses on the floor", weight: m, groups: [[rope, hose, cable, coil, cord, wire, pipe, line]]}
+      - {item: "a second person with a rifle in the background", weight: m, groups: [[rifle, sniper, gun, weapon, firearm, scope], [behind, background, aim, kneel, crouch, point, hold, shoot, position, stand, figure]]}
+      - {item: "balustrade and fog behind", weight: m, groups: [[balustrade, railing, balcony, baluster, stone, pillar, column, ledge, parapet, fog, mist, haze, window, wall]]}
+      - {item: "hanging ropes / pillars framing", weight: m, groups: [[rope, pillar, column, cord, cable, pole, post, beam, hanging, support, frame]]}
+  - id: f12
+    t_s: 89
+    desc: "Close-up: a man drinks from a mango juice carton next to a large scoped rifle, behind stone balusters"
+    items:
+      - {item: "a man drinking from a juice carton / drink box", weight: E, groups: [[drink, sip, juice, carton, box, beverage, gulp, bottle, cup, straw]]}
+      - {item: "carton text 'MANGO'", weight: E, text: true, groups: [[mango]]}
+      - {item: "a rifle with a scope", weight: E, groups: [[rifle, sniper, gun, firearm, weapon, scope]]}
+      - {item: "stone balusters", weight: m, groups: [[baluster, balustrade, railing, pillar, column, balcony, banister, parapet, stone, ledge, wall]]}
+      - {item: "dark / dim lighting", weight: m, groups: [[dark, dim, shadow, low light, low-light, dimly, night, gloom, moody, black]]}
+  - id: f13
+    t_s: 96
+    desc: "Dark cathedral-like interior with a large pipe organ and ivy-covered columns; a small figure hangs/climbs on a rope in the middle"
+    items:
+      - {item: "large dark ornate interior (church / cathedral / hall)", weight: E, groups: [[church, cathedral, hall, interior, chapel, basilica, temple, building, room, indoor, ornate, nave, sanctuary, vault]]}
+      - {item: "a person hanging on / climbing a rope", weight: E, groups: [[person, man, figure, human, climber, silhouette, someone, woman, people], [rope, hang, climb, cable, dangl, swing, suspend, pole, cord, string]]}
+      - {item: "organ pipes / tall pipes", weight: m, groups: [[organ, pipe, tube, column]]}
+      - {item: "ivy / plants on columns", weight: m, groups: [[ivy, plant, vine, vegetation, moss, greenery, overgrown, foliage, creeper, leaves, green]]}
+      - {item: "dim, blue-gray lighting", weight: m, groups: [[dim, dark, blue, gray, grey, muted, shadow, low light, gloom, dimly, moody, cool]]}
+  - id: f14
+    t_s: 100
+    desc: "Close-up of a person's legs and boots standing on a dark stone floor, holding a rope that coils on the floor"
+    items:
+      - {item: "a person's legs / boots (lower body only)", weight: E, groups: [[leg, boot, feet, foot, shoe, pants, trouser, jeans, lower body, knee]]}
+      - {item: "a rope coiled on the floor", weight: E, groups: [[rope, cable, cord, coil, hose, wire, line, string, chain]]}
+      - {item: "dark stone tiled floor", weight: m, groups: [[floor, ground, tile, stone, pavement, concrete, cobble, flagstone, surface, paving]]}
+      - {item: "the person holds the rope", weight: m, groups: [[hold, grip, grasp, clutch, stand, standing, tied, attach, tether, connected]]}
+  - id: f15
+    t_s: 104
+    desc: "A gray-haired older man in a plaid shirt clutches his shoulder and looks over it, beside a hanging rope; dark interior behind"
+    items:
+      - {item: "an older gray-haired man", weight: E, groups: [[man, male, person, guy, elderly, figure], [older, old, elderly, gray, grey, white, beard, aged, middle-aged, senior, hair]]}
+      - {item: "his hand holding / clutching his shoulder", weight: E, groups: [[shoulder, arm, chest, neck, clutch, hold, hand on, grip, touch]]}
+      - {item: "a hanging rope", weight: m, groups: [[rope, cord, cable, string, hanging, line, chain]]}
+      - {item: "dark interior with debris / machinery behind", weight: m, groups: [[dark, dim, interior, debris, machinery, background, rubble, shadow, room, building, machine]]}
+      - {item: "plaid shirt / jacket; looking to the side", weight: m, groups: [[plaid, checked, flannel, tartan, shirt, jacket, looking, glance, gaze, coat, clothing, turned, over his]]}
+  - id: f16
+    t_s: 110
+    desc: "A gray-haired person seen from behind stands in a dark, debris-strewn hall; a glowing golden machine/structure ahead"
+    items:
+      - {item: "a person seen from behind (back to camera)", weight: E, groups: [[behind, back, rear, backs]]}
+      - {item: "dark large interior / hall with debris on the floor", weight: E, groups: [[dark, dim, shadow, gloom], [hall, interior, room, building, church, cathedral, debris, rubble, ruin, space, chamber, warehouse, cavern, indoor, floor]]}
+      - {item: "glowing golden machinery / structure in the background", weight: m, groups: [[golden, gold, glow, orange, yellow, amber, bright, light], [machine, structure, machinery, mechanism, apparatus, object, device, robot, background, equipment, ahead, window, source]]}
+      - {item: "gray/white hair, plaid cape/coat", weight: m, groups: [[hair, gray, grey, white, plaid, cape, coat, jacket, cloak, blanket, shawl, clothing]]}
+      - {item: "ivy / plants, ropes hanging", weight: m, groups: [[ivy, plant, vine, rope, vegetation, cable, overgrown, hanging, moss, greenery, cord]]}
+  - id: f17
+    t_s: 118
+    desc: "Indoor room: a young woman (left) and an older gray-haired man (right) stand facing each other; bookshelf, wall lamps with red shades"
+    items:
+      - {item: "a woman on the left", weight: E, groups: [[woman, girl, female, lady, she]]}
+      - {item: "an older gray-haired / bearded man on the right", weight: E, groups: [[man, male, guy, gentleman], [older, old, elderly, gray, grey, white, beard, aged, senior, hair]]}
+      - {item: "indoor room with books / shelf", weight: E, groups: [[book, shelf, shelves, bookcase, bookshelf, library, room, indoor, interior, study]]}
+      - {item: "lamp(s) with red shades / wall sconce", weight: m, groups: [[lamp, sconce, light, lantern, fixture], [red, shade, wall, pink, orange, glow]]}
+      - {item: "white lamp / horn at left; jackets", weight: m, groups: [[horn, white lamp, gramophone, speaker, jacket, coat, trumpet, megaphone, vase, trombone]]}
+      - {item: "book spine text (any legible part)", weight: m, text: true, groups: [[koninkrijk, nederlanden, "het ", "der "]]}
+  - id: f18
+    t_s: 128
+    desc: "A house whose front wall is broken open, overgrown with plants; a man in a long coat stands in the opening, another person behind at a desk; lamps and armchair inside"
+    items:
+      - {item: "building with a broken / missing wall, exposed interior", weight: E, groups: [[broken, missing, open, exposed, collapsed, cutaway, cut-away, destroyed, damaged, ruin, hole, gap, torn, crumbl, dollhouse, cross-section, cross section, partial, removed, ruined, opening], [wall, house, building, facade, front, room, interior, structure, home, side]]}
+      - {item: "a man standing in the opening (long coat)", weight: E, groups: [[man, person, figure, male, guy, someone, people], [stand, standing, stands, coat, doorway, opening, front, entrance, long]]}
+      - {item: "plants / ivy / overgrowth", weight: E, groups: [[plant, ivy, vine, vegetation, overgrown, overgrowth, greenery, foliage, moss, shrub, tree, bush, leaves, green, grass, weed]]}
+      - {item: "a second person behind at a desk", weight: m, groups: [[desk, table, seated, sitting, workstation, computer, chair, behind], [person, man, woman, figure, someone, another, people, second, seated, sitting, behind]]}
+      - {item: "furniture: lamps, armchair, desk", weight: m, groups: [[lamp, armchair, chair, desk, sofa, couch, furniture, table, bookshelf, shelf, cabinet, bed]]}
+      - {item: "street lamp at left", weight: m, groups: [[street lamp, streetlamp, lamp post, lamppost, street light, streetlight, lamp, lantern, light, pole]]}
+  - id: f19
+    t_s: 132
+    desc: "Over the shoulder of a blurred gray-haired person (back to camera) facing a huge robot/machine in a dim old street with brick buildings and street lamps"
+    items:
+      - {item: "a person seen from behind in the foreground (gray/white hair)", weight: E, groups: [[behind, back, shoulder, foreground, rear, blurred, blurry], [person, man, figure, head, hair, silhouette, someone, male, woman]]}
+      - {item: "a large robot / mechanical machine ahead", weight: E, groups: [[robot, machine, mechanical, mech, structure, vehicle, tower, giant, creature, colossus, construct, monster, walker, device]]}
+      - {item: "old street with brick buildings", weight: E, groups: [[street, road, alley, lane, avenue, path, bridge, cobble], [brick, building, house, old, ruin, urban, city, town, apartment, wall, facade]]}
+      - {item: "street lamp(s)", weight: m, groups: [[street lamp, streetlamp, lamp post, lamppost, street light, streetlight, lamp, lantern, light, pole]]}
+      - {item: "dim / misty light, bushes", weight: m, groups: [[dim, mist, fog, haze, dusk, dark, foggy, hazy, gloom, bush, shrub, overcast, murky, plant, tree, vegetation, twilight]]}
+  - id: f20
+    t_s: 137
+    desc: "Three people indoors: a heavy man in a red jacket with an eye-piece device holds out his hand to a gray-haired bearded man in a plaid shirt, a young woman at right; lamps"
+    items:
+      - {item: "three people standing together indoors", weight: E, groups: [[three, trio, group, people, men, two men, two people], [indoor, room, inside, interior, standing, stand, together, living, lamps, lamp, house, apartment, office, study]]}
+      - {item: "a man in a red jacket with a device / lens over his eye", weight: E, groups: [[red, maroon, crimson], [jacket, coat, shirt, sweater, hoodie, top, clothing, vest]]}
+      - {item: "a gray-haired bearded man in the middle", weight: m, groups: [[gray, grey, white, beard, older, elderly, plaid, aged, hair]]}
+      - {item: "a young woman at right", weight: m, groups: [[woman, girl, female, lady]]}
+      - {item: "hands extended / holding something between them", weight: m, groups: [[hand, extend, arm, reach, hold, shake, handshake, gesture, offer, outstretch, grasp, touch, point]]}
+      - {item: "lamps / room interior", weight: m, groups: [[lamp, light, room, interior, indoor, shelf, shelves, furniture, sofa, books, wall, inside]]}
+  - id: f21
+    t_s: 141
+    desc: "Close-up of a man aiming a scoped rifle, seen between two stone balusters"
+    items:
+      - {item: "a man aiming a rifle / looking through scope", weight: E, groups: [[man, person, sniper, soldier, shooter, marksman, figure, male, guy, face], [aim, scope, look, sight, point, peer, hold, rifle, gun, eye]]}
+      - {item: "a rifle with a scope", weight: E, groups: [[rifle, sniper, gun, firearm, weapon], [scope, sight, optic, telescop, large, long, aim, barrel, mounted]]}
+      - {item: "framed between stone balusters", weight: m, groups: [[baluster, balustrade, railing, pillar, column, balcony, banister, parapet, stone, ledge, wall, between]]}
+      - {item: "close-up of his face, dim blue light", weight: m, groups: [[close-up, closeup, close up, face, dim, blue, dark, shadow, profile, cheek, eye]]}
+  - id: f22
+    t_s: 148
+    desc: "Hands working an electronic console / keyboards with green holographic HUD overlays; a bottle; a pink knob"
+    items:
+      - {item: "a person's hands operating controls / electronic equipment / keyboard", weight: E, groups: [[hand, finger, operat, typing, press, touch, work], [console, keyboard, control, panel, equipment, electronic, mixer, instrument, computer, machine, device, button, knob, desk, interface, synthesizer, board, screen, keys, tablet]]}
+      - {item: "holographic / digital overlay graphics (green, glowing)", weight: E, groups: [[holograph, hologram, digital, overlay, hud, graphic, display, interface, screen, glowing, neon, projection, data, virtual, augmented, futuristic, number, text], [green, glow, light, overlay, display, graphic, digital, hud, projection, holo, screen, neon, text, number, data, interface, transparent]]}
+      - {item: "HUD timer text '00:12:19:08'", weight: m, text: true, groups: [["00:12", "12:19", "19:08", "00:12:19:08"]]}
+      - {item: "a bottle (label 'DR. LEMUR'S FINE BREW')", weight: m, text: true, groups: [[lemur, "fine brew", "dr."]]}
+      - {item: "pink / purple glowing knob or light", weight: m, groups: [[pink, purple, magenta, violet, rose], [knob, light, glow, dial, button, lamp, led, indicator, handle, bulb, illuminat, sphere, orb, object]]}
+  - id: f23
+    t_s: 150
+    desc: "Dark, smoky close view of a rusty mechanical/robotic structure with many glowing white ring lights"
+    items:
+      - {item: "dark scene with many glowing white lights / rings", weight: E, groups: [[light, lamp, glow, ring, circle, bulb, led, illuminat, lit, spotlight, circular, orb, dot], [dark, dim, night, black, shadow, murky, smok, gloom, low]]}
+      - {item: "mechanical / robotic machinery", weight: E, groups: [[machine, mechanical, robot, mechanism, gear, equipment, apparatus, industrial, engine, device, structure, metal, hardware, rig, framework, gantry]]}
+      - {item: "smoke / mist", weight: m, groups: [[smoke, mist, fog, haze, steam, smoky, foggy, hazy, cloud, vapor, vapour, atmospheric]]}
+      - {item: "rusty / bronze metal parts", weight: m, groups: [[rust, bronze, copper, brown, metal, corrod, orange, weather, worn, aged, brass, steel, iron, tarnish]]}
+  - id: f24
+    t_s: 151
+    desc: "A dense grid of orange laser beams over dark machinery below; small white lights; motion blur"
+    items:
+      - {item: "grid / lattice of orange-red beams or lines", weight: E, groups: [[grid, lattice, beam, laser, line, mesh, network, array, crosshatch, pattern, ray, strand, web, streak, stripe, bar, wire], [orange, red, amber, glow, bright, light, yellow, fiery, laser]]}
+      - {item: "dark machinery / structure underneath", weight: m, groups: [[machine, mechanical, structure, machinery, equipment, industrial, robot, apparatus, device, below, underneath, dark, platform, object, shape, silhouette]]}
+      - {item: "small white lights", weight: m, groups: [[white, small, tiny, dot, spot, star, point, bright], [light, dot, spot, lamp, glow, led, star, bulb, sparkle, speck, glint, point]]}
+      - {item: "vertical poles / cables", weight: m, groups: [[pole, cable, vertical, post, wire, rod, pillar, column, mast, tower, cord, pipe, antenna]]}
+  - id: f25
+    t_s: 153
+    desc: "A large robot/machine with hanging hoses stands at the end of a cobblestone street/bridge between dark, ruined brick buildings; railing posts, bushes"
+    items:
+      - {item: "a large robot / mechanical machine", weight: E, groups: [[robot, machine, mechanical, mech, giant, structure, vehicle, colossus, creature, construct, walker, tower, device, apparatus, monster]]}
+      - {item: "old / ruined brick buildings with windows", weight: E, groups: [[building, house, brick, ruin, apartment, tenement, structure, wall, facade, architecture, window, warehouse, city, town], [brick, old, ruin, dilapidat, abandon, dark, window, damaged, crumbl, derelict, worn, decay, dim, aged, weather, destroyed, building, buildings, houses]]}
+      - {item: "cobblestone street / bridge", weight: m, groups: [[cobble, street, road, bridge, path, pavement, alley, lane, brick, stone, walkway, avenue, ground, way, quay]]}
+      - {item: "railing posts / bollards", weight: m, groups: [[railing, post, bollard, fence, barrier, rail, pole, lamp, balustrade, handrail, bar]]}
+      - {item: "hanging cables / hoses, bushes", weight: m, groups: [[cable, hose, hanging, rope, wire, cord, tube, pipe, bush, shrub, plant, vegetation, tree, foliage, vine, chain, dangl, tentacle, ivy, grass, overgrown]]}
+  - id: f26
+    t_s: 154
+    desc: "Two people at a workbench of electronics, seen through colorful holographic overlays: one with long dreadlocks in a white coat faces camera, one in a purple jacket faces away"
+    items:
+      - {item: "two people", weight: E, groups: [[two, pair, couple, duo, both], [people, person, men, man, woman, women, figure, individual, worker, scientist, engineer, technician, colleague, lab, technicians, persons, humans, adult]]}
+      - {item: "working at a bench / table of electronic equipment", weight: E, groups: [[bench, table, desk, workbench, workstation, counter, lab, laboratory, workspace, console, station], [electronic, equipment, computer, device, circuit, machine, tech, gear, instrument, monitor, screen, tool, board, hardware, laptop, apparatus, lab, keyboard, work]]}
+      - {item: "colorful holographic / neon overlay graphics", weight: E, groups: [[holograph, hologram, neon, overlay, colorful, colourful, glowing, digital, hud, graphic, projection, display, virtual, augmented, futuristic, interface, translucent, transparent, light, colored, coloured, multicolor, vibrant, rainbow, screen, laser, data], [holograph, hologram, neon, overlay, colorful, colourful, glow, digital, hud, graphic, projection, display, virtual, augmented, futuristic, interface, translucent, transparent, light, colored, coloured, multicolor, vibrant, rainbow, screen, laser, data, color, colour]]}
+      - {item: "person with long hair/dreadlocks in a white coat", weight: m, groups: [[dreadlock, long hair, braid, locks, rasta, hair, white coat, lab coat, white jacket, white shirt, white]]}
+      - {item: "person in a purple/pink jacket seen from behind", weight: m, groups: [[purple, pink, magenta, violet, lavender, mauve], [jacket, coat, shirt, sweater, hoodie, top, clothing, back, behind, vest, person, man, woman, figure]]}
+      - {item: "circuit boards / desk lamp / plants", weight: m, groups: [[circuit, board, lamp, plant, wire, electronic, component, soldering, pcb, motherboard, light, cable, monitor, tool, equipment]]}
+  - id: f27
+    t_s: 158
+    desc: "A person in a red jacket, seen from behind, raises both arms inside a dome/grid of glowing white squares, with light streaks"
+    items:
+      - {item: "a person seen from behind with both arms raised", weight: E, groups: [[arm, hand, raise, lift, reach, outstretch, stretch, gesture, hold up, up], [behind, back, rear, away, facing away, from behind, backs, silhouette]]}
+      - {item: "dome / grid / wall of glowing white squares or lights", weight: E, groups: [[square, grid, dome, panel, tile, lattice, cube, block, pixel, array, wall, matrix, window, mosaic, rectangle, pattern], [white, glow, light, bright, lit, illuminat, luminous, shining]]}
+      - {item: "red jacket", weight: m, groups: [[red, crimson, maroon], [jacket, coat, shirt, sweater, hoodie, top, clothing, vest, fabric, garment]]}
+      - {item: "light streaks / lens flare / rainbow", weight: m, groups: [[streak, flare, rainbow, ray, beam, glare, line, trail, burst, blur, spectrum, sparkle, light, flash, shaft]]}
+      - {item: "brick wall / plants at left", weight: m, groups: [[brick, wall, plant, ivy, vine, tree, bush, vegetation, foliage, shrub, building, greenery, grass]]}
+  - id: f28
+    t_s: 164
+    desc: "Daylight: a giant robot/machine stands on a street or bridge; trees at left, a brick building at right; railings, cables"
+    items:
+      - {item: "a giant robot / mechanical machine", weight: E, groups: [[robot, machine, mechanical, mech, giant, structure, vehicle, colossus, creature, construct, walker, tower, device, apparatus, monster, sculpture, statue]]}
+      - {item: "outdoor street / bridge in daylight", weight: E, groups: [[street, bridge, road, outdoor, path, avenue, alley, lane, pavement, city, walkway, sidewalk, outside, plaza, square, town, canal, way], [day, daylight, sunny, bright, outdoor, outside, sun, clear, light, overcast, afternoon, morning, sky, cloud, cloudy, street, bridge, road]]}
+      - {item: "trees", weight: m, groups: [[tree, foliage, greenery, vegetation, branch, leaves, bush, plant, forest, green]]}
+      - {item: "brick building with windows", weight: m, groups: [[brick, building, house, apartment, structure, facade, architecture, window, tenement, warehouse], [brick, building, window, old, house, red, facade, wall]]}
+      - {item: "railings / cables / street lamp", weight: m, groups: [[railing, cable, lamp, pole, wire, rail, fence, post, balustrade, cord, line, barrier, bollard, handrail, hose, rope, light]]}
+  - id: f29
+    t_s: 170
+    desc: "Indoor: three people; a heavy man in a red jacket with an eye-piece device reaches/places his hand toward the gray-haired bearded man's head; a young woman at right"
+    items:
+      - {item: "three people indoors", weight: E, groups: [[three, trio, group, people, men, two men, two people], [indoor, room, inside, interior, standing, stand, together, living, lamps, lamp, house, apartment, office, study, men, man, people, person]]}
+      - {item: "a man in a red jacket with a device / lens over his eye", weight: E, groups: [[red, maroon, crimson], [jacket, coat, shirt, sweater, hoodie, top, clothing, vest]]}
+      - {item: "his arm raised / hand on or near the other man's head", weight: m, groups: [[hand, arm, reach, raise, touch, gesture, point, head, place, lift, extend, hold, holding, outstretch, shake]]}
+      - {item: "an older gray-haired bearded man at left", weight: m, groups: [[gray, grey, white, beard, older, elderly, plaid, aged, hair]]}
+      - {item: "a young woman at right", weight: m, groups: [[woman, girl, female, lady]]}
+      - {item: "room interior (sofa, cabinet, white horn lamp)", weight: m, groups: [[sofa, couch, cabinet, lamp, horn, room, interior, furniture, shelf, indoor, wall, inside, light, window, bookshelf, chair]]}
+  - id: f30
+    t_s: 177
+    desc: "Three people seen from behind on a street, one with his arm around another; trees, buildings, a large machine ahead; floating glowing square shapes"
+    items:
+      - {item: "three people seen from behind", weight: E, groups: [[three, trio, group, people, men, two men, two people, figures, persons], [behind, back, rear, away, from behind, backs, walking, facing away, silhouette, walk, stand, standing, street, street, group]]}
+      - {item: "one has an arm around another's shoulder", weight: m, groups: [[arm around, shoulder, embrace, hug, arm over, hand on, put, draped, linked, arms, hand, together, close, consol]]}
+      - {item: "outdoor street with trees and buildings", weight: E, groups: [[street, road, outdoor, path, avenue, alley, lane, pavement, city, walkway, town, outside, bridge, plaza], [tree, building, house, brick, apartment, street, vegetation, foliage, structure, facade, architecture, window, bush, city]]}
+      - {item: "large machine / robot structure in the background", weight: m, groups: [[machine, robot, mechanical, structure, giant, vehicle, tower, device, building, creature, mech, construct, walker, apparatus, large, big, huge], [background, ahead, distance, front, towering, looming, large, big, huge, giant, tall, far, behind, beyond]]}
+      - {item: "floating glowing square shapes / sparkles", weight: m, groups: [[square, cube, box, block, rectangle, shape, pixel, tile, particle, sparkle, hologram, glow, float, light, geometric, grid, panel, spark, overlay]]}
+      - {item: "street lamp", weight: m, groups: [[street lamp, streetlamp, lamp post, lamppost, street light, streetlight, lamp, lantern, light, pole]]}

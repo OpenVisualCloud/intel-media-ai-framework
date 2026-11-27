@@ -1,0 +1,15 @@
+# The ask questions (test_90_ask.py), from v1's data/prompts.yaml. The warm-up turn runs first and is not scored. The
+# answer rules for each id are quality.py's.
+flow: Default_Media_Curation_Flow
+warmup:
+  id: warmup
+  text: hello
+questions:
+  - id: T2.1
+    text: "What does someone say about it not being their fault? Give the timecode."
+  - id: T2.2
+    text: "When does the title Tears of Steel appear on screen, and what is shown just before it?"
+  - id: T2.3
+    text: "Summarize what happens between 0:30 and 1:00 in the video, with timecodes."
+  - id: T2.4
+    text: "Give me a short summary of the whole video in at most 5 bullet points, each with a timecode."

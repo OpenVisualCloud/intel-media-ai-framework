@@ -1,0 +1,221 @@
+# The bench media, pinned by sha256 (media.py). Tears of Steel (c) Blender Foundation | mango.blender.org,
+# CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/).
+#
+# tos-90s.mp4: film seconds 60-150, stream copy (ffmpeg -ss 60 -i ToS-4k-1920.mov -t 90 -c copy -movflags
+# +faststart), the clip the recorded blocks curated. It has no public URL of its own: media.fetch takes it from
+# the cache or the mirror (IMF_BENCH_MEDIA) by BYTE sha256, else cuts it fresh from the official zip below
+# (media_cut.py) and verifies the cut by the DECODED hashes in `meta` (frame count, sha256 of the per-frame md5s,
+# audio md5), because another ffmpeg writes other container bytes for the same frames. I4 compares BYTE
+# sha256s of the file actually used (fetched = staged = the job's source); `sha256` here is what a cache or
+# mirror copy must have, and a fresh cut with the pinned imageio-ffmpeg reproduces it byte for byte. A fresh
+# cut that is decoded-equal but byte-different is accepted, and media.lock_identity() then reports that file's
+# own sha256 as the lock's for I4.
+# The two entries below it are its sources, with public URLs that accept Range; `meta` of the zip names the
+# member and its sha256.
+tos-90s.mp4:
+  url: ""
+  sha256: 39ad3f33fd6e508a84893bd913fcd482e807034cff25d688e3140210caa07240
+  size_bytes: 92944933
+  duration_s: 90.125
+  meta: {video_frames: '2162', video_frames_sha256: 14fbd9dedb5cb4401221db249e1d53e75f240788401432226fc490d25a164060, audio_md5: 8b15365a6ceb6f8f34b2bf4b90acddb6}
+ToS-4k-1920.mov.zip:
+  url: https://download.blender.org/demo/movies/ToS/ToS-4k-1920.mov.zip
+  sha256: 58f2dd086aeefe110b10a6d9d7529faa68cf6ec3035eb2410036b1e7896f426a
+  size_bytes: 738876511
+  duration_s: 0
+  meta: {member: ToS-4k-1920.mov, member_sha256: bd2b5bc6c16d4085034f47ef7e4b3938afe86b4eec4ac3cf2685367d3b0b23b0}
+TOS-en.srt:
+  url: https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt
+  sha256: ce9578f6fe098a5821045a38884b229160f9e7ba27890448a92f5be330c6e6fe
+  size_bytes: 4764
+  duration_s: 0
+# tos-90s.srt: derived, never fetched: TOS-en.srt's cues overlapping film seconds 60-150, clipped and shifted to
+# the clip's timeline (the WER reference). media.subtitles() derives it and checks this digest.
+tos-90s.srt:
+  url: ""
+  sha256: cf98901f8cdc12ddd86202fc53aa7c617cd99f086b732c65adab5329d8ddfa4f
+  size_bytes: 249
+  duration_s: 0
+# caption-frames/fNN.jpg: the 30 caption-checklist frames (1280 px wide JPEGs of film time 60 + t_s - 0.7917 s), cut
+# from the film with ffmpeg; no public URL (cache or mirror by byte sha256, else a fresh cut). `meta.frame_md5` is the
+# md5 of the raw decoded film picture at that time (before the scaler and the JPEG encoder): the fresh cut's check.
+caption-frames/f01.jpg:
+  url: ""
+  sha256: 6f21541564f41b3f01e1f425c9d45c4f1a95cfe9bd5173d21779444095bf4231
+  size_bytes: 79095
+  duration_s: 0
+  meta: {frame_md5: ff9857b86486c92f5fc740f476dde462}
+caption-frames/f02.jpg:
+  url: ""
+  sha256: ffaf0a9c1115fc1488ea5254f4f006157004e8097c521a3ec44de100c1f3e5de
+  size_bytes: 11028
+  duration_s: 0
+  meta: {frame_md5: 2437bf3f67d6533f5bf66550c1829697}
+caption-frames/f03.jpg:
+  url: ""
+  sha256: cdd768990284670a46cc50c4b9b0a6d68fa9e66762b02ac36b91631f5e216fbf
+  size_bytes: 86937
+  duration_s: 0
+  meta: {frame_md5: d3ecb31f5efc9bfaf8a232cf58c41eb2}
+caption-frames/f04.jpg:
+  url: ""
+  sha256: 02278a3f44b7b9fa17aa0f7792b568b45f39e57638b6034c4a3105bced4aedf3
+  size_bytes: 81813
+  duration_s: 0
+  meta: {frame_md5: f6fca99e0024938ad41c25af435ff62a}
+caption-frames/f05.jpg:
+  url: ""
+  sha256: 08c8813d303dcdcc2f0b46205a0448613f1face5a740075c5444d93896ba828d
+  size_bytes: 96053
+  duration_s: 0
+  meta: {frame_md5: a5ede1ab11c103a54c33258dc4600452}
+caption-frames/f06.jpg:
+  url: ""
+  sha256: 92c990cc0ba1b375ae58babf8beae4c36f49acc2c4c272bdd836671c76076ef4
+  size_bytes: 83792
+  duration_s: 0
+  meta: {frame_md5: bd3cad28a72b71cc88aae025dd63a9da}
+caption-frames/f07.jpg:
+  url: ""
+  sha256: aa162b1fc6760887c41af4e859b531b3c1a119dbec9470b61daea22685476b9e
+  size_bytes: 87874
+  duration_s: 0
+  meta: {frame_md5: 4c66ed0f18a7ce126b14440179d31aac}
+caption-frames/f08.jpg:
+  url: ""
+  sha256: 9333a1cdf39a38015f2e75107391c958911a0b70941231f7e850f18564c43bfb
+  size_bytes: 87806
+  duration_s: 0
+  meta: {frame_md5: 2a1e99a5678e4808aa8ca1e16525af90}
+caption-frames/f09.jpg:
+  url: ""
+  sha256: 83568137142705850b8eeab32b41b611d8f75c145318c3fd947959ed59700ac4
+  size_bytes: 81839
+  duration_s: 0
+  meta: {frame_md5: e7e3e8a2076db2cb2ea6fbf58c1cdca3}
+caption-frames/f10.jpg:
+  url: ""
+  sha256: adc849a19d06847e743bef810df7d6b3b6aadba07b786a9c03a830110b5ed1be
+  size_bytes: 74397
+  duration_s: 0
+  meta: {frame_md5: 76ee98d0cfbc85439131438d07578942}
+caption-frames/f11.jpg:
+  url: ""
+  sha256: 8f6ef1f4cb5f6e38a93bcf932607022d47499b5e21d7d6a04e83be3ed49ab0ce
+  size_bytes: 71836
+  duration_s: 0
+  meta: {frame_md5: 6bce3098b97837edcc0411ec3f671576}
+caption-frames/f12.jpg:
+  url: ""
+  sha256: bc9dec57333a0c2c0226493530fcee139b30bd50b3d89c5a2b6fad2ffe30b946
+  size_bytes: 61926
+  duration_s: 0
+  meta: {frame_md5: 36ef0405d9e8fe4292c9f402167236ae}
+caption-frames/f13.jpg:
+  url: ""
+  sha256: 1ce0e3614ef3f480a52f0832deb21f54d7df6a29084f01e4dda8c303e910affb
+  size_bytes: 123076
+  duration_s: 0
+  meta: {frame_md5: 67962742cb525fd3672a7eb358984cc4}
+caption-frames/f14.jpg:
+  url: ""
+  sha256: ed3acd6abec52257a483b5745955142c184338cb502975dacf4e7496544ed509
+  size_bytes: 119436
+  duration_s: 0
+  meta: {frame_md5: 49c7535439f8b6c819e8c9c58a3eb0ae}
+caption-frames/f15.jpg:
+  url: ""
+  sha256: 8a84794302fcb87cbfd42856d81da1ce75b8e11dd5f06d1293f02f54de8f0d49
+  size_bytes: 83605
+  duration_s: 0
+  meta: {frame_md5: 78962f1960730c0ab4e7ac02f1d30f06}
+caption-frames/f16.jpg:
+  url: ""
+  sha256: f3332d77c5f6b1c3b01a572da07080786361ca4bd6d09bf70fe5d6e1a6584c19
+  size_bytes: 111423
+  duration_s: 0
+  meta: {frame_md5: 3f9f8e2652a28f1e744a1d56af9e20a1}
+caption-frames/f17.jpg:
+  url: ""
+  sha256: a07fe27aa3579ac7856c8b54723dcff69132849b51fd12ba3507beecf333f473
+  size_bytes: 107371
+  duration_s: 0
+  meta: {frame_md5: 5f01e4dbb27cbe851a59451d67113aca}
+caption-frames/f18.jpg:
+  url: ""
+  sha256: 93771b4110071e8a9caf316f50986df803fae02e75017cf22cc407a0690853ba
+  size_bytes: 195991
+  duration_s: 0
+  meta: {frame_md5: 3e513f7aa5bdbd3128b2db11a65230fc}
+caption-frames/f19.jpg:
+  url: ""
+  sha256: e3c5b6ce0b0cd49dc9bd4f6d3c99231efb5443e8c67067d22e84b107c1a316bc
+  size_bytes: 98619
+  duration_s: 0
+  meta: {frame_md5: cf2babca19afb4aff011b5830ef79e26}
+caption-frames/f20.jpg:
+  url: ""
+  sha256: fb304b629c71427604faa712164cccccd9020a9341bf414599c55943e76867a8
+  size_bytes: 95230
+  duration_s: 0
+  meta: {frame_md5: 394fdb7a1d4eeb1d6127cba97e556576}
+caption-frames/f21.jpg:
+  url: ""
+  sha256: 56cbb67b5b961c2df28f59f76eaacb20731dc6c40b2ed45a4af3e5607784b774
+  size_bytes: 71545
+  duration_s: 0
+  meta: {frame_md5: fff9d9a41c64cd9f201d95ef7f9ef239}
+caption-frames/f22.jpg:
+  url: ""
+  sha256: 4f892ac364c4bd8e25394a4048c61f486f71776b02e0727d1322fd64a86999a2
+  size_bytes: 104169
+  duration_s: 0
+  meta: {frame_md5: 6bad52b0fd50bdd28752228cfd75d395}
+caption-frames/f23.jpg:
+  url: ""
+  sha256: 5873e289dd4388836777cf3913c893d924229b1edde1afd97266d8718ffe1c22
+  size_bytes: 74668
+  duration_s: 0
+  meta: {frame_md5: 28fc8ba1090058b68f9345b25df0eaf7}
+caption-frames/f24.jpg:
+  url: ""
+  sha256: f5001752b67c7f470241e39d32854ce42d73bc67e09c0e21afc1339a85d73159
+  size_bytes: 114779
+  duration_s: 0
+  meta: {frame_md5: 5769618114b0dc0d070c88a0b9c8b59e}
+caption-frames/f25.jpg:
+  url: ""
+  sha256: a1bbec94c5c050e1291e7e0af7f1961ec2ccc0382ceef4aca6dd162623ae498d
+  size_bytes: 191972
+  duration_s: 0
+  meta: {frame_md5: 7400b76a043496b34379894a73eea1da}
+caption-frames/f26.jpg:
+  url: ""
+  sha256: 3b6a1cf0e51a3532757f5b555fcb513438e26030aead08f2a99481929ed1e958
+  size_bytes: 132116
+  duration_s: 0
+  meta: {frame_md5: 882aeb2b936332aab67908e7e17fcca3}
+caption-frames/f27.jpg:
+  url: ""
+  sha256: 32fe2efe2dc6cf453048c1997e8262d2059b1c8bdccdb6f9b86f75ceb59acb22
+  size_bytes: 160458
+  duration_s: 0
+  meta: {frame_md5: c71207c166ae9444b81aae67fb3fa5d9}
+caption-frames/f28.jpg:
+  url: ""
+  sha256: 163ac9a90eeb684663983db944603bcce2bce8319be0575c753b0ff0edf32bcc
+  size_bytes: 157389
+  duration_s: 0
+  meta: {frame_md5: ae36c8890949f9f71354365d9b58454f}
+caption-frames/f29.jpg:
+  url: ""
+  sha256: 32566c79010ccc2ad93cef5b0bb6e24c2fcaef4b84e38f9c481a05140aa0da29
+  size_bytes: 114466
+  duration_s: 0
+  meta: {frame_md5: 2dcaaaada80d483a82003bcade50ac76}
+caption-frames/f30.jpg:
+  url: ""
+  sha256: 713aa2c9ba9a81de4fd8aff07117ade867a067e801b067a688902c04b5eb0881
+  size_bytes: 150415
+  duration_s: 0
+  meta: {frame_md5: a5e651c103cfee97bd606738228ed1ed}

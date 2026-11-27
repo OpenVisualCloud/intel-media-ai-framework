@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
-HASH_FILES = re.compile(r"^uv\.lock$")
+SKIP_DIRS = {".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "results"}  # results: git-ignored runs
+HASH_FILES = re.compile(r"^(uv|media)\.lock$")
 GENERIC_NAMES = {"localhost", "root", "runner", "user", "docker", "ubuntu", "tests"}
 HEX64 = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 

@@ -20,10 +20,25 @@ dependencies = [
     "pytest>=8.3,<9",
 ]
 
+[project.optional-dependencies]
+# The benchmark suite (src/maif_bench, scenarios/bench): `uv sync --extra bench`.
+bench = [
+    # Parses the engines' Prometheus exposition (/metrics).
+    "prometheus-client>=0.21,<1",
+    # Word error rate of the speech checks.
+    "jiwer>=3.0,<5",
+    # contracts.yaml and the scoring data.
+    "pyyaml>=6.0,<7",
+    # A static ffmpeg that cuts the test clip and the caption frames from the published film.
+    "imageio-ffmpeg>=0.6,<1",
+]
+
 [dependency-groups]
 dev = [
     # Parallel offline self-tests (`-n auto`).
     "pytest-xdist>=3.6,<4",
+    # The offline self-tests of maif_bench need its extra.
+    "maif-tests[bench]",
 ]
 
 [tool.uv]
@@ -35,7 +50,8 @@ required-version = ">=0.13.4"
 addopts = "-ra --strict-markers --import-mode=importlib"
 # `pytest` with no path runs only the offline self-tests; scenarios need an installed stack.
 testpaths = ["selftests"]
-pythonpath = ["src"]
+# selftests/maif_bench holds the bench self-tests' fake host and stack, imported by name.
+pythonpath = ["src", "selftests/maif_bench"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/maif_tests"]
+packages = ["src/maif_tests", "src/maif_bench"]

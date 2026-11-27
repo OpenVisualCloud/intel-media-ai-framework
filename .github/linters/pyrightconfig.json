@@ -46,7 +46,11 @@
     {
       // Mirrors pytest's pythonpath = ["src"] for the tests/ harness.
       "root": "../../tests",
-      "extraPaths": ["../../tests/src", "../../.tools/envs/tests/lib/python3.12/site-packages"]
+      "extraPaths": [
+        "../../tests/src",
+        "../../tests/selftests/maif_bench",
+        "../../.tools/envs/tests/lib/python3.12/site-packages"
+      ]
     },
     {
       // app.py imports metrics.py from its own folder (the image's /app), and so do the tests.

@@ -1,0 +1,71 @@
+# E2 answer rules (QLT-01), ported from perf-suite/groundtruth.yaml (draft: the user signs the keyword groups off with
+# the other gold data). Ground truth for tos-90s.mp4 (90.125 s). Content by task G1: speech from the transcript moments (groundtruth/transcript-0-90s.json), visuals from
+# frames that were looked at (groundtruth/frames-viewed.md), never from a branch's captions. Matching is substring,
+# so short words (man, ship, gun, city) are avoided.
+#
+# Schema, per question id:
+#   groups:            list of keyword groups. {name, any: [words, case-insensitive substring], source: verified|derived}
+#   min_groups:        how many groups must match (default: all)
+#   times:             optional timecode rules, all in seconds of the clip:
+#     cited_in:        [lo, hi, n]      at least n cited times overlap [lo, hi]
+#     distinct_min:    n                at least n distinct cited times (rounded to whole seconds)
+#     frac_inside:     [lo, hi, frac]   at least frac of cited times overlap [lo, hi]
+#     none_outside:    [lo, hi]         no cited time outside [lo, hi]
+#     quarters:        {edges: [e0..e4], min_covered: n}   cited times fall in at least n of the 4 intervals
+# Status: pass = every check ok; partial = at least half ok; fail otherwise. The winner rule counts passes.
+video_duration_s: 90.125
+
+curation_min:          # T2.0 pass thresholds (moments by source_type_counts); visual = video_frame + video_event
+  visual: 85           # 1 frame/s over 90 s (91 frames seen in the index), minus slack
+  speech: 5            # 6 transcript_segment moments seen for 0-90 s, minus 1
+
+visual_source_types: [video_frame, video_event]
+speech_source_types: [transcript_segment]
+
+questions:
+  T2.1:
+    groups:
+      - {name: fault, any: ["not my fault", "not his fault", "not her fault", "not their fault", "wasn't my fault", "isn't my fault"], source: verified}
+    times:                       # transcript 00:01:16.912-00:01:18.412 "It's not my fault, you know?" +-5 s
+      cited_in: [71.9, 83.4, 1]
+      none_outside: [0, 90.125]
+  T2.2:
+    groups:
+      - {name: title, any: ["tears of steel"], source: verified}
+      # frames 0.8-5 s: a man with a camera-like device over one eye, a brain on a plate, pink light
+      - {name: before, any: ["brain", "scientist", "eye device", "camera eye", "mechanical eye", "robotic eye", "cyborg", "a man ", "one eye", "his eye", "monocle", "goggle", "pink", "glowing"], source: derived}
+    min_groups: 2
+    times:                       # cut at 4.46 s: the title fades in, readable from about 5.5 s; window as requested
+      cited_in: [3.0, 10.0, 1]
+      none_outside: [0, 90.125]
+  T2.3:                          # 30-60 s: music, plus one line at 57-59 s ("Shouldn't you be down there?", missed by
+                                 # Whisper); scope views of a flying vessel over rooftops, robots, the sniper's eye,
+                                 # the old man lying (38-42 s), the vessel falls (52-57 s), the sniper
+    groups:
+      - {name: vessel, any: ["airship", "spaceship", "spacecraft", "flying vessel", "flying craft", "vessel", "hovering", "floating", "zeppelin", "aircraft", "flying machine"], source: derived}
+      - {name: sniper, any: ["sniper", "rifle", "scope", "weapon", "aiming", "marksman"], source: derived}
+      - {name: city, any: ["rooftop", "skyline", "cityscape", "buildings", "amsterdam", "town", "houses"], source: derived}
+      - {name: robots, any: ["robot", "mechanical", "machine"], source: derived}
+      - {name: music, any: ["music", "soundtrack", "instrumental", "no dialogue", "no speech", "no spoken", "♪"], source: derived}
+      - {name: lights, any: ["spotlight", "searchlight", "lights", "headlight"], source: derived}
+    min_groups: 2
+    times:                       # window [28, 62] s
+      distinct_min: 3
+      frac_inside: [28, 62, 0.9]
+      none_outside: [25, 65]
+  T2.4:
+    groups:
+      - {name: title, any: ["tears of steel", "title"], source: verified}
+      - {name: brain_scene, any: ["brain", "scientist", "eye device", "camera eye", "cyborg"], source: derived}
+      - {name: city, any: ["skyline", "cityscape", "rooftop", "amsterdam", "foggy", "buildings"], source: derived}
+      - {name: vessel, any: ["airship", "spaceship", "spacecraft", "flying vessel", "vessel", "hovering", "zeppelin", "aircraft"], source: derived}
+      - {name: sniper, any: ["sniper", "rifle", "scope", "weapon", "aiming"], source: derived}
+      - {name: old_man, any: ["old man", "older man", "grey-haired", "gray-haired", "white-haired", "elderly", "bearded", "shoulder"], source: derived}
+      - {name: robots_news, any: ["robot", "newspaper", "headline"], source: derived}
+      - {name: speech, any: ["not my fault", "my fault", "heard you", "pretty freaky", "freaky"], source: derived}
+      - {name: juice, any: ["juice", "carton", "mango"], source: derived}
+    min_groups: 3
+    times:
+      distinct_min: 4
+      quarters: {edges: [0, 22.53, 45.06, 67.59, 90.125], min_covered: 3}
+      none_outside: [0, 91.0]
