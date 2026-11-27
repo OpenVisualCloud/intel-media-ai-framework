@@ -12,10 +12,15 @@ import pytest
 from maif_tests.clients import AgentTurn
 from maif_tests.expect import ok, strip_think
 from maif_tests.media import StagedInput
+from maif_tests.wait import purge_content, searchable
 
 VIDEO = "h264-drawn-digits-2f.mp4"
 PROMPT = "Index the video {name} from the workspace"
 JOB_ID = re.compile(r"\bcur_[A-Za-z0-9_-]+\b")
+# What the flow passes to start_curation (ui/langflow/flows/Default_Media_Curation_Flow.json). It names no
+# tenant, so the job runs in the server's default tenant.
+FLOW_PLAN = "frames-captioned"
+FLOW_CLASSIFICATION = "internal"
 
 pytestmark = [pytest.mark.agent, pytest.mark.slow]
 
@@ -29,14 +34,39 @@ class AgentRun:
     job: dict[str, Any] | None
 
 
+def _jobs_of(mcp, staged: StagedInput, answer: str) -> dict[str, dict[str, Any]]:
+    """``{job id: job}`` for the jobs the answer names that curate ``staged``."""
+    jobs = {}
+    for job_id in dict.fromkeys(JOB_ID.findall(answer)):
+        call = mcp.curation.call("get_curation_job", {"job_id": job_id})
+        job = call.structured if not call.is_error and isinstance(call.structured, dict) else {}
+        if job.get("source_uri") == staged.uri:
+            jobs[job_id] = dict(job)
+    return jobs
+
+
+def _active_job(mcp, staged: StagedInput) -> str:
+    """The id of the job curating ``staged`` when the answer named none.
+
+    There is no tool to list jobs, but start_curation with the flow's own arguments returns the active job for
+    them. When none is active it starts one, still queued, which the caller cancels at once.
+    """
+    args = {
+        "source_uri": staged.uri,
+        "source_sha256": staged.sha256,
+        "classification": FLOW_CLASSIFICATION,
+        "plan": FLOW_PLAN,
+    }
+    return str(ok(mcp.curation.call("start_curation", args))["job_id"])
+
+
 @pytest.fixture(scope="module", name="agent_run")
 def agent_run_fixture(stack, workspace, mcp, media, agent, langflow, module_cleanup) -> AgentRun:
-    """One agent turn. The flow curates into the default tenant, so cleanup deletes the video from it."""
+    """One agent turn. The flow curates into the default tenant, so cleanup stops its job and deletes it."""
     tenant = stack.config.agent_tenant
     fixture = media(VIDEO)
     content_id = fixture.content_id
-    state = ok(mcp.search.call("get_index_state", {"content_id": content_id, "tenant": tenant}))
-    if any(a.get("content_id") == content_id and int(a.get("searchable") or 0) for a in state.get("assets") or []):
+    if searchable(mcp.search, content_id, tenant):
         pytest.fail(
             f"{VIDEO} ({content_id}) is already indexed in tenant {tenant!r}, so the agent would not curate it; "
             f"fix: delete_content it from {tenant!r} on video-curation-search and re-run",
@@ -44,25 +74,20 @@ def agent_run_fixture(stack, workspace, mcp, media, agent, langflow, module_clea
         )
 
     staged = workspace.stage(fixture, module_cleanup)
+    job_ids: list[str] = []
+    module_cleanup.add(
+        f"stop the curation of {staged.name}, then delete_content {content_id} in {tenant}",
+        lambda: purge_content(mcp.search, mcp.curation, content_id, tenant, job_ids or [_active_job(mcp, staged)]),
+    )
     shown = agent.video_info()
     session_id = f"maif-agent-{uuid.uuid4().hex[:8]}"
     module_cleanup.add(f"delete Langflow session {session_id}", lambda: langflow.delete_session(session_id))
-    module_cleanup.add(
-        f"delete_content {content_id} in {tenant}",
-        lambda: ok(mcp.search.call("delete_content", {"content_id": content_id, "tenant": tenant})),
-    )
 
     turn = agent.run(PROMPT.format(name=staged.name), session_id)
     answer = strip_think(turn.answer)
-    job = None
-    if match := JOB_ID.search(answer):
-        job_id = match.group(0)
-        module_cleanup.add(
-            f"cancel_curation_job {job_id}", lambda: ok(mcp.curation.call("cancel_curation_job", {"job_id": job_id}))
-        )
-        call = mcp.curation.call("get_curation_job", {"job_id": job_id})
-        job = None if call.is_error else dict(call.structured)
-    return AgentRun(staged, shown, turn, answer, job)
+    jobs = _jobs_of(mcp, staged, answer)
+    job_ids.extend(jobs)
+    return AgentRun(staged, shown, turn, answer, next(iter(jobs.values()), None))
 
 
 def test_agent_answers_about_the_staged_video(agent_run: AgentRun) -> None:
@@ -73,5 +98,6 @@ def test_agent_answers_about_the_staged_video(agent_run: AgentRun) -> None:
 
 @pytest.mark.quality
 def test_agent_started_curation_of_the_staged_video(agent_run: AgentRun) -> None:
-    assert agent_run.job is not None, f"the answer names no existing curation job: {agent_run.answer!r}"
-    assert agent_run.job.get("source_uri") == agent_run.staged.uri, f"the job curates another video: {agent_run.job}"
+    assert agent_run.job is not None, (
+        f"the answer names no curation job of {agent_run.staged.uri}: {agent_run.answer!r}"
+    )

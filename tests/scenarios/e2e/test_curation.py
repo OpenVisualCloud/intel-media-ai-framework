@@ -8,7 +8,7 @@ import pytest
 
 from maif_tests.expect import check_keywords, evidence_within, ok
 from maif_tests.media import MediaFixture
-from maif_tests.wait import poll_curation_job
+from maif_tests.wait import poll_curation_job, purge_content, searchable
 
 # If the two-frame clip does not curate into searchable moments, switch to h264-bframes-4s.mp4.
 VIDEO = "h264-drawn-digits-2f.mp4"
@@ -26,12 +26,6 @@ class Curated:
     job_id: str
 
 
-def _searchable(mcp, content_id: str, tenant: str) -> bool:
-    state = ok(mcp.search.call("get_index_state", {"content_id": content_id, "tenant": tenant}))
-    assets = [a for a in state.get("assets") or [] if a.get("content_id") == content_id]
-    return bool(assets) and int(assets[0].get("searchable") or 0) > 0
-
-
 @pytest.fixture(scope="module", name="curated")
 def curated_fixture(workspace, mcp, media, tenant, module_cleanup):
     """Curate VIDEO once for this module; on teardown delete it and check it is no longer searchable."""
@@ -47,12 +41,10 @@ def curated_fixture(workspace, mcp, media, tenant, module_cleanup):
     }
     first = ok(mcp.curation.call("start_curation", args))
     job_id = str(first["job_id"])
+    # One step: delete only once the job has stopped, or a unit still in flight indexes the video again.
     module_cleanup.add(
-        f"delete_content {content_id}",
-        lambda: ok(mcp.search.call("delete_content", {"content_id": content_id, "tenant": tenant})),
-    )
-    module_cleanup.add(
-        f"cancel_curation_job {job_id}", lambda: ok(mcp.curation.call("cancel_curation_job", {"job_id": job_id}))
+        f"stop curation job {job_id}, then delete_content {content_id}",
+        lambda: purge_content(mcp.search, mcp.curation, content_id, tenant, [job_id]),
     )
 
     second = ok(mcp.curation.call("start_curation", args))
@@ -64,7 +56,7 @@ def curated_fixture(workspace, mcp, media, tenant, module_cleanup):
     yield Curated(fixture, job_id)
 
     ok(mcp.search.call("delete_content", {"content_id": content_id, "tenant": tenant}))
-    assert not _searchable(mcp, content_id, tenant), f"{content_id} is still searchable after delete_content"
+    assert not searchable(mcp.search, content_id, tenant), f"{content_id} is still searchable after delete_content"
 
 
 def _evidence(mcp, curated: Curated, tenant: str) -> list[dict]:
@@ -86,7 +78,7 @@ def _evidence(mcp, curated: Curated, tenant: str) -> list[dict]:
 
 def test_curated_video_is_searchable(curated, mcp, tenant) -> None:
     content_id = curated.fixture.content_id
-    assert _searchable(mcp, content_id, tenant), f"{content_id} is not searchable after job {curated.job_id}"
+    assert searchable(mcp.search, content_id, tenant), f"{content_id} is not searchable after job {curated.job_id}"
     found = ok(mcp.search.call("search", {"query": QUERY, "tenant": tenant, "top_n": 10}))
     assert any(c.get("content_id") == content_id for c in found.get("chunks") or []), f"not found: {found}"
 

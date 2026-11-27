@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from maif_tests.clients import ToolCall
-from maif_tests.wait import poll_curation_job, retry_capacity, timeout_scale
+from maif_tests.wait import poll_curation_job, purge_content, retry_capacity, stop_curation_job, timeout_scale
 
 
 class _Clock:
@@ -85,3 +85,70 @@ def test_timeout_scale(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MAIF_TIMEOUT_SCALE", "0")
     with pytest.raises(ValueError, match="positive"):
         timeout_scale()
+
+
+class _Stack:
+    """media-curation and video-curation-search, logging every call in one list, in order."""
+
+    def __init__(
+        self, statuses: list[str], *, cancel_status: str = "running", searchable_after_delete: int = 0
+    ) -> None:
+        self.statuses = statuses
+        self.cancel_status = cancel_status
+        self.searchable = 1
+        self.searchable_after_delete = searchable_after_delete
+        self.log: list[str] = []
+
+    def call(self, tool: str, arguments: dict[str, Any]) -> ToolCall:
+        self.log.append(tool)
+        if tool == "cancel_curation_job":
+            return ToolCall(tool, {"job_id": arguments["job_id"], "status": self.cancel_status}, False, "")
+        if tool == "get_curation_job":
+            status = self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+            return ToolCall(tool, {"job_id": arguments["job_id"], "status": status}, False, "")
+        if tool == "delete_content":
+            self.searchable = self.searchable_after_delete
+        if tool == "get_index_state":
+            asset = {"content_id": arguments["content_id"], "searchable": self.searchable}
+            return ToolCall(tool, {"assets": [asset]}, False, "")
+        return ToolCall(tool, {}, False, "")
+
+
+def test_stop_returns_immediately_when_cancel_is_already_terminal() -> None:
+    stack = _Stack([], cancel_status="cancelled")
+    assert stop_curation_job(stack, "j1")["status"] == "cancelled"  # type: ignore[arg-type]
+    assert stack.log == ["cancel_curation_job"]
+
+
+def test_stop_waits_for_the_cancelled_job_to_end() -> None:
+    clock = _Clock()
+    stack = _Stack(["running", "running", "cancelled"])
+    assert stop_curation_job(stack, "j1", clock=clock, sleep=clock.sleep)["status"] == "cancelled"  # type: ignore[arg-type]
+    assert stack.log == ["cancel_curation_job"] + ["get_curation_job"] * 3
+
+
+def test_stop_fails_when_the_job_does_not_end() -> None:
+    clock = _Clock()
+    with pytest.raises(AssertionError, match=r"still 'running' 10s after cancel_curation_job"):
+        stop_curation_job(_Stack(["running"]), "j1", timeout_s=10, clock=clock, sleep=clock.sleep)  # type: ignore[arg-type]
+
+
+def test_purge_deletes_only_after_every_job_ended() -> None:
+    clock = _Clock()
+    stack = _Stack(["running", "succeeded"])
+    purge_content(stack, stack, "sha256:x", "t", ["j1", "j2"], clock=clock, sleep=clock.sleep)  # type: ignore[arg-type]
+    assert stack.log == [
+        "cancel_curation_job",
+        "get_curation_job",
+        "get_curation_job",
+        "cancel_curation_job",
+        "get_curation_job",
+        "delete_content",
+        "get_index_state",
+    ]
+
+
+def test_purge_fails_when_the_content_stays_searchable() -> None:
+    stack = _Stack(["cancelled"], searchable_after_delete=1)
+    with pytest.raises(AssertionError, match="still searchable in t after delete_content"):
+        purge_content(stack, stack, "sha256:x", "t", [])  # type: ignore[arg-type]

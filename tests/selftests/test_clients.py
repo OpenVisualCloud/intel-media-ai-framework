@@ -103,6 +103,8 @@ def test_container_logs_only_from_this_checkout(tmp_path: Path) -> None:
                 json=[
                     {"Names": ["/mine"], "Labels": {"com.docker.compose.project.working_dir": str(tmp_path / "ui")}},
                     {"Names": ["/other"], "Labels": {"com.docker.compose.project.working_dir": "/elsewhere"}},
+                    # A sibling checkout whose path starts with this one's.
+                    {"Names": ["/sibling"], "Labels": {"com.docker.compose.project.working_dir": f"{tmp_path}-2"}},
                 ],
             )
         assert request.url.path == "/containers/mine/logs"

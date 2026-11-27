@@ -11,6 +11,8 @@ plugin for all of them.
   stack. Skip only a scenario that deliberately does not apply, and say why in its reason.
 - **Clean up everything you create** with `cleanup.add(label, fn)` right after creating it. Callbacks run last-in,
   first-out, even when the test fails. A callback that raises fails the run, so wrap MCP calls in `ok()`.
+- **Stop a curation job before deleting its content**, in one callback: `purge_content` from `maif_tests.wait`.
+  `cancel_curation_job` only flags a running job, and the unit in flight would index the video again.
 - **Isolate MCP state** with the `tenant` fixture. Content in the default tenant is shared with real users.
 - **Share an expensive step** (a curation job, an agent turn) through a module-scoped fixture that uses
   `module_cleanup`, and let several small tests assert on its result. Do not pass results between tests through
@@ -27,7 +29,7 @@ plugin for all of them.
 | `agent` | session | The `DemoUi` client: the path a user takes to the agent |
 | `tenant` | session | `maif-test-<run id>` |
 | `media` | session | `media(name)` returns a `MediaFixture` from this checkout's `mcp-servers/media-processing/tests/media/`, checked against its manifest |
-| `workspace` | session | `workspace.stage(fixture, cleanup)` copies a video into the workspace and registers its removal |
+| `workspace` | session | Holds the stack lock (`inputs/.maif-test.lock`); `workspace.stage(fixture, cleanup)` copies a video into the workspace and registers its removal |
 | `cleanup` | function | The cleanup stack for one test |
 | `module_cleanup` | module | The cleanup stack for a module-scoped fixture |
 
@@ -37,8 +39,10 @@ every result against the tool's `outputSchema`, so a contract violation fails th
 ## Helpers
 
 - `maif_tests.expect`: `ok`, `evidence_within`, `check_keywords`, `strip_think`
-- `maif_tests.wait`: `poll_curation_job` (fails, and cancels the job, at its deadline) and `retry_capacity`
-  (retries only a retryable `CAPACITY_EXCEEDED`). Both scale their deadlines by `MAIF_TIMEOUT_SCALE`.
+- `maif_tests.wait`: `poll_curation_job` (fails, and cancels the job, at its deadline), `stop_curation_job`
+  (cancels and waits until the job ends), `purge_content` (stops jobs, deletes content, checks it is gone),
+  `searchable`, and `retry_capacity` (retries only a retryable `CAPACITY_EXCEEDED`). Every deadline is scaled by
+  `MAIF_TIMEOUT_SCALE`.
 
 ## Example
 

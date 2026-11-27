@@ -19,7 +19,8 @@ import pytest
 
 from maif_tests.clients import DemoUi, Langflow, McpClient, container_logs, http, redact
 from maif_tests.config import REPO_ROOT, Service, StackConfig
-from maif_tests.media import MediaFixture, StagedInput, Workspace, load_fixture
+from maif_tests.media import STAGED_PREFIX, MediaFixture, StagedInput, Workspace, load_fixture
+from maif_tests.wait import timeout_scale
 
 MARKERS = {
     "smoke": "fast checks of stack health, MCP contracts and media processing",
@@ -31,6 +32,8 @@ MARKERS = {
 _RUN_ID = pytest.StashKey[str]()
 _STARTED = pytest.StashKey[float]()
 _CONFIG = pytest.StashKey[StackConfig]()
+# How long a run waits for another run using the same stack to finish.
+STACK_LOCK_TIMEOUT_S = 900.0
 
 
 class Stack:
@@ -133,7 +136,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def pytest_configure(config: pytest.Config) -> None:
     for name, help_text in MARKERS.items():
         config.addinivalue_line("markers", f"{name}: {help_text}")
-    config.stash[_RUN_ID] = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(2)}"
+    # One run id per process, so each xdist worker has a tenant and file prefix of its own.
+    config.stash[_RUN_ID] = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
     config.stash[_CONFIG] = StackConfig.load()
 
 
@@ -183,7 +187,7 @@ def mcp_fixture(stack: Stack) -> McpServers:
 @pytest.fixture(scope="session", name="tenant")
 def tenant_fixture(request: pytest.FixtureRequest) -> str:
     """A tenant of this run only, so MCP-level scenarios never see or touch anyone else's content."""
-    return f"maif-test-{request.config.stash[_RUN_ID]}"
+    return f"{STAGED_PREFIX}{request.config.stash[_RUN_ID]}"
 
 
 @pytest.fixture(scope="session", name="media")
@@ -193,11 +197,13 @@ def media_fixture() -> Callable[[str], MediaFixture]:
 
 
 @pytest.fixture(scope="session", name="workspace")
-def workspace_fixture(request: pytest.FixtureRequest, stack: Stack, mcp: McpServers) -> Staging:
+def workspace_fixture(request: pytest.FixtureRequest, stack: Stack, mcp: McpServers) -> Iterator[Staging]:
+    """This run's view of the workspace: holds the stack lock, then sweeps earlier runs' leftovers."""
     workspace = Workspace(stack.config.workspace_inputs, request.config.stash[_RUN_ID])
     workspace.check()
-    workspace.sweep()
-    return Staging(workspace, mcp)
+    with workspace.lock(STACK_LOCK_TIMEOUT_S * timeout_scale()):
+        workspace.sweep()
+        yield Staging(workspace, mcp)
 
 
 @pytest.fixture(name="cleanup")

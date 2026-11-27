@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from maif_tests.config import SERVICES, url_env
+from maif_tests.media import LOCK_NAME, Workspace
 
 SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
 
@@ -95,6 +96,20 @@ def test_cleanup_runs_lifo_on_failure_and_reports_leftovers(pytester: pytest.Pyt
 
     kept = _run(pytester, "--maif-keep", "-k", "test_leftover")
     kept.assert_outcomes(passed=1)
+
+
+def test_workspace_releases_stack_lock_even_with_maif_keep(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, maif_env: str
+) -> None:
+    del maif_env
+    inputs = tmp_path / "ws" / "inputs"
+    inputs.mkdir(parents=True)
+    monkeypatch.setenv("MAIF_WORKSPACE_DIR", str(tmp_path / "ws"))
+    pytester.makepyfile("def test_uses_workspace(workspace):\n    assert workspace is not None\n")
+    _run(pytester, "--maif-keep").assert_outcomes(passed=1)
+    assert (inputs / LOCK_NAME).exists()
+    with Workspace(inputs, "after").lock(0):
+        pass
 
 
 def test_markers_are_registered_and_strict(pytester: pytest.Pytester, maif_env: str) -> None:

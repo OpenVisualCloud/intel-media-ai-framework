@@ -268,7 +268,8 @@ def container_logs(
         )
         for summary in listed.raise_for_status().json():
             labels = summary.get("Labels") or {}
-            if not str(labels.get("com.docker.compose.project.working_dir", "")).startswith(root):
+            working_dir = str(labels.get("com.docker.compose.project.working_dir", ""))
+            if working_dir != root and not working_dir.startswith(root + os.sep):
                 continue
             name = str((summary.get("Names") or ["?"])[0]).lstrip("/")
             params = {"stdout": 1, "stderr": 1, "since": str(int(since))}

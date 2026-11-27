@@ -63,12 +63,17 @@ The run prints the resolved URLs in its header. Videos are staged by copying the
 
 ## Isolation and cleanup
 
+- Only one run uses a stack's workspace at a time: the `workspace` fixture holds an exclusive `flock` on
+  `inputs/.maif-test.lock` (which stays in place, invisible to media-processing and the demo UI), waiting up to
+  15 minutes (times `MAIF_TIMEOUT_SCALE`) if another run, another checkout, or an xdist worker is active.
 - MCP-level scenarios use a tenant of their own, `maif-test-<run id>`.
-- Staged inputs are named `maif-test-<run id>-<video>`. Each run first removes those left by earlier runs.
+- Staged inputs are named `maif-test-<run id>-<video>`. After acquiring the stack lock, each run removes any
+  `maif-test-*` inputs left behind by earlier runs (crashed or `--maif-keep`) without touching other files.
 - Everything a scenario creates is removed afterwards, even when it fails, and a failed removal fails the run.
-  `--maif-keep` leaves it all in place for inspection.
+  A curation job is stopped, and waited for, before its content is deleted. `--maif-keep` leaves it all in place
+  for inspection (still releasing the stack lock) until the next run sweeps the inputs.
 - The agent scenario has to curate into the demo's default tenant (`DEMO_TENANT`, else `local`). It fails if its
-  video is already indexed there, and deletes the video from that tenant afterwards.
+  video is already indexed there, and stops its curation job before deleting the video from that tenant.
 
 A failing scenario's report includes the logs that this checkout's containers wrote while it ran, with secrets
 from the installed `.env` files removed. This needs access to the local Docker socket (`DOCKER_HOST`, the rootless
