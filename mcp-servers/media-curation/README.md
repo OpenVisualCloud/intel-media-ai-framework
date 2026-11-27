@@ -116,9 +116,28 @@ Environment variables, then `src/curation/config.yaml`, then the defaults in `co
 | `CURATION_UPSTREAM_CALL_MARGIN_S` | `30` | Added to each media-processing deadline to bound the MCP call |
 | `CURATION_INDEX_CALL_TIMEOUT_S` | `300` | Timeout of one `index_chunk` call |
 | `CURATION_MAX_RECORDED_ERRORS` | `20` | Failures kept in full per job |
+| `CURATION_CALL_LOG` | `0` | Set to `1` to write one JSON line per upstream call attempt to stderr; see [Call log](#call-log) |
 
 `src/curation/limits.py` restates the bounds of both upstream servers; a contract test holds each to
 the constant it mirrors.
+
+## Call log
+
+With `CURATION_CALL_LOG=1`, each attempt at an upstream call writes one JSON object to stderr through the
+logger `curation.calls`. The logger has its own handler and does not propagate, so no other logger's lines
+appear and the root logging configuration is untouched. Off, it writes nothing.
+
+Fields: `event` (`upstream_call`), `job`, `unit`, `stage` (`probe`, `sample`, `detect`, `caption`,
+`extract`, `transcribe`, `index`), `tool`, `attempt`, `t_start` and `t_end` (`time.monotonic_ns()`, shared by
+containers on one host), `status` (`ok`, `error`, or `cancelled` for an attempt cancelled in flight, which
+may still have reached upstream), `error_code`, `retryable`, `elapsed_ns` (the result's
+`metrics.elapsed_ns`), `args_n` (lengths of list-valued arguments), `result_n` (lengths of list-valued
+result fields, `indexed`, and the result's `*_count` integers, such as caption_image's `succeeded_count` and
+`failed_count`, which tell a partial caption call apart), and `queued_ns` (how long the attempt waited for a
+curation-side slot before `t_start`; 0 when nothing holds it back). The job, unit and stage come from a context
+variable set by the pipeline, so overlapping tasks keep their own.
+`tests/fixtures/calllog_sample.jsonl` is a sample, checked by the tests; regenerate it with
+`UPDATE_CALLLOG_FIXTURE=1`.
 
 ## Run
 

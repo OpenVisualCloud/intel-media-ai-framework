@@ -85,6 +85,9 @@ UPSTREAM_RETRY_BACKOFF_S = _positive_float("CURATION_UPSTREAM_RETRY_BACKOFF_S", 
 UPSTREAM_CALL_MARGIN_S = _positive_float("CURATION_UPSTREAM_CALL_MARGIN_S", "30")
 INDEX_CALL_TIMEOUT_S = _positive_float("CURATION_INDEX_CALL_TIMEOUT_S", "300")
 
+# Writes one JSON line per upstream call to stderr (see calllog.py). Off unless set to 1.
+CALL_LOG = _get("CURATION_CALL_LOG", "0") == "1"
+
 # How many failures a job keeps in full; later ones are counted only.
 MAX_RECORDED_ERRORS = _positive_int("CURATION_MAX_RECORDED_ERRORS", "20")
 

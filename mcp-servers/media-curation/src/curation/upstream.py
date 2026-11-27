@@ -7,12 +7,13 @@ shape here, so the pipeline branches on one thing: status and error.retryable.
 
 import asyncio
 import logging
+import time
 from typing import Any, Protocol
 
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
-from . import config, limits
+from . import calllog, config, limits
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,29 @@ class McpToolCaller:
         return error_envelope(REFUSED, f"{tool} returned no structured result", retryable=False)
 
 
+async def _attempt(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    caller: ToolCaller,
+    tool: str,
+    arguments: dict[str, Any],
+    timeout_s: float,
+    attempt: int,
+    requested_ns: int | None = None,
+) -> dict:
+    """One attempt, logged. requested_ns is when the attempt was asked for (default: now); whatever
+    waits between then and sending the call, such as a curation-side gate, is the line's queued_ns."""
+    started_ns = time.monotonic_ns()
+    requested_ns = started_ns if requested_ns is None else requested_ns
+    try:
+        payload = await caller.call(tool, arguments, timeout_s)
+    except asyncio.CancelledError:
+        # Cancelled in flight (run_together cancels the siblings of a failed call): the request may
+        # already have reached upstream, so the attempt still gets its line.
+        calllog.record_call(tool, attempt, started_ns, arguments, {}, cancelled=True, requested_ns=requested_ns)
+        raise
+    calllog.record_call(tool, attempt, started_ns, arguments, payload, requested_ns=requested_ns)
+    return payload
+
+
 def media_timeout(tool_deadline_s: int) -> float:
     return tool_deadline_s + config.UPSTREAM_CALL_MARGIN_S
 
@@ -99,7 +123,9 @@ async def call_media(  # pylint: disable=too-many-arguments,too-many-positional-
         attempt_key = f"{key}:a{attempt}"
         if len(attempt_key) > limits.MAX_IDEMPOTENCY_KEY_LENGTH:
             raise ValueError(f"idempotency key {attempt_key!r} is over the upstream limit")
-        payload = await caller.call(tool, {"idempotency_key": attempt_key, **arguments}, media_timeout(deadline_s))
+        payload = await _attempt(
+            caller, tool, {"idempotency_key": attempt_key, **arguments}, media_timeout(deadline_s), attempt
+        )
         if not is_retryable(payload) or attempt == attempts - 1:
             return payload
         code, message = describe(payload)
@@ -115,7 +141,7 @@ async def call_once(
     attempts = attempts or config.UPSTREAM_ATTEMPTS
     payload: dict = {}
     for attempt in range(attempts):
-        payload = await caller.call(tool, arguments, timeout_s)
+        payload = await _attempt(caller, tool, arguments, timeout_s, attempt)
         code, _ = describe(payload)
         if not (failed(payload) and code == UNREACHABLE) or attempt == attempts - 1:
             return payload

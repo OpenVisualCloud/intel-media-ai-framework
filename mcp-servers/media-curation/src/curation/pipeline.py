@@ -8,10 +8,11 @@ the job and the unit, so a resumed unit replays what upstream still remembers in
 """
 
 import logging
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from . import bundles, limits
+from . import bundles, calllog, limits
 from .plan import Plan
 from .upstream import ToolCaller, call_media, call_once, describe, failed, media_timeout
 
@@ -159,7 +160,14 @@ class CurationPipeline:
     def _key(self, unit: str, stage: str) -> str:
         return f"cur:{self._job.job_id}:{unit}:{stage}"
 
+    def _scope(self, unit: str | None = None, stage: str | None = None) -> AbstractContextManager[None]:
+        return calllog.scope(self._job.job_id, unit, stage)
+
     async def run(self) -> None:
+        with self._scope():
+            await self._run()
+
+    async def _run(self) -> None:
         probe = await self._probe()
         start_ns, end_ns = self._resolve_range(probe)
         if self._plan.frames is not None:
@@ -170,7 +178,8 @@ class CurationPipeline:
                 if self._job.is_done(unit):
                     continue
                 await self._check_cancel()
-                report = await self._frames_window(unit, window_start, window_end)
+                with self._scope(unit):
+                    report = await self._frames_window(unit, window_start, window_end)
                 await self._job.finish_unit(unit, report)
         if self._plan.transcript is not None:
             await self._speech(probe, start_ns, end_ns)
@@ -180,12 +189,13 @@ class CurationPipeline:
             raise JobCancelled()
 
     async def _probe(self) -> dict:
-        payload = await call_once(
-            self._media,
-            "probe_video",
-            {"source": self._source.ref(), "execution": {"timeout_seconds": limits.PROBE_TIMEOUT_S}},
-            media_timeout(limits.PROBE_TIMEOUT_S),
-        )
+        with self._scope(stage="probe"):
+            payload = await call_once(
+                self._media,
+                "probe_video",
+                {"source": self._source.ref(), "execution": {"timeout_seconds": limits.PROBE_TIMEOUT_S}},
+                media_timeout(limits.PROBE_TIMEOUT_S),
+            )
         if failed(payload):
             code, message = describe(payload)
             raise FatalJobError(code, f"probe_video failed: {message}")
@@ -253,7 +263,8 @@ class CurationPipeline:
         reason already on the report. Upstream fails a whole call for a frame it cannot supply, and
         the two modes mean different things by it: a keyframe window with no access point is simply
         empty, while an interval target with no frame means the video ended before it."""
-        sample = await self._sample(unit, "sample", start_ns, end_ns)
+        with self._scope(stage="sample"):
+            sample = await self._sample(unit, "sample", start_ns, end_ns)
         if not failed(sample):
             return sample, end_ns
         if describe(sample)[0] != "FRAME_NOT_FOUND":
@@ -262,7 +273,8 @@ class CurationPipeline:
         if _required(self._plan.frames, "frames").mode == "keyframe":
             report.warnings.append(f"{unit}: no codec access point in [{start_ns}, {end_ns}) ns, so it holds no frames")
             return None
-        return await self._sample_reachable(unit, start_ns, end_ns, report)
+        with self._scope(stage="sample"):
+            return await self._sample_reachable(unit, start_ns, end_ns, report)
 
     async def _sample_reachable(
         self, unit: str, start_ns: int, end_ns: int, report: UnitReport
@@ -317,8 +329,10 @@ class CurationPipeline:
                 f"[{start_ns}, {end_ns}); shorten frames.keyframe_window_ns to cover the rest"
             )
 
-        detections = await self._detect(unit, frames, report)
-        captions = await self._caption(unit, frames, detections, report)
+        with self._scope(stage="detect"):
+            detections = await self._detect(unit, frames, report)
+        with self._scope(stage="caption"):
+            captions = await self._caption(unit, frames, detections, report)
         frame_bundles = [
             bundles.frame_bundle(
                 self._bundle_source,
@@ -329,7 +343,8 @@ class CurationPipeline:
             )
             for frame in frames
         ]
-        await self._index(unit, frame_bundles, report)
+        with self._scope(stage="index"):
+            await self._index(unit, frame_bundles, report)
         return report
 
     async def _detect(self, unit: str, frames: list[dict], report: UnitReport) -> dict[str, dict]:
@@ -409,25 +424,26 @@ class CurationPipeline:
             await self._job.note(report)
             return
         await self._check_cancel()
-        extract = await call_media(
-            self._media,
-            "extract_audio",
-            self._key("speech", "extract"),
-            {
-                "source": self._source.ref(),
-                "options": {
-                    "source_range": {"time_domain": "source", "start_ns": start_ns, "end_ns": end_ns},
-                    "stream_index": 0,
-                    "piece_duration_ns": transcript_plan.piece_duration_ns,
-                    "overlap_ns": transcript_plan.overlap_ns,
+        with self._scope("speech", "extract"):
+            extract = await call_media(
+                self._media,
+                "extract_audio",
+                self._key("speech", "extract"),
+                {
+                    "source": self._source.ref(),
+                    "options": {
+                        "source_range": {"time_domain": "source", "start_ns": start_ns, "end_ns": end_ns},
+                        "stream_index": 0,
+                        "piece_duration_ns": transcript_plan.piece_duration_ns,
+                        "overlap_ns": transcript_plan.overlap_ns,
+                    },
+                    "execution": {
+                        "quality_profile": "balanced",
+                        "timeout_seconds": limits.EXTRACT_AUDIO_TIMEOUT_S,
+                    },
                 },
-                "execution": {
-                    "quality_profile": "balanced",
-                    "timeout_seconds": limits.EXTRACT_AUDIO_TIMEOUT_S,
-                },
-            },
-            limits.EXTRACT_AUDIO_TIMEOUT_S,
-        )
+                limits.EXTRACT_AUDIO_TIMEOUT_S,
+            )
         if failed(extract):
             report = UnitReport()
             report.upstream_error("speech", "extract_audio", extract)
@@ -447,21 +463,23 @@ class CurationPipeline:
                 continue
             await self._check_cancel()
             report = UnitReport()
-            transcription = await call_media(
-                self._media,
-                "transcribe_audio",
-                self._key(unit, "transcribe"),
-                {
-                    "audio": {"artifact_uri": piece["uri"], "expected_sha256": piece["sha256"]},
-                    "options": options,
-                    "execution": {"timeout_seconds": limits.TRANSCRIBE_AUDIO_TIMEOUT_S},
-                },
-                limits.TRANSCRIBE_AUDIO_TIMEOUT_S,
-            )
+            with self._scope(unit, "transcribe"):
+                transcription = await call_media(
+                    self._media,
+                    "transcribe_audio",
+                    self._key(unit, "transcribe"),
+                    {
+                        "audio": {"artifact_uri": piece["uri"], "expected_sha256": piece["sha256"]},
+                        "options": options,
+                        "execution": {"timeout_seconds": limits.TRANSCRIBE_AUDIO_TIMEOUT_S},
+                    },
+                    limits.TRANSCRIBE_AUDIO_TIMEOUT_S,
+                )
             if failed(transcription):
                 report.upstream_error(unit, "transcribe_audio", transcription)
             else:
-                await self._index(unit, bundles.segment_bundles(self._bundle_source, transcription), report)
+                with self._scope(unit, "index"):
+                    await self._index(unit, bundles.segment_bundles(self._bundle_source, transcription), report)
             await self._job.finish_unit(unit, report)
 
     async def _index(self, unit: str, unit_bundles: list[dict], report: UnitReport) -> None:
