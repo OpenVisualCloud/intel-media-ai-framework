@@ -150,3 +150,28 @@ def test_the_real_scenarios_collect(pytester: pytest.Pytester, maif_env: str) ->
     assert len(collected) >= 15, collected
     smoke = pytester.runpytest("--collect-only", "-q", "-m", "smoke", "-p", "no:cacheprovider", str(SCENARIOS / "e2e"))
     assert all("test_curation" not in line and "test_agent" not in line for line in smoke.outlines)
+
+
+def test_a_broken_docker_client_never_breaks_a_failure_report(pytester: pytest.Pytester, maif_env: str) -> None:
+    """Container logs are diagnostics: any error collecting them is reported, not raised as an INTERNALERROR.
+
+    A raw ``httpcore`` error reaches here when pytester's ``sys.modules`` restore re-imports httpcore's lazily
+    loaded modules, so httpx no longer recognises the new exception classes and cannot wrap them.
+    """
+    del maif_env
+    pytester.makeconftest(
+        """
+        import httpcore
+        import maif_tests.plugin
+
+        def _broken(*args, **kwargs):
+            raise httpcore.ConnectError("[Errno 2] No such file or directory")
+            yield
+
+        maif_tests.plugin.container_logs = _broken
+        """
+    )
+    pytester.makepyfile("def test_fails():\n    assert False\n")
+    result = _run(pytester)
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*container logs*", "unavailable: ConnectError: *"])

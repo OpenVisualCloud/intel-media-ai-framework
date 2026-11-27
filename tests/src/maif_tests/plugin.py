@@ -162,7 +162,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]) -> 
         try:
             for name, text in container_logs(cfg.checkout, item.stash.get(_STARTED, time.time() - 60)):
                 report.sections.append((f"container logs: {name}", redact(text, cfg.secrets)))
-        except (httpx.HTTPError, OSError) as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught  # diagnostics never break a report
             report.sections.append(("container logs", f"unavailable: {type(exc).__name__}: {exc}"))
 
 
