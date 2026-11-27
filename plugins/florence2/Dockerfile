@@ -14,7 +14,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY app.py .
+COPY app.py metrics.py ./
 
 RUN mkdir -p /tmp/huggingface && chown -R florence2:florence2 /app /tmp/huggingface
 

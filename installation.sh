@@ -109,6 +109,30 @@ set_picks() {
   done
   for i in "${!OPTS[@]}"; do [[ -n ${sel[i]:-} ]] || sel[i]=${OPTS[i]%% *}; done
 }
+cfgval() { sed -n "s/^$1=//p" "$TK/docker/config.cfg" | tail -1; }
+# Sets key $2 to $3 in the key=value file $1, adding the line when it has none (after a missing final newline).
+kv_set() {
+  if grep -q "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; return; fi
+  [[ ! -s $1 || -z $(tail -c1 "$1") ]] || echo >>"$1"
+  echo "$2=$3" >>"$1"
+}
+# An option kept across runs: IMF_<NAME>=1 or 0 when set, else imf_<name>= in config.cfg, else 0. Prints 1 or 0.
+saved_flag() {
+  local v=${!1:-}
+  [[ -n $v ]] || ! cfg_written || v=$(cfgval "${1,,}")
+  [[ ${v:-0} == [01] ]] || die "$1=$v: use 1 (on) or 0 (off)"
+  echo "${v:-0}"
+}
+# The answers config.cfg keeps up to date (step 4); deploy.sh reads models= and no_proxy=.
+save_cfg() {
+  local kv
+  for kv in models="$MODELS" imf_models="$ALL_MODELS" no_proxy="$no_proxy" \
+            imf_deterministic="$DETERMINISTIC" imf_call_log="$CALL_LOG"; do
+    kv_set "$TK/docker/config.cfg" "${kv%%=*}" "${kv#*=}"
+  done
+}
+# Sourced by plugins/tests/test-installer-options.sh: the functions only.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
 REPICK=no
 case ${1:-} in
@@ -121,7 +145,6 @@ esac
 step "1/13 Prerequisites"
 # Proxy: the toolkit's config.cfg is the only source. Asked once on the first run, saved there in step 4.
 # Set = corporate network; empty = public network.
-cfgval() { sed -n "s/^$1=//p" "$TK/docker/config.cfg" | tail -1; }
 if cfg_written; then
   http_proxy=$(cfgval http_proxy) https_proxy=$(cfgval https_proxy) no_proxy=$(cfgval no_proxy)
 else
@@ -303,6 +326,11 @@ if [[ $MODELS == *30B* ]]; then
   [[ -n $WAIT_SET ]] || WAIT_SECS=43200
 fi
 ok "models: ${picks[*]}"
+# Kept in config.cfg (=0 clears). IMF_DETERMINISTIC=1: the chat, vision and Whisper engines decode at
+# temperature 0. IMF_CALL_LOG=1: media-curation logs one JSON line per upstream call (CURATION_CALL_LOG).
+DETERMINISTIC=$(saved_flag IMF_DETERMINISTIC)
+CALL_LOG=$(saved_flag IMF_CALL_LOG)   # one per line: set -e sees only the last substitution of a line
+ok "IMF_DETERMINISTIC=$DETERMINISTIC IMF_CALL_LOG=$CALL_LOG (kept in config.cfg)"
 
 # --- 3. Fetch -------------------------------------------------------------------
 step "3/13 Fetch sources"
@@ -330,7 +358,7 @@ else
   git -C "$TK" apply "$TK_PATCH" && ok "$(basename "$TK_PATCH") applied"
 fi
 mkdir -p "$TK/docker/florence2"
-cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,requirements.txt} "$TK/docker/florence2/"
+cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,metrics.py,requirements.txt} "$TK/docker/florence2/"
 cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
 
 if ! cfg_written; then
@@ -349,10 +377,8 @@ EOF
   ok "config.cfg written"
 fi
 unset HF_TOKEN
-grep -q "^imf_models=" "$TK/docker/config.cfg" || echo "imf_models=" >> "$TK/docker/config.cfg"
 # no_proxy too: deploy.sh reads it from here, and step 1 may have added container names since it was saved.
-sed -i -e "s|^models=.*|models=$MODELS|" -e "s|^imf_models=.*|imf_models=$ALL_MODELS|" \
-  -e "s|^no_proxy=.*|no_proxy=$no_proxy|" "$TK/docker/config.cfg"
+save_cfg
 IFS=, read -ra models <<<"$MODELS"
 
 [[ -f $TK/docker/vault.yml ]] || bash "$TK/docker/scripts/generate-vault-secrets.sh"
@@ -385,8 +411,9 @@ for n in agentic-langfuse-web agentic-langfuse-worker agentic-clickhouse agentic
   docker rm -f "$n" >/dev/null && say "removed $n (observability is off; volumes kept)"
 done
 (cd "$TK/docker" && bash deploy.sh --skip-confirmation)
-# deploy.sh uses --no-recreate; this applies the toolkit patch's changes to existing containers (no-op when current).
-tk_compose up -d postgres litellm
+# deploy.sh uses --no-recreate, which keeps an engine started with older flags (after a switch of branch, or of
+# IMF_DETERMINISTIC). Here compose recreates exactly the containers whose configuration changed; current ones stay.
+tk_compose up -d postgres litellm "${vllm[@]#agentic-}"
 chmod 600 "$TK/docker/.env" "$TK/docker/config.cfg"   # deploy.sh writes .env world-readable; it holds every secret
 
 # deploy.sh regenerates litellm/config.yaml: drop the Langfuse callbacks, add Florence.
@@ -439,6 +466,7 @@ for kv in LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY="$KEY" \
           MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL="${prim[3]}" MEDIA_MCP_INFERENCE_VISION_MODEL="${prim[4]}"; do
   [[ $(envval "${kv%%=*}") == "${kv#*=}" ]] || sed -i "s|^${kv%%=*}=.*|$kv|" "$MCP/.env"
 done
+kv_set "$MCP/.env" CURATION_CALL_LOG "$CALL_LOG"   # .env.example has it commented out
 # env_file hands the MCP containers the kept .env's proxy settings, not this shell's: the gateway must bypass the proxy.
 for v in no_proxy NO_PROXY; do
   cur=$(envval "$v"); [[ -n $cur ]] || continue

@@ -51,6 +51,12 @@ On the first run the script asks for:
 Without a terminal it takes the default models. To pick models without the menu, set
 `IMF_MODELS=<model>,<model>` for the categories you want to change.
 
+`IMF_DETERMINISTIC=1 ./installation.sh` makes the chat, vision and Whisper engines decode at
+temperature 0 (vLLM's `--override-generation-config`), for repeatable answers. The choice is saved in
+`enterprise-agent-toolkit/docker/config.cfg`, so later runs keep it; `IMF_DETERMINISTIC=0` turns it off.
+`IMF_CALL_LOG=1` is kept the same way: it sets `CURATION_CALL_LOG=1` in `mcp-servers/.env`, so
+media-curation logs one JSON line per upstream call (see `mcp-servers/media-curation/README.md`).
+
 ## What to expect
 
 - **Progress:** the script runs 13 numbered steps and prints a `✔` line as each check passes. It

@@ -22,7 +22,7 @@ index 4368d40..a356a33 100644
        LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
        LANGFUSE_HOST: "http://langfuse-web:3000"
 diff --git a/docker/scripts/generate-docker-compose.sh b/docker/scripts/generate-docker-compose.sh
-index 2d299a7..c3a43ad 100755
+index 2d299a7..abf19c7 100755
 --- a/docker/scripts/generate-docker-compose.sh
 +++ b/docker/scripts/generate-docker-compose.sh
 @@ -17,7 +17,7 @@ CONFIG_FILE="${DOCKER_DIR}/config.cfg"
@@ -34,7 +34,27 @@ index 2d299a7..c3a43ad 100755
  BASE_PORT=2080
  
  MODEL_ARRAY=()
-@@ -347,7 +347,8 @@ $(get_speculative_args "$model_id")
+@@ -87,6 +87,15 @@ get_speculative_args() {
+     echo "      - '${spec_json}'"
+ }
+ 
++# Intel Media AI Framework: with imf_deterministic=1 in config.cfg (installation.sh IMF_DETERMINISTIC=1), the
++# engines that sample (chat, vision, transcription) decode greedily; embedders and rerankers do not sample.
++get_deterministic_args() {
++    [[ "$(grep '^imf_deterministic=' "$CONFIG_FILE" 2>/dev/null | tail -1 | cut -d= -f2-)" == 1 ]] || return 0
++    case "$(get_model_config "$1" "litellm_mode" "null")" in embedding | rerank) return 0 ;; esac
++    echo "      - \"--override-generation-config\""
++    echo "      - '{\"temperature\": 0}'"
++}
++
+ # Read and validate tool_call_parser from config.cfg; sets TOOL_CALL_PARSER global
+ read_tool_call_parser() {
+     local raw
+@@ -344,10 +353,12 @@ $(get_model_environment "$model_id")
+       - "8000"
+ $(get_model_command_args "$model_id")
+ $(get_speculative_args "$model_id")
++$(get_deterministic_args "$model_id")
      ports:
        - "${port}:8000"
      volumes:
@@ -44,7 +64,7 @@ index 2d299a7..c3a43ad 100755
  $(get_model_volumes "$model_id")
      shm_size: "${shm_size}"
      deploy:
-@@ -394,10 +395,13 @@ EOF
+@@ -394,10 +405,13 @@ EOF
          local container_name="agentic-vllm-${served_name}"
          local litellm_mode
          litellm_mode=$(get_model_config "$model_id" "litellm_mode" "null")
@@ -59,7 +79,7 @@ index 2d299a7..c3a43ad 100755
        api_base: http://${container_name}:8000/v1
        api_key: dummy
  EOF
-@@ -427,8 +431,11 @@ generate_volumes() {
+@@ -427,8 +441,11 @@ generate_volumes() {
  volumes:
  EOF
  

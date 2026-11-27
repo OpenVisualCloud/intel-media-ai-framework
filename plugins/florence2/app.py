@@ -13,11 +13,13 @@ import io
 import os
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import requests
 import torch
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from metrics import CONTENT_TYPE, Metrics
 from PIL import Image
 from pydantic import BaseModel
 from transformers import AutoProcessor, Florence2ForConditionalGeneration
@@ -31,6 +33,7 @@ DEFAULT_TASK = os.environ.get("DEFAULT_TASK", "<MORE_DETAILED_CAPTION>")
 MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "1024"))
 
 app = FastAPI()
+METRICS = Metrics(MODEL_ID, handlers={"/v1/chat/completions"})
 
 processor = AutoProcessor.from_pretrained(MODEL_ID)
 model = Florence2ForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.float32).eval()
@@ -85,12 +88,40 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/metrics")
+def prometheus_metrics() -> Response:
+    return Response(METRICS.render(), media_type=CONTENT_TYPE)
+
+
+@app.middleware("http")
+async def count_requests(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    path = request.url.path
+    if not METRICS.counted(path):
+        return await call_next(request)
+    METRICS.arrived()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        METRICS.responded(path, request.method, status_code)
+
+
 @app.post("/v1/chat/completions")
 def chat_completions(request: ChatCompletionRequest) -> dict[str, Any]:
+    with METRICS.running():
+        content, prompt_tokens, generation_tokens = _answer(request)
+    METRICS.succeeded(prompt_tokens, generation_tokens)
+    return _completion(request.model, content)
+
+
+def _answer(request: ChatCompletionRequest) -> tuple[str, int, int]:
+    """The reply, its text prompt tokens and its generated tokens."""
     image, task = _extract_image_and_task(request.messages)
     if image is None:
         # 200, not 400: LiteLLM's health check and "Test connection" send text only.
-        return _completion(request.model, NO_IMAGE_REPLY)
+        return NO_IMAGE_REPLY, 0, 0
 
     inputs = processor(text=task, images=image, return_tensors="pt")
     with torch.no_grad():
@@ -104,7 +135,9 @@ def chat_completions(request: ChatCompletionRequest) -> dict[str, Any]:
         )
     generated_text = processor.batch_decode(generated_ids, skip_special_tokens=False)[0]
     parsed = processor.post_process_generation(generated_text, task=task, image_size=image.size)
-    return _completion(request.model, str(parsed.get(task, parsed)))
+    # The decoder output starts with its start token, which is not generated.
+    generated = max(int(generated_ids.shape[-1]) - 1, 0)
+    return str(parsed.get(task, parsed)), int(inputs["input_ids"].shape[-1]), generated
 
 
 def _completion(model_name: str, content: str) -> dict[str, Any]:

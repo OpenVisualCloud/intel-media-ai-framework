@@ -27,6 +27,13 @@ declare -A HADOLINT_SHA256=(
   [x86_64]=c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
   [aarch64]=f6198ef8090f404dbb771abfee086eb8c48ac177f30da7fd3510aca35b344b5d
 )
+# yq for the installer's option tests (plugins/tests/test-installer-options.sh); the same release installation.sh
+# installs (its YQ_VERSION).
+YQ_VERSION=4.44.1
+declare -A YQ_SHA256=(
+  [x86_64]=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
+  [aarch64]=8c12fcc10e14774ca6624cc282f092a526568b036fe1192258c3aecbad56d063
+)
 TRIVY_VERSION=0.76.2
 declare -A TRIVY_SHA256=(
   [x86_64]=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
@@ -280,6 +287,24 @@ ensure_hadolint() {
   rm -rf "$work"
   stamp_write hadolint "$want"
   log "installed hadolint $HADOLINT_VERSION"
+}
+
+ensure_yq() {
+  local arch work want
+  want=$(digest "$YQ_VERSION")
+  if [ -x "$BIN_DIR/yq" ] && stamp_matches yq "$want"; then
+    return 0
+  fi
+  arch=$(machine_arch)
+  local asset=amd64
+  [ "$arch" = aarch64 ] && asset=arm64
+  work=$(fetch_verified "https://github.com/mikefarah/yq/releases/download/v$YQ_VERSION/yq_linux_$asset" \
+    "${YQ_SHA256[$arch]}")
+  mkdir -p "$BIN_DIR"
+  install -m 0755 "$work/download" "$BIN_DIR/yq"
+  rm -rf "$work"
+  stamp_write yq "$want"
+  log "installed yq $YQ_VERSION"
 }
 
 # Node.js comes from the nodejs-wheel-binaries wheel in the tools environment (pulled in by pyright[nodejs]).
