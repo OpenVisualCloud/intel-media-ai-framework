@@ -13,7 +13,7 @@ import pytest
 from maif_tests.config import SERVICES, url_env
 from maif_tests.media import LOCK_NAME, Workspace
 
-SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
+SCENARIOS = Path(__file__).resolve().parents[2] / "scenarios"
 
 
 class _Healthy(BaseHTTPRequestHandler):

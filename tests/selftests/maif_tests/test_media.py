@@ -14,7 +14,7 @@ from maif_tests.clients import ToolCall
 from maif_tests.config import REPO_ROOT
 from maif_tests.media import FIXTURES_DIR, LOCK_NAME, Workspace, load_fixture
 
-SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
+SCENARIOS = Path(__file__).resolve().parents[2] / "scenarios"
 USED = sorted({m for p in SCENARIOS.rglob("test_*.py") for m in re.findall(r'^VIDEO = "([^"]+)"', p.read_text(), re.M)})
 
 
