@@ -17,7 +17,7 @@
     },
     "editor.rulers": [120]
   },
-  "python.defaultInterpreterPath": "${workspaceFolder}/.tools/venv/bin/python",
+  "python.defaultInterpreterPath": "${workspaceFolder}/.tools/envs/tests/bin/python",
   "ruff.path": ["${workspaceFolder}/.tools/venv/bin/ruff"],
   "ruff.configuration": "${workspaceFolder}/.github/linters/ruff.toml",
   // Like the hook's --config: ignore the [tool.ruff] tables in the projects' pyproject.toml files.
@@ -32,6 +32,7 @@
   // already replaced as the Python formatter above).
   "flake8.enabled": false,
   "isort.check": false,
+  "isort.serverEnabled": false,
 
   // Markdown: markdownlint fixes what it can on save and reports the rest.
   "[markdown]": {
@@ -67,9 +68,12 @@
   // The prettier extension resolves these against the workspace folder.
   "prettier.configPath": ".github/linters/.prettierrc.json",
   "prettier.prettierPath": "./.tools/node/node_modules/prettier",
-  "oxc.configPath": "${workspaceFolder}/.github/linters/.oxlintrc.json",
-  "oxc.path.oxlint": "${workspaceFolder}/.tools/node/node_modules/.bin/oxlint",
-  "oxc.path.node": "${workspaceFolder}/.tools/venv/lib/python3.12/site-packages/nodejs_wheel/bin/node",
+  // The oxc extension does not expand ${workspaceFolder} in configPath/path.* (it silently rejects
+  // paths containing `$`). configPath and path.oxlint resolve relative to the workspace root, and
+  // useExecPath runs oxlint on VS Code's bundled Node.js runtime without needing a system node.
+  "oxc.configPath": ".github/linters/.oxlintrc.json",
+  "oxc.path.oxlint": ".tools/node/node_modules/oxlint/bin/oxlint",
+  "oxc.useExecPath": true,
   // The oxc extension also bundles a formatter (oxfmt); prettier is the formatter here.
   "oxc.enable.oxfmt": false,
 
@@ -91,5 +95,10 @@
   },
   "files.watcherExclude": {
     "**/.tools/**": true
-  }
+  },
+  "python.testing.pytestArgs": [
+    "tests/scenarios"
+  ],
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestEnabled": true
 }

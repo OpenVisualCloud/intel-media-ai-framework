@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Type-checks the TypeScript projects that own the given files: for each, `tsc -b` with the project's own
-# TypeScript and type packages, run from its node_modules (installed from its package-lock.json when
-# missing). A project is the nearest directory holding both package.json and tsconfig.json; files outside
-# every project are skipped, since tsc has no configuration to check them with.
+# TypeScript and type packages, run from its node_modules. A project is the nearest directory holding both
+# package.json and tsconfig.json; files outside every project are skipped, since tsc has no configuration to
+# check them with.
+#
+# Read-only runner: relies on .tools/ and project node_modules already deployed by ./check.sh (no installs and
+# no locks).
 #
 # tsc checks a whole project, not single files, so every project a change touches is checked in full.
 #
 # Usage: run-tsc.sh <file>...
 set -euo pipefail
 
-# shellcheck source=../lib/tools.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/tools.sh"
+# shellcheck source=../lib/env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 declare -A projects=()
 for file in "$@"; do
@@ -19,11 +22,10 @@ for file in "$@"; do
 done
 [ "${#projects[@]}" -gt 0 ] || exit 0
 
-lock_tools
+require_executable "$(tools_node_dir)/bin/node" "tools Node.js"
 for project in "${!projects[@]}"; do
-  ensure_ts_project_modules "$project"
+  require_file "$project/node_modules/typescript/bin/tsc" "TypeScript dependencies for ${project#"$ROOT"/}"
 done
-unlock_tools
 
 status=0
 for project in "${!projects[@]}"; do

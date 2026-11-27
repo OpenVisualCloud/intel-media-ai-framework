@@ -29,8 +29,9 @@ Run them from the repository root without committing:
 ```
 
 The first run installs everything under `.tools/` (git-ignored) and `~/.cache/pre-commit`. That covers uv,
-Python 3.12, the linters, trivy and a lint environment per uv project, so pylint and pyright see each
-project's locked dependencies. It also installs the git hook, so later `git commit`s run the same checks.
+Python 3.12, the linters, trivy, per-project lint and TypeScript environments, and the git hook, so later
+`git commit`s and editors run the same checks directly from `.tools/` without installing or locking on their
+own. After pulling dependency updates, run `./check.sh` or `./check.sh --install-only` to refresh `.tools/`.
 It needs only bash, git, curl or wget and network access, and it honours the proxy variables.
 
 Only the files a change touches are checked: existing code is brought up to these rules as it is edited.

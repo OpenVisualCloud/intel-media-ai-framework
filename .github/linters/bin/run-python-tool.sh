@@ -3,6 +3,8 @@
 # each file, so imports resolve against that project's locked dependencies (the projects pin different `mcp`
 # releases and cannot share one environment). Files outside every uv project use the tools environment.
 #
+# Read-only runner: relies on .tools/ already deployed by ./check.sh (no installs and no locks).
+#
 # Usage:
 #   run-python-tool.sh <pylint|pyright> [tool arguments...] -- <file>...
 #       What the pre-commit hooks in .pre-commit-config.yaml call: their args, `--`, then the file names.
@@ -15,8 +17,8 @@
 # modes, so the hook and the editor agree.
 set -euo pipefail
 
-# shellcheck source=../lib/tools.sh
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/tools.sh"
+# shellcheck source=../lib/env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 # pytest injects fixtures by parameter name and tests reach into private helpers on purpose.
 TEST_DISABLE=--disable=redefined-outer-name,protected-access,unused-argument,too-many-arguments,too-many-positional-arguments
@@ -36,6 +38,14 @@ env_python() {
     echo "$TOOLS_VENV/bin/python"
   else
     echo "$(project_env_dir "$1")/bin/python"
+  fi
+}
+
+env_label() {
+  if [ "$1" = "-" ]; then
+    echo "tools Python environment"
+  else
+    echo "lint environment for ${1#"$ROOT"/}"
   fi
 }
 
@@ -68,11 +78,9 @@ if [ "$separator" = false ]; then
     project=${project:--}
     if is_test_file "$target"; then extra+=("$TEST_DISABLE"); fi
   fi
-  lock_tools
-  ensure_tools_venv
-  if [ "$project" != "-" ]; then ensure_project_env "$project"; fi
-  unlock_tools
-  exec "$(env_python "$project")" -m pylint "${extra[@]}" "$@"
+  python=$(env_python "$project")
+  require_executable "$python" "$(env_label "$project")"
+  exec "$python" -m pylint "${extra[@]}" "$@"
 fi
 
 tool_args=()
@@ -92,13 +100,13 @@ for file in "$@"; do
   groups["${project:--}|$kind"]+="$file"$'\n'
 done
 
-lock_tools
-ensure_tools_venv
+if [ "$tool" = pyright ]; then
+  require_executable "$TOOLS_VENV/bin/pyright" "pyright"
+fi
 for key in "${!groups[@]}"; do
   project=${key%|*}
-  if [ "$project" != "-" ]; then ensure_project_env "$project"; fi
+  require_executable "$(env_python "$project")" "$(env_label "$project")"
 done
-unlock_tools
 
 # The groups are independent, so they run concurrently, each on its share of the CPUs (pylint --jobs, pyright
 # --threads; pylint's own jobs=0 would start one process per CPU in every group). Each group's output is

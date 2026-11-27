@@ -3,9 +3,11 @@
 #
 # The checks and their tools are declared in .pre-commit-config.yaml and configured in .github/linters/. The
 # first run installs uv, a Python 3.12 tools environment (pre-commit, pyright, pylint, Node.js, and the ruff
-# and shellcheck that editors use), markdownlint-cli, oxlint, prettier, trivy, hadolint and the hook
-# environments under .tools/ and ~/.cache/pre-commit, and installs the git pre-commit hook; later runs reuse
-# them. Only bash, git, curl or wget, tar and network access are needed (proxy variables are honoured).
+# and shellcheck that editors use), markdownlint-cli, oxlint, prettier, trivy, hadolint, per-project lint and
+# TypeScript environments and the hook environments under .tools/ and ~/.cache/pre-commit, and installs the git
+# pre-commit hook; later runs reuse them lock-free while stamps match. The wrappers in .github/linters/bin/
+# rely strictly on what ./check.sh deploys and never install or lock on their own. Only bash, git, curl or
+# wget, tar and network access are needed (proxy variables are honoured).
 #
 # By default the files changed relative to the merge base with origin/main are checked: committed, staged,
 # unstaged and untracked alike.
@@ -98,13 +100,11 @@ check_uv_pin
 # dependencies, pytest-xdist included, so only uv and those environments are installed, not the linters.
 # Every suite always runs, so one run reports every failure.
 if [ "$mode" = tests ]; then
-  lock_tools
-  ensure_project_env "$ROOT/mcp-servers/media-processing"
-  ensure_project_env "$ROOT/mcp-servers/video-curation-search"
-  ensure_project_env "$ROOT/mcp-servers/media-curation"
-  ensure_project_env "$ROOT/tests"
-  ensure_yq
-  unlock_tools
+  deploy_test_envs \
+    "$ROOT/mcp-servers/media-processing" \
+    "$ROOT/mcp-servers/video-curation-search" \
+    "$ROOT/mcp-servers/media-curation" \
+    "$ROOT/tests"
   # The lock tests of video-curation-search and media-curation run the pinned uv from PATH, and skip when
   # they find none.
   PATH="$(dirname "$UV"):$PATH"
@@ -145,26 +145,9 @@ if [ "$mode" = tests ]; then
 fi
 
 check_hook_pins
-lock_tools
-ensure_tools_venv
-ensure_trivy
-ensure_hadolint
-ensure_node_tools
-while read -r project; do
-  ensure_project_env "$project"
-done < <(uv_projects)
-unlock_tools
+deploy_all_tools "$git_hook"
 
 pre_commit=("$TOOLS_VENV/bin/pre-commit")
-want=$(digest "$ROOT/.pre-commit-config.yaml" "$UV_VERSION")
-if ! stamp_matches pre-commit-hooks "$want"; then
-  log "installing the pre-commit hook environments"
-  "${pre_commit[@]}" install-hooks
-  stamp_write pre-commit-hooks "$want"
-fi
-if [ "$git_hook" = true ]; then
-  "${pre_commit[@]}" install >/dev/null
-fi
 if [ "$install_only" = true ]; then
   log "tools are installed; run ./check.sh to check your changes"
   exit 0

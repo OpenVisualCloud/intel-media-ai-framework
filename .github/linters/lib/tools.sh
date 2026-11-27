@@ -1,19 +1,19 @@
 # shellcheck shell=bash
-# Shared bootstrap for ./check.sh and the pre-commit hook wrappers in .github/linters/bin/. Source it, do not
-# execute it.
+# Deployment and bootstrap library for ./check.sh. Source it, do not execute it.
 #
 # Everything the checks need is installed under .tools/ (git-ignored) from pinned, checksum-verified inputs, so
 # a fresh clone needs only bash, git, curl or wget, tar and network access (proxy variables are honoured).
 # Each ensure_* step is idempotent: it records a digest of its inputs in a stamp file and does nothing while the
-# digest is unchanged, so the git hook pays the installation cost once and later commits start immediately.
+# digest is unchanged. The deploy_* entrypoints check all stamps lock-free first and acquire a scoped,
+# bounded-timeout lock on .tools/.lock only when an installation or update is actually needed.
+#
+# The pre-commit and editor wrappers in .github/linters/bin/ source lib/env.sh instead and rely strictly on
+# what ./check.sh has deployed (no installs and no locks).
 
-ROOT=$(git rev-parse --show-toplevel)
-LINTERS_DIR="$ROOT/.github/linters"
-TOOLS_DIR="${CHECK_TOOLS_DIR:-$ROOT/.tools}"
-BIN_DIR="$TOOLS_DIR/bin"
-TOOLS_VENV="$TOOLS_DIR/venv"
+# shellcheck source=env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+
 STAMP_DIR="$TOOLS_DIR/stamps"
-PYTHON_VERSION=3.12
 
 # uv is pinned once, in the media-processing bootstrap requirements file, which developers install from and
 # Dependabot bumps. Its version and wheel hashes are read from there; each project's [tool.uv]
@@ -39,17 +39,6 @@ declare -A TRIVY_SHA256=(
   [x86_64]=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
   [aarch64]=ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 )
-
-log() { echo "[check] $*" >&2; }
-
-die() {
-  if [ -n "${CI:-}" ]; then
-    echo "::error::$*" >&2
-  else
-    echo "[check] error: $*" >&2
-  fi
-  exit 2
-}
 
 need() {
   command -v "$1" >/dev/null 2>&1 || die "'$1' is required but was not found on PATH"
@@ -86,17 +75,21 @@ digest() {
 stamp_matches() { [ -f "$STAMP_DIR/$1" ] && [ "$(cat "$STAMP_DIR/$1")" = "$2" ]; }
 
 stamp_write() {
+  local tmp
   mkdir -p "$STAMP_DIR"
-  printf '%s' "$2" >"$STAMP_DIR/$1"
+  tmp=$(mktemp "$STAMP_DIR/.$1.XXXXXX")
+  printf '%s' "$2" >"$tmp"
+  mv -f "$tmp" "$STAMP_DIR/$1"
 }
 
 download() {
-  local url=$1 dest=$2
+  local url=$1 dest=$2 timeout=${CHECK_DOWNLOAD_TIMEOUT:-300}
   log "downloading $url"
   if command -v curl >/dev/null 2>&1; then
-    curl --fail --silent --show-error --location --retry 3 --output "$dest" "$url"
+    curl --fail --silent --show-error --location --retry 3 --connect-timeout 30 --max-time "$timeout" \
+      --output "$dest" "$url"
   elif command -v wget >/dev/null 2>&1; then
-    wget --quiet --tries=3 --output-document="$dest" "$url"
+    wget --quiet --tries=3 --timeout="$timeout" --output-document="$dest" "$url"
   else
     die "curl or wget is required to download $url"
   fi
@@ -125,13 +118,24 @@ fetch_verified_tarball() {
   echo "$work"
 }
 
-# Serialises installation across concurrent hook processes (pre-commit may run hooks in parallel batches).
-lock_tools() {
+# Serialises installation across concurrent ./check.sh processes when tools are missing or stale.
+# Uses a subshell with FD 9 so the lock is always released and FD 9 is never inherited by subsequent
+# processes (pre-commit, pytest, linters).
+with_tools_lock() {
+  local lock_file="$TOOLS_DIR/.lock" timeout=${CHECK_LOCK_TIMEOUT:-300}
   mkdir -p "$TOOLS_DIR"
-  if command -v flock >/dev/null 2>&1; then
-    exec 9>"$TOOLS_DIR/.lock"
-    flock 9
+  if ! command -v flock >/dev/null 2>&1; then
+    "$@"
+    return
   fi
+  (
+    if ! flock -n 9; then
+      log "waiting up to ${timeout}s for another ./check.sh installation (lock: ${lock_file#"$ROOT"/})"
+      flock -w "$timeout" 9 \
+        || die "timed out after ${timeout}s waiting for ${lock_file#"$ROOT"/}; another ./check.sh may be stuck"
+    fi
+    "$@"
+  ) 9>"$lock_file"
 }
 
 check_uv_pin() {
@@ -207,38 +211,53 @@ pinned_uv_wheel() {
   die "PyPI has no uv $UV_VERSION manylinux $arch wheel whose sha256 is listed in ${UV_REQUIREMENT#"$ROOT"/}"
 }
 
-# Sets UV to a uv binary of exactly UV_VERSION: the one on PATH when it matches, otherwise the binary from the
-# pinned, hash-verified wheel.
-ensure_uv() {
-  local arch wheel url sha work
+# Sets UV to an already-installed uv binary of exactly UV_VERSION, or returns 1 if none is installed.
+resolve_uv() {
   [ -n "$UV_VERSION" ] || die "no uv==<version> pin in ${UV_REQUIREMENT#"$ROOT"/}"
   if [ -x "$BIN_DIR/uv" ] && [ "$("$BIN_DIR/uv" --version 2>/dev/null | cut -d' ' -f2)" = "$UV_VERSION" ]; then
     UV="$BIN_DIR/uv"
   elif command -v uv >/dev/null 2>&1 && [ "$(uv --version 2>/dev/null | cut -d' ' -f2)" = "$UV_VERSION" ]; then
     UV=$(command -v uv)
   else
-    arch=$(machine_arch)
-    wheel=$(pinned_uv_wheel "$arch")
-    url=${wheel% *}
-    sha=${wheel#* }
-    work=$(fetch_verified "$url" "$sha")
-    mkdir -p "$BIN_DIR"
-    unzip_member "$work/download" "uv-$UV_VERSION.data/scripts/uv" "$work/uv"
-    install -m 0755 "$work/uv" "$BIN_DIR/uv"
-    rm -rf "$work"
-    UV="$BIN_DIR/uv"
-    [ "$("$UV" --version | cut -d' ' -f2)" = "$UV_VERSION" ] || die "the uv $UV_VERSION wheel did not contain uv $UV_VERSION"
-    log "installed uv $UV_VERSION"
+    return 1
   fi
   export UV
 }
 
+# Sets UV to a uv binary of exactly UV_VERSION: the one already installed when it matches, otherwise the
+# binary from the pinned, hash-verified wheel.
+ensure_uv() {
+  local arch wheel url sha work
+  if resolve_uv; then
+    return 0
+  fi
+  arch=$(machine_arch)
+  wheel=$(pinned_uv_wheel "$arch")
+  url=${wheel% *}
+  sha=${wheel#* }
+  work=$(fetch_verified "$url" "$sha")
+  mkdir -p "$BIN_DIR"
+  unzip_member "$work/download" "uv-$UV_VERSION.data/scripts/uv" "$work/uv"
+  install -m 0755 "$work/uv" "$BIN_DIR/uv"
+  rm -rf "$work"
+  UV="$BIN_DIR/uv"
+  [ "$("$UV" --version | cut -d' ' -f2)" = "$UV_VERSION" ] || die "the uv $UV_VERSION wheel did not contain uv $UV_VERSION"
+  export UV
+  log "installed uv $UV_VERSION"
+}
+
 # The virtual environment that holds pre-commit, pyright and pylint (for files outside the uv projects). uv
 # provisions a managed CPython $PYTHON_VERSION when the host has none, so python3-venv is not required.
+tools_venv_digest() { digest "$UV_VERSION" "$PYTHON_VERSION" "$LINTERS_DIR/requirements-tools.txt"; }
+
+tools_venv_ready() {
+  [ -x "$TOOLS_VENV/bin/python" ] && stamp_matches tools-venv "$(tools_venv_digest)"
+}
+
 ensure_tools_venv() {
   local want
   ensure_uv
-  want=$(digest "$UV_VERSION" "$PYTHON_VERSION" "$LINTERS_DIR/requirements-tools.txt")
+  want=$(tools_venv_digest)
   if [ -x "$TOOLS_VENV/bin/python" ] && stamp_matches tools-venv "$want"; then
     return 0
   fi
@@ -251,9 +270,15 @@ ensure_tools_venv() {
   stamp_write tools-venv "$want"
 }
 
+trivy_digest() { digest "$TRIVY_VERSION"; }
+
+trivy_ready() {
+  [ -x "$BIN_DIR/trivy" ] && stamp_matches trivy "$(trivy_digest)"
+}
+
 ensure_trivy() {
   local arch work want
-  want=$(digest "$TRIVY_VERSION")
+  want=$(trivy_digest)
   if [ -x "$BIN_DIR/trivy" ] && stamp_matches trivy "$want"; then
     return 0
   fi
@@ -270,9 +295,15 @@ ensure_trivy() {
   log "installed trivy $TRIVY_VERSION"
 }
 
+hadolint_digest() { digest "$HADOLINT_VERSION"; }
+
+hadolint_ready() {
+  [ -x "$BIN_DIR/hadolint" ] && stamp_matches hadolint "$(hadolint_digest)"
+}
+
 ensure_hadolint() {
   local arch work want
-  want=$(digest "$HADOLINT_VERSION")
+  want=$(hadolint_digest)
   if [ -x "$BIN_DIR/hadolint" ] && stamp_matches hadolint "$want"; then
     return 0
   fi
@@ -289,9 +320,15 @@ ensure_hadolint() {
   log "installed hadolint $HADOLINT_VERSION"
 }
 
+yq_digest() { digest "$YQ_VERSION"; }
+
+yq_ready() {
+  [ -x "$BIN_DIR/yq" ] && stamp_matches yq "$(yq_digest)"
+}
+
 ensure_yq() {
   local arch work want
-  want=$(digest "$YQ_VERSION")
+  want=$(yq_digest)
   if [ -x "$BIN_DIR/yq" ] && stamp_matches yq "$want"; then
     return 0
   fi
@@ -307,21 +344,26 @@ ensure_yq() {
   log "installed yq $YQ_VERSION"
 }
 
-# Node.js comes from the nodejs-wheel-binaries wheel in the tools environment (pulled in by pyright[nodejs]).
-# Unlike the nodejs.org build that pre-commit's node hooks download, it needs no libatomic, which the CI runner
-# image lacks. Its bin/npm launcher is broken as shipped, so npm runs through npm-cli.js.
-tools_node_dir() { echo "$TOOLS_VENV/lib/python$PYTHON_VERSION/site-packages/nodejs_wheel"; }
-tools_node() { "$(tools_node_dir)/bin/node" "$@"; }
+# nodejs_wheel's bin/npm launcher is broken as shipped, so npm runs through npm-cli.js.
 tools_npm() { tools_node "$(tools_node_dir)/lib/node_modules/npm/bin/npm-cli.js" "$@"; }
 
 # The Node.js tools of the hooks (markdownlint-cli, oxlint, prettier), installed with `npm ci` from
 # .github/linters/node/package-lock.json, which pins every package and its integrity hash.
-NODE_TOOLS_DIR="$TOOLS_DIR/node"
+node_tools_digest() {
+  local source="$LINTERS_DIR/node"
+  digest "$source/package.json" "$source/package-lock.json" "$(tools_node --version)"
+}
+
+node_tools_ready() {
+  [ -x "$(tools_node_dir)/bin/node" ] \
+    && [ -d "$NODE_TOOLS_DIR/node_modules" ] \
+    && stamp_matches node-tools "$(node_tools_digest)"
+}
 
 ensure_node_tools() {
   local want source="$LINTERS_DIR/node"
   ensure_tools_venv
-  want=$(digest "$source/package.json" "$source/package-lock.json" "$(tools_node --version)")
+  want=$(node_tools_digest)
   if [ -d "$NODE_TOOLS_DIR/node_modules" ] && stamp_matches node-tools "$want"; then
     return 0
   fi
@@ -335,26 +377,25 @@ ensure_node_tools() {
   stamp_write node-tools "$want"
 }
 
-# The TypeScript project that owns a path: the nearest directory holding both package.json and
-# tsconfig.json, or nothing when the path belongs to none.
-owning_ts_project() {
-  local dir
-  dir=$(dirname "${1#"$ROOT"/}")
-  while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
-    if [ -f "$ROOT/$dir/package.json" ] && [ -f "$ROOT/$dir/tsconfig.json" ]; then
+# Every TypeScript project in the repository: a directory holding tsconfig.json, package.json and package-lock.json.
+ts_projects() {
+  git -C "$ROOT" ls-files -- '*tsconfig.json' | while read -r tsconfig; do
+    local dir
+    dir=$(dirname "$tsconfig")
+    if [ -f "$ROOT/$dir/package.json" ] && [ -f "$ROOT/$dir/package-lock.json" ]; then
       echo "$ROOT/$dir"
-      return 0
     fi
-    dir=$(dirname "$dir")
   done
 }
 
 # A TypeScript project's own dependencies, so tsc type-checks with the project's TypeScript and types. An
 # existing node_modules is the developer's and is used as it is; a missing one is installed with `npm ci` from
 # the project's lock, which is what its README asks for anyway.
+ts_project_modules_ready() { [ -f "$1/node_modules/typescript/bin/tsc" ]; }
+
 ensure_ts_project_modules() {
   local project=$1
-  if [ -f "$project/node_modules/typescript/bin/tsc" ]; then
+  if ts_project_modules_ready "$project"; then
     return 0
   fi
   [ -f "$project/package-lock.json" ] || die "${project#"$ROOT"/} has no package-lock.json to install its dependencies from"
@@ -366,16 +407,24 @@ ensure_ts_project_modules() {
 }
 
 # The lint environment of one uv project: its locked runtime and dev dependencies plus pylint, so pylint and
-# pyright resolve imports exactly as the project's tests do. It lives in .tools/envs/<project>, never in the
-# project's own .venv, which stays the developer's.
-project_env_dir() { echo "$TOOLS_DIR/envs/$(basename "$1")"; }
+# pyright resolve imports exactly as the project's tests do.
+project_env_digest() {
+  local project=$1
+  digest "$UV_VERSION" "$PYTHON_VERSION" "$project/uv.lock" "$project/pyproject.toml" \
+    "$LINTERS_DIR/requirements-pylint.txt"
+}
+
+project_env_ready() {
+  local project=$1 env
+  env=$(project_env_dir "$project")
+  [ -x "$env/bin/python" ] && stamp_matches "env-$(basename "$project")" "$(project_env_digest "$project")"
+}
 
 ensure_project_env() {
   local project=$1 env want
   env=$(project_env_dir "$project")
   ensure_uv
-  want=$(digest "$UV_VERSION" "$PYTHON_VERSION" "$project/uv.lock" "$project/pyproject.toml" \
-    "$LINTERS_DIR/requirements-pylint.txt")
+  want=$(project_env_digest "$project")
   if [ -x "$env/bin/python" ] && stamp_matches "env-$(basename "$project")" "$want"; then
     return 0
   fi
@@ -396,22 +445,111 @@ uv_projects() {
   done
 }
 
-# The uv project that owns a path (repository-relative, or absolute inside the repository), or nothing when
-# the path belongs to none.
-owning_project() {
-  local dir
-  dir=$(dirname "${1#"$ROOT"/}")
-  while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
-    if [ -f "$ROOT/$dir/pyproject.toml" ] && [ -f "$ROOT/$dir/uv.lock" ]; then
-      echo "$ROOT/$dir"
-      return 0
-    fi
-    dir=$(dirname "$dir")
+pre_commit_hooks_digest() { digest "$ROOT/.pre-commit-config.yaml" "$UV_VERSION"; }
+
+pre_commit_hooks_ready() {
+  [ -x "$TOOLS_VENV/bin/pre-commit" ] && stamp_matches pre-commit-hooks "$(pre_commit_hooks_digest)"
+}
+
+ensure_pre_commit_hooks() {
+  local want
+  ensure_tools_venv
+  want=$(pre_commit_hooks_digest)
+  if stamp_matches pre-commit-hooks "$want"; then
+    return 0
+  fi
+  log "installing the pre-commit hook environments"
+  (cd "$ROOT" && "$TOOLS_VENV/bin/pre-commit" install-hooks)
+  stamp_write pre-commit-hooks "$want"
+}
+
+git_hook_ready() {
+  local hook_path
+  hook_path=$(git -C "$ROOT" rev-parse --git-path hooks/pre-commit)
+  case "$hook_path" in
+    /*) ;;
+    *) hook_path="$ROOT/$hook_path" ;;
+  esac
+  [ -x "$hook_path" ] && grep -qF "INSTALL_PYTHON=$TOOLS_VENV/bin/python" "$hook_path"
+}
+
+ensure_git_hook() {
+  if git_hook_ready; then
+    return 0
+  fi
+  ensure_tools_venv
+  (cd "$ROOT" && "$TOOLS_VENV/bin/pre-commit" install >/dev/null)
+}
+
+test_envs_ready() {
+  local project
+  resolve_uv || return 1
+  yq_ready || return 1
+  for project in "$@"; do
+    project_env_ready "$project" || return 1
   done
 }
 
-unlock_tools() {
-  if command -v flock >/dev/null 2>&1; then
-    flock -u 9 2>/dev/null || true
+ensure_test_envs() {
+  local project
+  ensure_uv
+  for project in "$@"; do
+    ensure_project_env "$project"
+  done
+  ensure_yq
+}
+
+# Ensures uv, yq and the listed project environments exist and match their stamps.
+# Lock-free when already up to date; acquires a scoped lock only if installation is needed.
+deploy_test_envs() {
+  if ! test_envs_ready "$@"; then
+    with_tools_lock ensure_test_envs "$@"
+    resolve_uv || die "uv $UV_VERSION was not installed"
+  fi
+}
+
+all_tools_ready() {
+  local git_hook=$1 project
+  resolve_uv || return 1
+  tools_venv_ready || return 1
+  trivy_ready || return 1
+  hadolint_ready || return 1
+  node_tools_ready || return 1
+  while read -r project; do
+    project_env_ready "$project" || return 1
+  done < <(uv_projects)
+  while read -r project; do
+    ts_project_modules_ready "$project" || return 1
+  done < <(ts_projects)
+  pre_commit_hooks_ready || return 1
+  if [ "$git_hook" = true ]; then
+    git_hook_ready || return 1
+  fi
+}
+
+ensure_all_tools() {
+  local git_hook=$1 project
+  ensure_tools_venv
+  ensure_trivy
+  ensure_hadolint
+  ensure_node_tools
+  while read -r project; do
+    ensure_project_env "$project"
+  done < <(uv_projects)
+  while read -r project; do
+    ensure_ts_project_modules "$project"
+  done < <(ts_projects)
+  ensure_pre_commit_hooks
+  if [ "$git_hook" = true ]; then
+    ensure_git_hook
+  fi
+}
+
+# Ensures all tools, project environments, TS dependencies and hooks exist and match their stamps.
+# Lock-free when already up to date; acquires a scoped lock only if installation is needed.
+deploy_all_tools() {
+  local git_hook=$1
+  if ! all_tools_ready "$git_hook"; then
+    with_tools_lock ensure_all_tools "$git_hook"
   fi
 }
