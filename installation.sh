@@ -127,9 +127,26 @@ saved_flag() {
 save_cfg() {
   local kv
   for kv in models="$MODELS" imf_models="$ALL_MODELS" no_proxy="$no_proxy" \
-            imf_deterministic="$DETERMINISTIC" imf_call_log="$CALL_LOG"; do
+            imf_deterministic="$DETERMINISTIC" imf_call_log="$CALL_LOG" imf_cpus="${CPUS-}"; do
     kv_set "$TK/docker/config.cfg" "${kv%%=*}" "${kv#*=}"
   done
+}
+# The engines' CPU sets (plugins/engine-cpus.sh) from the lscpu -p=CPU,CORE,SOCKET,NODE on stdin, for $1: IMF_CPUS
+# as given by $2, or empty for the CPUs this script may run on (they apply to this run only). Dies when a given
+# IMF_CPUS cannot be used, so that step 4 does not save it.
+engine_binding() {
+  local binding fix="Fix: set IMF_CPUS to a cpulist of online CPUs (lscpu -p=CPU,NODE lists them), IMF_CPUS=auto for vLLM's own binding, or IMF_CPUS= for every CPU."
+  if [[ -z $1 ]]; then
+    bash "$ROOT/plugins/engine-cpus.sh" --inherited "$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status 2>/dev/null || true)"
+    return
+  fi
+  binding=$(bash "$ROOT/plugins/engine-cpus.sh" "$1")
+  case $binding in
+    invalid*) die "$2=$1: ${binding#invalid }. $fix" ;;
+    "auto CPU topology not readable")
+      die "$2=$1 cannot be checked: lscpu -p=CPU,CORE,SOCKET,NODE printed no CPU topology (is util-linux installed?). $fix" ;;
+  esac
+  echo "$binding"
 }
 # Sourced by plugins/tests/test-installer-options.sh: the functions only.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
@@ -349,14 +366,37 @@ ok "MCP servers present"
 
 # --- 4. Patch the toolkit ----------------------------------------------------------
 step "4/13 Patch toolkit"
-if git -C "$TK" apply --reverse --check "$TK_PATCH" 2>/dev/null; then
-  ok "$(basename "$TK_PATCH") already applied"
+# The toolkit is pinned, so the patched files differ from it only by an Intel Media AI Framework patch (this one with
+# the CPU sets of an earlier run, or an older one): reset them, then apply it and put in this host's CPU sets.
+mapfile -t patched < <(git -C "$TK" apply --numstat "$TK_PATCH" | cut -f3)
+git -C "$TK" checkout -q -- "${patched[@]}"
+git -C "$TK" apply "$TK_PATCH" || die "$(basename "$TK_PATCH") does not apply to $TK at $TK_REF"
+ok "$(basename "$TK_PATCH") applied"
+# Each engine category gets its own CPUs (plugins/engine-cpus.sh), or vLLM's automatic binding. Only the CPUs the Media
+# AI Framework may use are split: IMF_CPUS (kept in config.cfg; auto: no binding), or else the CPUs this script may run on.
+CPUS=${IMF_CPUS-$(cfg_written && cfgval imf_cpus || true)}
+cpus_from=IMF_CPUS; [[ -v IMF_CPUS ]] || cpus_from="config.cfg imf_cpus"
+binding=$(engine_binding "$CPUS" "$cpus_from" < <(lscpu -p=CPU,CORE,SOCKET,NODE 2>/dev/null || true))
+if [[ $binding == auto* ]]; then
+  sed -i '/VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_[A-Z]*@"/d' "$TK/docker/model-configs.yaml"
+  if [[ $binding == "auto requested" ]]; then
+    ok "engine CPUs: vLLM's automatic binding (IMF_CPUS=auto)"
+  else
+    warn "engine CPUs: not split, vLLM's automatic binding: ${binding#auto }"
+  fi
 else
-  # The toolkit is pinned, so the patched files differ from it only by an older Intel Media AI Framework patch: reset them.
-  mapfile -t patched < <(git -C "$TK" apply --numstat "$TK_PATCH" | cut -f3)
-  git -C "$TK" checkout -q -- "${patched[@]}"
-  git -C "$TK" apply "$TK_PATCH" && ok "$(basename "$TK_PATCH") applied"
+  share=; [[ $binding != share* ]] || { share=${binding%%$'\n'*}; binding=${binding#*$'\n'}; }
+  while read -r role cpus; do
+    sed -i "s|\"@IMF_CPUS_${role}@\"|\"${cpus}\"|" "$TK/docker/model-configs.yaml"
+  done <<<"$binding"
+  sets=${binding// /=}
+  if [[ -n $share ]]; then
+    warn "engine CPUs: not split, every engine shares $(sed -n 's/^LLM //p' <<<"$binding"): ${share#share } (give both threads of 16 cores or more to split them)"
+  else
+    ok "engine CPUs: ${sets//$'\n'/ }"
+  fi
 fi
+! grep -q '@IMF_CPUS_' "$TK/docker/model-configs.yaml" || die "engine CPU placeholders left in model-configs.yaml: $binding"
 mkdir -p "$TK/docker/florence2"
 cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,metrics.py,requirements.txt} "$TK/docker/florence2/"
 cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
@@ -391,14 +431,17 @@ vllm=(); for m in "${models[@]}"; do vllm+=("$(vllm_name "$m")"); done
 for n in $(docker ps -a --format '{{.Names}}' | grep '^agentic-vllm-' || true); do
   [[ " ${vllm[*]} " == *" $n "* ]] || { docker rm -f "$n" >/dev/null && say "removed stale $n"; }
 done
-# deploy.sh never recreates a running container (--no-recreate): remove those whose port or cache volume changed.
+# deploy.sh never recreates a running container (--no-recreate): remove those whose port, cache volume or CPUs changed.
 port_is() { [[ $(docker port "$1" 8000/tcp 2>/dev/null | head -1) == *":$2" ]]; }
 for i in "${!vllm[@]}"; do
   n=${vllm[i]}
   docker inspect "$n" >/dev/null 2>&1 || continue
   mounts=" $(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$n")"
-  port_is "$n" $((2080 + i)) && [[ $mounts == *" docker_vllm-model-cache-${n#agentic-vllm-} "* ]] && continue
-  docker rm -f "$n" >/dev/null && say "removed $n to recreate it (port or cache changed)"
+  bind=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n" | sed -n 's/^VLLM_CPU_OMP_THREADS_BIND=//p')
+  port_is "$n" $((2080 + i)) && [[ $mounts == *" docker_vllm-model-cache-${n#agentic-vllm-} "* ]] &&
+    [[ $bind == "$(yq ".models[\"${models[i]}\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$TK/docker/model-configs.yaml")" ]] &&
+    continue
+  docker rm -f "$n" >/dev/null && say "removed $n to recreate it (port, cache or CPUs changed)"
 done
 if docker inspect agentic-florence2-base >/dev/null 2>&1 && ! port_is agentic-florence2-base 2089; then
   docker rm -f agentic-florence2-base >/dev/null && say "removed agentic-florence2-base to recreate it on port 2089"

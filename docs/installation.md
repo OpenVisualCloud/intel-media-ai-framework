@@ -57,6 +57,19 @@ temperature 0 (vLLM's `--override-generation-config`), for repeatable answers. T
 `IMF_CALL_LOG=1` is kept the same way: it sets `CURATION_CALL_LOG=1` in `mcp-servers/.env`, so
 media-curation logs one JSON line per upstream call (see `mcp-servers/media-curation/README.md`).
 
+The models run on their own CPUs. The reasoning model gets the physical cores of the highest-numbered NUMA node. On
+a host with a second node, the VLM gets the physical cores of that node, and Whisper, the embedder and the reranker
+share the second threads of the reasoning model's cores (1/2, 1/4 and 1/4). On one node, the VLM, Whisper, the
+embedder and the reranker share those second threads (3/4, 1/8, 1/16 and 1/16). The script works the CPUs out
+from `lscpu` on each run and prints them; without SMT, with fewer than 16 second threads in the node, or when
+`lscpu` cannot tell, the engines keep vLLM's automatic binding.
+
+When only part of the host is for the Media AI Framework, give the CPUs it may use: `IMF_CPUS=0-63,128-191
+./installation.sh`, or start the script under `taskset -c` or in a cgroup with a cpuset; without `IMF_CPUS` it
+splits only the CPUs it may run on itself. `IMF_CPUS=auto` turns the binding off. The choice is kept in
+`enterprise-agent-toolkit/docker/config.cfg` for later runs; `IMF_CPUS=` clears it. A set too small to split is
+shared by all the engines.
+
 ## What to expect
 
 - **Progress:** the script runs 13 numbered steps and prints a `✔` line as each check passes. It

@@ -141,6 +141,9 @@ if [ "$mode" = tests ]; then
   # Florence-2's /metrics text (standard library only; the server's model is not loaded).
   log "florence2: unittest"
   python3 -I -m unittest discover -s plugins/florence2/tests -t plugins/florence2 || status=1
+  # The installer's per-engine CPU sets, from recorded and synthetic CPU topologies (bash and awk only).
+  log "installer: plugins/tests/test-engine-cpus.sh"
+  bash plugins/tests/test-engine-cpus.sh || status=1
   exit "$status"
 fi
 

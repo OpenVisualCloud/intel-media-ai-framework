@@ -1,5 +1,5 @@
 diff --git a/docker/docker-compose.yml b/docker/docker-compose.yml
-index 4368d40..a356a33 100644
+index 4368d40..0459ee2 100644
 --- a/docker/docker-compose.yml
 +++ b/docker/docker-compose.yml
 @@ -56,7 +56,8 @@ services:
@@ -22,7 +22,7 @@ index 4368d40..a356a33 100644
        LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
        LANGFUSE_HOST: "http://langfuse-web:3000"
 diff --git a/docker/scripts/generate-docker-compose.sh b/docker/scripts/generate-docker-compose.sh
-index 2d299a7..abf19c7 100755
+index 2d299a7..7d8e44b 100755
 --- a/docker/scripts/generate-docker-compose.sh
 +++ b/docker/scripts/generate-docker-compose.sh
 @@ -17,7 +17,7 @@ CONFIG_FILE="${DOCKER_DIR}/config.cfg"
@@ -34,7 +34,7 @@ index 2d299a7..abf19c7 100755
  BASE_PORT=2080
  
  MODEL_ARRAY=()
-@@ -87,6 +87,15 @@ get_speculative_args() {
+@@ -87,6 +87,28 @@ get_speculative_args() {
      echo "      - '${spec_json}'"
  }
  
@@ -47,10 +47,23 @@ index 2d299a7..abf19c7 100755
 +    echo "      - '{\"temperature\": 0}'"
 +}
 +
++# Intel Media AI Framework: SYS_NICE for a model pinned to CPUs (VLLM_CPU_OMP_THREADS_BIND), so vLLM can bind its
++# memory to their NUMA node; vLLM's automatic binding needs no capability.
++get_model_cap_add() {
++    local bind
++    bind=$(yq eval ".models[\"${1}\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$MODEL_CONFIGS" 2>/dev/null || true)
++    [[ -n "$bind" && "$bind" != "auto" ]] || return 0
++    cat <<EOF
++    # Intel Media AI Framework: lets vLLM bind its memory to the NUMA node of the CPUs it is pinned to.
++    cap_add:
++      - SYS_NICE
++EOF
++}
++
  # Read and validate tool_call_parser from config.cfg; sets TOOL_CALL_PARSER global
  read_tool_call_parser() {
      local raw
-@@ -344,10 +353,12 @@ $(get_model_environment "$model_id")
+@@ -344,11 +366,14 @@ $(get_model_environment "$model_id")
        - "8000"
  $(get_model_command_args "$model_id")
  $(get_speculative_args "$model_id")
@@ -62,9 +75,11 @@ index 2d299a7..abf19c7 100755
 +      # Intel Media AI Framework: one cache per model, so a changed model list does not re-download into another model's volume.
 +      - vllm-model-cache-${served_name}:/root/.cache/huggingface
  $(get_model_volumes "$model_id")
++$(get_model_cap_add "$model_id")
      shm_size: "${shm_size}"
      deploy:
-@@ -394,10 +405,13 @@ EOF
+       resources:
+@@ -394,10 +419,13 @@ EOF
          local container_name="agentic-vllm-${served_name}"
          local litellm_mode
          litellm_mode=$(get_model_config "$model_id" "litellm_mode" "null")
@@ -79,7 +94,7 @@ index 2d299a7..abf19c7 100755
        api_base: http://${container_name}:8000/v1
        api_key: dummy
  EOF
-@@ -427,8 +441,11 @@ generate_volumes() {
+@@ -427,8 +455,11 @@ generate_volumes() {
  volumes:
  EOF
  
@@ -94,16 +109,18 @@ index 2d299a7..abf19c7 100755
      done
  }
 diff --git a/docker/model-configs.yaml b/docker/model-configs.yaml
-index 578798c..5e28d95 100644
+index 578798c..27e404b 100644
 --- a/docker/model-configs.yaml
 +++ b/docker/model-configs.yaml
-@@ -467,6 +467,45 @@ models:
+@@ -467,6 +467,47 @@ models:
      resources:
        memory: "128g"
        shm_size: "16g"
 +  # Intel Media AI Framework: copied from a previously working deployment. Vision-capable: also serves caption_image.
 +  "Qwen/Qwen3.5-9B":
 +    environment:
++      # Intel Media AI Framework: installation.sh puts in the CPUs it derives from the host (plugins/engine-cpus.sh), or drops the line.
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_LLM@"
 +      VLLM_CPU_KVCACHE_SPACE: "10"
 +      VLLM_RPC_TIMEOUT: "100000"
 +      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
@@ -143,7 +160,7 @@ index 578798c..5e28d95 100644
    "Qwen/Qwen3-Coder-30B-A3B-Instruct-Specdec":
      served_name: "qwen3-coder-30b-a3b-instruct-specdec"
      environment:
-@@ -595,6 +634,28 @@ models:
+@@ -595,10 +636,34 @@ models:
      resources:
        memory: "128g"
        shm_size: "4g"
@@ -152,6 +169,7 @@ index 578798c..5e28d95 100644
 +    served_name: "bge-large-en-v1-5"
 +    litellm_mode: "embedding"
 +    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_EMB@"  # Intel Media AI Framework (installation.sh)
 +      XDG_CACHE_HOME: "/tmp/.cache"
 +      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
 +      HF_HUB_DISABLE_XET: "1"
@@ -172,7 +190,12 @@ index 578798c..5e28d95 100644
    "BAAI/bge-reranker-base":
      served_name: "bge-reranker-base"
      litellm_mode: "rerank"
-@@ -609,8 +670,12 @@ models:
+     environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_RR@"  # Intel Media AI Framework (installation.sh)
+       XDG_CACHE_HOME: "/tmp/.cache"
+       TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
+       HF_HUB_DISABLE_XET: "1"
+@@ -609,13 +674,18 @@ models:
      command_args:
        - "--dtype"
        - "bfloat16"
@@ -186,7 +209,13 @@ index 578798c..5e28d95 100644
        shm_size: "4g"
    "openai/whisper-small":
      served_name: "whisper-small"
-@@ -637,6 +702,137 @@ models:
+     litellm_mode: "audio_transcription"
+     environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_ASR@"  # Intel Media AI Framework (installation.sh)
+       VLLM_CPU_KVCACHE_SPACE: "10"
+       VLLM_RPC_TIMEOUT: "100000"
+       VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
+@@ -637,6 +707,142 @@ models:
      resources:
        memory: "128g"
        shm_size: "8g"
@@ -195,6 +224,7 @@ index 578798c..5e28d95 100644
 +    served_name: "bge-m3"
 +    litellm_mode: "embedding"
 +    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_EMB@"  # Intel Media AI Framework (installation.sh)
 +      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
 +      HF_HUB_DISABLE_XET: "1"
 +      VLLM_NO_USAGE_STATS: "1"
@@ -214,6 +244,7 @@ index 578798c..5e28d95 100644
 +    served_name: "bge-reranker-v2-m3"
 +    litellm_mode: "rerank"
 +    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_RR@"  # Intel Media AI Framework (installation.sh)
 +      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
 +      HF_HUB_DISABLE_XET: "1"
 +      VLLM_NO_USAGE_STATS: "1"
@@ -233,6 +264,7 @@ index 578798c..5e28d95 100644
 +    served_name: "whisper-large-v3"
 +    litellm_mode: "audio_transcription"
 +    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_ASR@"  # Intel Media AI Framework (installation.sh)
 +      VLLM_CPU_KVCACHE_SPACE: "10"
 +      VLLM_RPC_TIMEOUT: "100000"
 +      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
@@ -256,6 +288,7 @@ index 578798c..5e28d95 100644
 +  "Qwen/Qwen3-30B-A3B":
 +    served_name: "qwen3-30b-a3b"
 +    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_LLM@"  # Intel Media AI Framework (installation.sh)
 +      VLLM_CPU_KVCACHE_SPACE: "40"
 +      VLLM_RPC_TIMEOUT: "100000"
 +      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
@@ -289,6 +322,7 @@ index 578798c..5e28d95 100644
 +  "Qwen/Qwen3-VL-30B-A3B-Instruct":
 +    served_name: "qwen3-vl-30b-a3b-instruct"
 +    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_VLM@"  # Intel Media AI Framework (installation.sh)
 +      VLLM_CPU_KVCACHE_SPACE: "40"
 +      VLLM_RPC_TIMEOUT: "100000"
 +      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"

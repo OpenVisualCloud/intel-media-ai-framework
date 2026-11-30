@@ -90,6 +90,33 @@ expect "IMF_DETERMINISTIC=0 clears the kept answer" 0 saved_flag IMF_DETERMINIST
 expect "off again: the generated file is the one from before" "" overrides
 expect "off again: byte for byte" "" diff "$scratch/off.yml" "$TK/docker/docker-compose.vllm.yml"
 
+# Step 4: the CPUs given in IMF_CPUS (or kept in config.cfg) are checked against the host's topology before they are
+# saved; a value that cannot be used stops the run.
+recorded=$here/fixtures/lscpu-2-nodes-256-threads.txt
+fix="Fix: set IMF_CPUS to a cpulist of online CPUs (lscpu -p=CPU,NODE lists them), IMF_CPUS=auto for vLLM's own binding, or IMF_CPUS= for every CPU."
+expect "IMF_CPUS of one socket: split" "LLM 0-63
+VLM 128-175
+ASR 176-183
+EMB 184-187
+RR 188-191" engine_binding 0-63,128-191 IMF_CPUS <"$recorded"
+expect "IMF_CPUS with a space: refused" \
+  "exit 1: [Intel Media AI Framework] ✘ IMF_CPUS=0-63, 128-191: allowed CPUs '0-63, 128-191' are not a cpulist. $fix" \
+  engine_binding "0-63, 128-191" IMF_CPUS <"$recorded"
+expect "IMF_CPUS with sed's delimiter: refused" \
+  "exit 1: [Intel Media AI Framework] ✘ IMF_CPUS=0-7|9: allowed CPUs '0-7|9' are not a cpulist. $fix" \
+  engine_binding "0-7|9" IMF_CPUS <"$recorded"
+expect "IMF_CPUS beyond the host: refused" \
+  "exit 1: [Intel Media AI Framework] ✘ IMF_CPUS=0-300: allowed CPU 256 does not exist; the online CPUs are 0-255. $fix" \
+  engine_binding 0-300 IMF_CPUS <"$recorded"
+expect "a bad value kept in config.cfg: refused, naming config.cfg" \
+  "exit 1: [Intel Media AI Framework] ✘ config.cfg imf_cpus=63-0: allowed CPUs '63-0' are not a cpulist. $fix" \
+  engine_binding 63-0 "config.cfg imf_cpus" <"$recorded"
+expect "IMF_CPUS without lscpu: refused" \
+  "exit 1: [Intel Media AI Framework] ✘ IMF_CPUS=0-63 cannot be checked: lscpu -p=CPU,CORE,SOCKET,NODE printed no CPU topology (is util-linux installed?). $fix" \
+  engine_binding 0-63 IMF_CPUS </dev/null
+expect "IMF_CPUS=auto without lscpu: no binding" "auto requested" engine_binding auto IMF_CPUS </dev/null
+expect "no IMF_CPUS and no lscpu: vLLM's binding" "auto CPU topology not readable" engine_binding "" IMF_CPUS </dev/null
+
 # Step 5 recreates changed engines by service name: the container names it knows, without "agentic-".
 IFS=, read -ra models <<<"$MODELS"
 vllm=(); for m in "${models[@]}"; do vllm+=("$(vllm_name "$m")"); done
