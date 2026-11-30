@@ -48,6 +48,19 @@ TRANSCRIPTION_EXECUTION = {
     "reproducibility": "model_bound",
 }
 _LINEAGE = {"image": "media-processing:test", "gstreamer": "1.24", "elements": ["filesrc"]}
+# The gate each tool a job calls takes: media-processing's shared media gate
+# (MEDIA_MCP_MEDIA_CAPACITY), a bound of the tool's own, or search. Every media-processing gate
+# refuses a call that finds it full rather than queueing it. media-processing's
+# tests/unit/test_operation_gates.py holds its server's wiring to this map (tests/contract checks the two agree).
+GATES = {
+    "probe_video": "media",
+    "extract_audio": "media",
+    "sample_frames": "media",
+    "detect_objects": "media",
+    "caption_image": "caption",
+    "transcribe_audio": "transcribe",
+    "index_chunk": "search",
+}
 
 
 def _dump(model) -> dict:

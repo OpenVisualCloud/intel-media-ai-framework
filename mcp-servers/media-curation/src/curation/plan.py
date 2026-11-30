@@ -19,7 +19,7 @@ DEFAULT_INTERVAL_NS = 1_000_000_000
 DEFAULT_KEYFRAME_WINDOW_NS = 60_000_000_000
 DEFAULT_PIECE_DURATION_NS = 30_000_000_000
 DEFAULT_MAX_REGIONS_PER_FRAME = 8
-DEFAULT_CAPTION_IMAGES_PER_CALL = 16
+DEFAULT_CAPTION_IMAGES_PER_CALL = 64
 
 
 class RangePlan(BaseModel):
@@ -119,7 +119,9 @@ class CaptionPlan(BaseModel):
         description=(
             "Images, frames and regions together, per caption_image call. A call that overruns its "
             "deadline loses every caption in it, so keep a batch well inside the deadline at the "
-            "captioning model's speed."
+            "captioning model's speed. The default of 64 assumes media-processing sends a call's "
+            "images several at once (MEDIA_MCP_CAPTION_CONCURRENCY, 32 in this repository's "
+            "deployments); against one that sends them one at a time, use tens."
         ),
     )
 

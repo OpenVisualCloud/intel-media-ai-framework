@@ -1,7 +1,11 @@
 """Every bound restated in curation/limits.py, held to the constant it mirrors on either server."""
 
+import ast
+from pathlib import Path
+
 import pytest
 
+import media_mcp
 import media_mcp.pipelines.caption_image as caption_pipeline
 import media_mcp.pipelines.detect_objects as detect_pipeline
 import media_mcp.pipelines.sample_frames as sample_pipeline
@@ -12,6 +16,7 @@ from media_mcp.contracts.frames import SampleFramesRequest
 from media_mcp.pipelines.envelope import MAX_SOURCE_DURATION_NS
 from search import config as search_config
 from search import contracts as search_contracts
+from tests.fakes import GATES
 
 
 def _bound(model, field: str, kind: str):
@@ -69,3 +74,20 @@ def test_search_accepts_every_tool_contract_the_job_indexes():
         transcribe_pipeline.TOOL_CONTRACT,
     }
     assert produced <= search_config.ACCEPTED_TOOL_CONTRACTS
+
+
+def test_media_processing_holds_its_wiring_to_the_gates_a_job_assumes():
+    """A job transcribes beside its frame windows because transcription and captioning hold bounds
+    of their own, so they never meet sampling or detection at the shared gate.
+
+    That is the server's wiring, so it is asserted where the server can be built:
+    media-processing's `tests/unit/test_operation_gates.py` builds it with `create_server` and checks
+    which tools' services hold one gate instance. This environment cannot import the server (it
+    needs numpy), so this holds that test's expectation to the one this job is written against."""
+    path = Path(media_mcp.__file__).resolve().parents[2] / "tests" / "unit" / "test_operation_gates.py"
+    upstream = next(
+        ast.literal_eval(node.value)
+        for node in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == "GATES" for target in node.targets)
+    )
+    assert upstream == {tool: gate for tool, gate in GATES.items() if gate != "search"}

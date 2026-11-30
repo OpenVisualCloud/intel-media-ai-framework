@@ -40,7 +40,7 @@ directly for a closer look at a time range.
   "detect":     { "detection_profile_id": "coco-detection-v1", "detection_profile_version": 1,
                   "min_confidence": null, "images_per_call": 32 },
   "caption":    { "prompt_profile": "frame-caption-v1", "regions": true,
-                  "max_regions_per_frame": 8, "images_per_call": 16 },
+                  "max_regions_per_frame": 8, "images_per_call": 64 },
   "transcript": { "language": null, "piece_duration_ns": 30000000000, "overlap_ns": 0 }
 }
 ```
@@ -48,8 +48,13 @@ directly for a closer look at a time range.
 - `detect` and `caption` need `frames`; `caption.regions` needs `detect`; frames alone are refused
   because they carry no text to index.
 - `caption.images_per_call` counts a frame and its regions together, and a frame never splits across
-  calls, because a frame bundle carries one caption result. A caption call that overruns its 300 s
-  deadline loses every caption in it, so keep the batch well inside it at the model's speed.
+  calls, because a frame bundle carries one caption result. The default is media-processing's
+  maximum of 64, because caption calls run one after another and each call ends with a drain in
+  which the captioner's workers idle. It assumes media-processing sends a call's images several at
+  once (`MEDIA_MCP_CAPTION_CONCURRENCY`: 32 in the compose file, the Helm chart and `deploy.sh`). A
+  caption call that overruns its 300 s deadline loses every caption in it, and one image at a time
+  a call of 64 takes about 220 s, so against such a server, or on a captioner with few workers,
+  lower it until a call fits well inside.
 - `transcript.overlap_ns`, at most half of `piece_duration_ns`, keeps a word on a cut whole when
   above 0 but indexes the overlapped speech twice.
 
@@ -59,7 +64,11 @@ directly for a closer look at a time range.
    not seekable, has no video for a frames plan, or runs over 15 minutes fails the job with
    `fatal_error`. So does a range past the source's end, an empty range, or no `range.end_ns` for a
    container that declares no duration.
-2. Frames are sampled in windows of at most 128 frames. For each window: `sample_frames`, then
+2. If the plan has a transcript, one `extract_audio` call splits the audio into pieces.
+3. The speech and the frames then run side by side, each one unit at a time, so the speech is
+   searchable long before the captioning ends. A failed unit on one side does not stop the other.
+   Speech: `transcribe_audio` per piece, then `index_chunk` with one bundle per segment.
+   Frames are sampled in windows of at most 128 frames. For each window: `sample_frames`, then
    `detect_objects` in batches, then `caption_image` with each frame and its regions in one call,
    then `index_chunk` in calls of at most 30 bundles.
    Upstream fails a whole `sample_frames` call for a frame it cannot supply, so the job handles the
@@ -69,8 +78,10 @@ directly for a closer look at a time range.
    warning, and skips later windows without calling upstream. In keyframe mode it means the window
    holds no codec access point, so the window is recorded as empty with a warning. Neither marks the
    job `partial`; any other failure still does.
-3. Speech: one `extract_audio` call split into pieces, then `transcribe_audio` per piece, then
-   `index_chunk` with one bundle per segment.
+
+Audio extraction, sampling and detection share media-processing's media gate
+(`MEDIA_MCP_MEDIA_CAPACITY`), while captioning and transcription each have a bound of their own, and
+a full gate refuses a call. Extracting first means no two calls of one job meet at a gate.
 
 Each bundle carries the results cut to the moment's own image, as search requires. A result that
 failed upstream is passed through whole, so search records that moment as `upstream_failed` instead

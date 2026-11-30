@@ -131,8 +131,9 @@ async def test_a_failed_caption_batch_reaches_search_as_upstream_failed():
     _, _, job = await _run("frames-captioned", media=media)
     reasons = {e["code"] for e in job.errors()}
     assert {"VLM_UNAVAILABLE", "upstream_failed"} <= reasons
-    assert job.total("failed") == plans.DEFAULT_CAPTION_IMAGES_PER_CALL
-    assert job.total("indexed") == 20 - plans.DEFAULT_CAPTION_IMAGES_PER_CALL
+    first_call = min(20, plans.DEFAULT_CAPTION_IMAGES_PER_CALL)
+    assert job.total("failed") == first_call
+    assert job.total("indexed") == 20 - first_call
 
 
 async def test_a_partly_failed_caption_fails_only_that_frame():

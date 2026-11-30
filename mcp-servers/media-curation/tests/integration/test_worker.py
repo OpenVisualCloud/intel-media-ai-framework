@@ -26,7 +26,7 @@ async def _finish(worker, claimed) -> dict:
     return finished
 
 
-async def _queue(store, plan="full", **overrides):
+async def _queue(store, plan: str | dict | plans.Plan = "full", **overrides):
     resolved = plans.resolve(plan)
     fields = {
         "tenant": "local",
@@ -55,7 +55,10 @@ async def test_a_job_runs_to_succeeded_with_its_counts_recorded(store):
 
 
 async def test_failures_alongside_indexed_moments_finish_partial(store):
-    await _queue(store, "frames-captioned")
+    # 20 frames in two caption calls of 16 and 4: the first call fails, the second's frames are indexed.
+    plan = plans.resolve("frames-captioned").model_dump(mode="json")
+    plan["caption"]["images_per_call"] = 16
+    await _queue(store, plans.resolve(plan))
     media = FakeMedia(
         duration_ns=20 * SECOND,
         has_audio=False,

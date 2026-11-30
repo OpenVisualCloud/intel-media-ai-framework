@@ -184,9 +184,10 @@ without passing intermediate frames, captions, or transcripts through the callin
    frame JPEGs to `workspace/artifacts/`), optionally `detect_objects` (local OpenVINO inference), and
    `caption_image` (forwarding frames through LiteLLM to Florence-2 or Qwen3-VL). `media-curation` slices the
    results into per-moment bundles and sends batches of up to 30 to `video-curation-search`'s `index_chunk`.
-5. **Speech pipeline:** If the plan includes transcription, the worker calls `extract_audio` once to split the
-   audio track into pieces, then runs `transcribe_audio` (via LiteLLM to Whisper) per piece and sends transcript
-   bundles to `index_chunk`.
+5. **Speech pipeline:** If the plan includes transcription, the worker calls `extract_audio` once, before the first
+   frame window, to split the audio track into pieces. It then runs `transcribe_audio` (via LiteLLM to Whisper) per
+   piece and sends transcript bundles to `index_chunk`, beside the visual pipeline, so speech is searchable while
+   the frames are still being captioned.
 6. **Indexing & completion:** For every `index_chunk` call, `video-curation-search` requests embeddings from LiteLLM
    and upserts chunks, vectors, and metadata into `agentdb`. The worker checkpoints each finished unit in
    `curation.job`, transitions the job to its terminal state (`succeeded`, `partial`, `failed`, or `cancelled`), and

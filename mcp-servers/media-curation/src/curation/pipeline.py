@@ -5,9 +5,13 @@ The work is split into units, one per frame window and one per audio piece. A un
 its bundles and indexes them, then is recorded complete with its counts in one write, so a job
 resumed after a restart skips finished units and counts nothing twice. Idempotency keys derive from
 the job and the unit, so a resumed unit replays what upstream still remembers instead of redoing it.
+The audio pieces are worked beside the frame windows, so the speech is searchable long before the
+captioning ends.
 """
 
+import asyncio
 import logging
+from collections.abc import Coroutine
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -56,6 +60,38 @@ class UnitReport:
     def upstream_error(self, unit: str, stage: str, payload: dict) -> None:
         code, message = describe(payload)
         self.error(unit, stage, code, message)
+
+
+async def run_together(*work: Coroutine[Any, Any, None]) -> None:
+    """Run the coroutines side by side until every one has returned.
+
+    A cancel request is not a failure: each side sees it before its own next unit, so a unit in
+    flight on another side still finishes and is recorded, as when units run one at a time, and
+    JobCancelled is raised once every side has stopped. Any other exception stops the other sides
+    at once, and is raised as itself once they are cancelled and awaited, so nothing calls upstream
+    after a job has failed or lost its lease. When sides fail together, the first side passed wins
+    and every other failure is logged. A cancel of the caller is passed on to every side.
+    """
+    tasks = [asyncio.ensure_future(item) for item in work]
+    raised: BaseException | None = None
+    try:
+        pending = set(tasks)
+        while pending:
+            done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_EXCEPTION)
+            for task in tasks:
+                if task in done and not task.cancelled():
+                    error = task.exception()
+                    if error is not None and not isinstance(error, JobCancelled):
+                        raised = error
+                        raise error
+    finally:
+        for task in tasks:
+            task.cancel()
+        for outcome in await asyncio.gather(*tasks, return_exceptions=True):
+            if isinstance(outcome, Exception) and outcome is not raised and not isinstance(outcome, JobCancelled):
+                logger.warning("a side running beside another also failed: %r", outcome)
+    if any(isinstance(task.exception(), JobCancelled) for task in tasks):
+        raise JobCancelled()
 
 
 class JobContext(Protocol):
@@ -168,21 +204,30 @@ class CurationPipeline:
             await self._run()
 
     async def _run(self) -> None:
+        """Probe, extract the audio, then work the speech pieces beside the frame windows, each
+        side one unit at a time.
+
+        media-processing refuses a call that finds its gate full. extract_audio, sample_frames and
+        detect_objects share one gate, while caption_image and transcribe_audio each have their
+        own. So the audio is extracted first, and then no two calls of the job meet at a gate."""
         probe = await self._probe()
         start_ns, end_ns = self._resolve_range(probe)
-        if self._plan.frames is not None:
-            windows = frame_windows(start_ns, end_ns, self._plan)
-            await self._job.set_total("frames", len(windows))
-            for index, (window_start, window_end) in enumerate(windows):
-                unit = f"frames:{index:04d}"
-                if self._job.is_done(unit):
-                    continue
-                await self._check_cancel()
-                with self._scope(unit):
-                    report = await self._frames_window(unit, window_start, window_end)
-                await self._job.finish_unit(unit, report)
-        if self._plan.transcript is not None:
-            await self._speech(probe, start_ns, end_ns)
+        pieces = await self._extract(probe, start_ns, end_ns) if self._plan.transcript is not None else []
+        await run_together(self._frames(start_ns, end_ns), self._speech(pieces))
+
+    async def _frames(self, start_ns: int, end_ns: int) -> None:
+        if self._plan.frames is None:
+            return
+        windows = frame_windows(start_ns, end_ns, self._plan)
+        await self._job.set_total("frames", len(windows))
+        for index, (window_start, window_end) in enumerate(windows):
+            unit = f"frames:{index:04d}"
+            if self._job.is_done(unit):
+                continue
+            await self._check_cancel()
+            with self._scope(unit):
+                report = await self._frames_window(unit, window_start, window_end)
+            await self._job.finish_unit(unit, report)
 
     async def _check_cancel(self) -> None:
         if await self._job.cancelled():
@@ -416,13 +461,14 @@ class CurationPipeline:
                 by_artifact[frame["artifact"]["artifact_id"]] = result
         return by_artifact
 
-    async def _speech(self, probe: dict, start_ns: int, end_ns: int) -> None:
+    async def _extract(self, probe: dict, start_ns: int, end_ns: int) -> list[dict]:
+        """The audio pieces to transcribe, or none, with the reason noted on the job."""
         transcript_plan = _required(self._plan.transcript, "transcript")
         if not probe["data"]["has_audio"]:
             report = UnitReport(warnings=["the source has no audio track, so no speech was indexed"])
             await self._job.set_total("speech", 0)
             await self._job.note(report)
-            return
+            return []
         await self._check_cancel()
         with self._scope("speech", "extract"):
             extract = await call_media(
@@ -449,11 +495,17 @@ class CurationPipeline:
             report.upstream_error("speech", "extract_audio", extract)
             await self._job.set_total("speech", 0)
             await self._job.note(report)
-            return
+            return []
         pieces = [
             artifact for artifact in extract.get("artifacts") or [] if artifact["media_type"].startswith("audio/")
         ]
         await self._job.set_total("speech", len(pieces))
+        return pieces
+
+    async def _speech(self, pieces: list[dict]) -> None:
+        if not pieces:
+            return
+        transcript_plan = _required(self._plan.transcript, "transcript")
         options: dict[str, Any] = {"publish_subtitles": False}
         if transcript_plan.language is not None:
             options["language"] = transcript_plan.language

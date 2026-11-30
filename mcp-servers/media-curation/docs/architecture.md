@@ -118,17 +118,30 @@ the job ends when it has no steps left.
 
 ## The pipeline
 
-A job is a fixed list of steps worked in order. The list is known once the source is probed.
+A job is a fixed list of steps. The list is known once the source is probed.
 
 ```text
  1. probe_video            identity, duration, seekable, streams
- 2. frames (if the plan has frames), one unit per window of up to 128 frames:
+ 2. extract_audio once, split into pieces (if the plan has a transcript)
+ 3. side by side, each side one unit at a time:
+      speech, one unit per piece:   transcribe_audio -> index_chunk
+      frames (if the plan has frames), one unit per window of up to 128 frames:
         sample_frames -> detect_objects (if planned) -> caption_image -> index_chunk
- 3. speech (if the plan has a transcript):
-        extract_audio once, split into pieces
-        then per piece:  transcribe_audio -> index_chunk
- 4. no steps left: decide the final status
+ 4. both sides done: decide the final status
 ```
+
+The speech runs beside the frames because transcription takes a few seconds and captioning takes
+most of a job, so a transcript is searchable within seconds of the start rather than at the end.
+The order of step 2 follows media-processing's gates, which refuse rather than queue a call that
+finds them full. `extract_audio`, `sample_frames` and `detect_objects` share the media gate
+(`MEDIA_MCP_MEDIA_CAPACITY`, 1 by default), while `caption_image` and `transcribe_audio` each have
+a bound of their own. With the audio extracted first, the frames side holds the media gate and the
+caption gate in turn, the speech side holds only the transcription gate, and no two calls of one
+job meet at a gate. A contract test holds each tool to the gate the job assumes.
+
+A failed unit on one side is recorded and the side goes on, as does the other. An exception that
+is not a unit's failure, such as a lost lease, stops the other side at once, so nothing calls
+upstream after it.
 
 ### Probing
 
@@ -147,7 +160,7 @@ tile the range on one grid and no frame is sampled twice. In keyframe mode a win
 |---|---|---|
 | Sample | `sample_frames` | one call per window |
 | Detect (optional) | `detect_objects` | `detect.images_per_call` images per call (32 by default) |
-| Caption (optional) | `caption_image` | `caption.images_per_call` images per call (16 by default); a frame and its regions always share one call |
+| Caption (optional) | `caption_image` | `caption.images_per_call` images per call (64 by default); a frame and its regions always share one call |
 | Index | `index_chunk` | at most 30 bundles per call |
 
 With regions on, each frame is captioned together with its most confident detections (8 by
@@ -168,8 +181,8 @@ on its own.
 
 `extract_audio` runs once for the whole range and returns pieces of `piece_duration_ns` (30 s by
 default). Each piece is transcribed in its own unit, and each segment becomes one bundle. A source
-with no audio records a warning. A failed extraction records an error and ends the speech stage, and
-the frames already done are unaffected.
+with no audio records a warning. A failed extraction records an error and ends the speech stage,
+and the frames still run.
 
 ### Frames the video does not have
 
@@ -242,10 +255,10 @@ The worker runs inside the server process.
   the next claim, by this server after a restart or by another replica, resumes each from its last
   completed unit.
 - **Cancel.** `cancel_curation_job` cancels a queued job at once. For a running job it sets
-  `cancel_requested`, and the pipeline checks before each frame window, before the audio extraction
-  and before each audio piece. The unit in progress runs to completion first, so on a slow model a
-  cancel can take as long as one window. Moments already indexed stay searchable, and search's
-  `delete_content` with the `job_id` removes them.
+  `cancel_requested`, and the pipeline checks before the audio extraction, and on each side before
+  each frame window or audio piece. The units in progress on both sides run to completion and are
+  recorded first, so on a slow model a cancel can take as long as one window. Moments already
+  indexed stay searchable, and search's `delete_content` with the `job_id` removes them.
 
 ## Final status
 

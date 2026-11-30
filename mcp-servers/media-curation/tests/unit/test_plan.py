@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
+from curation import limits
 from curation import plan as plans
 from curation.plan import CaptionPlan, FramesPlan, Plan, TranscriptPlan
 
@@ -79,3 +80,8 @@ def test_round_trip_through_json_keeps_the_digest():
     original = Plan(frames=FramesPlan(mode="keyframe"), caption=CaptionPlan())
     restored = Plan.model_validate(original.model_dump(mode="json"))
     assert restored.digest() == original.digest()
+
+
+def test_caption_images_per_call_defaults_to_the_upstream_maximum():
+    assert plans.DEFAULT_CAPTION_IMAGES_PER_CALL == 64
+    assert CaptionPlan().images_per_call == limits.MAX_CAPTION_IMAGES_PER_REQUEST
