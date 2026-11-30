@@ -32,9 +32,7 @@ class _RecordingElement:
         self.properties[name] = value
 
 
-def _spec(
-    *, preprocessing_backend: str = "auto", model_proc_path: Path | None = None
-) -> DetectorSpec:
+def _spec(*, preprocessing_backend: str = "auto", model_proc_path: Path | None = None) -> DetectorSpec:
     return DetectorSpec(
         network_path=Path("/models/detector.xml"),
         model_proc_path=model_proc_path,
@@ -48,12 +46,8 @@ def _spec(
 def _configured_detector(spec: DetectorSpec) -> _RecordingElement:
     """The `gvadetect` element after `configure`, with a fake toolkit handle for the caps string."""
     elements = {name: _RecordingElement() for name in _ELEMENT_NAMES}
-    operation = _DetectOneImage(
-        Path("/images/frame-1.jpg"), spec, video_frame=lambda _buffer: None
-    )
-    operation.configure(
-        SimpleNamespace(Caps=SimpleNamespace(from_string=lambda text: text)), elements
-    )
+    operation = _DetectOneImage(Path("/images/frame-1.jpg"), spec, video_frame=lambda _buffer: None)
+    operation.configure(SimpleNamespace(Caps=SimpleNamespace(from_string=lambda text: text)), elements)
     return elements["detect"]
 
 

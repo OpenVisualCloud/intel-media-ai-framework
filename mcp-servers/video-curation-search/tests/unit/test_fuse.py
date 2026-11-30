@@ -6,7 +6,8 @@ passes only against a shape media-processing actually returns.
 
 import pytest
 
-from media_payloads import (
+# pytest puts tests/ on sys.path (rootdir conftest); pylint, linting this file alone, does not.
+from media_payloads import (  # pylint: disable=import-error
     SOURCE_ID,
     artifact,
     audio_artifact,
@@ -25,13 +26,14 @@ from media_payloads import (
     frame,
     frame_bundle,
     observation,
-    sized_bundle,
     segment_bundle,
+    sized_bundle,
     source,
     transcript_segment,
     transcription_execution,
     video_event,
 )
+
 from search import config
 from search.contracts import MAX_BUNDLE_BYTES
 from search.fuse import BundleRejected, FusionSkipped, fuse_chunk, transcription_fingerprint
@@ -44,15 +46,15 @@ def _frame_bundle(**overrides) -> dict:
     return {**frame_bundle(_FRAME, caption_of(_FRAME_IMAGE, "A test scene")), **overrides}
 
 
-def _event_bundle(event_id: str = "evt_10s", start_ns: int = 10_000_000_000,
-                  end_ns: int = 20_000_000_000, **event_options) -> dict:
+def _event_bundle(
+    event_id: str = "evt_10s", start_ns: int = 10_000_000_000, end_ns: int = 20_000_000_000, **event_options
+) -> dict:
     event = video_event(event_id, start_ns, end_ns, **event_options)
     caption = caption_of(event["thumbnail"], f"Event {event_id}.") if event["thumbnail"] else None
     return event_bundle(event, caption)
 
 
-def _segment(segment_id: str = "segment-0", text: str = "hello there", audio_id: str = "aud_1",
-             **options) -> dict:
+def _segment(segment_id: str = "segment-0", text: str = "hello there", audio_id: str = "aud_1", **options) -> dict:
     return transcript_segment(segment_id, text, audio_id, 9_000_000_000, 11_000_000_000, **options)
 
 
@@ -64,7 +66,9 @@ def test_the_content_id_is_the_upstream_source_id_exactly_as_given():
     is kept beside it, in its own field."""
     source_id = "sha256:" + "AbC" * 21 + "d"
     bundle = frame_bundle(
-        _FRAME, caption_of(_FRAME_IMAGE, "A test scene"), source_block=source(source_id),
+        _FRAME,
+        caption_of(_FRAME_IMAGE, "A test scene"),
+        source_block=source(source_id),
     )
 
     result = fuse_chunk(bundle)
@@ -95,9 +99,7 @@ def test_a_segment_is_keyed_by_its_audio_its_transcription_and_its_id():
     execution = transcription_execution()
     result = fuse_chunk(segment_bundle(_segment(), transcription=execution))
 
-    assert result["chunk_id"] == (
-        f"segment:aud_1:{transcription_fingerprint(execution)}:segment-0"
-    )
+    assert result["chunk_id"] == (f"segment:aud_1:{transcription_fingerprint(execution)}:segment-0")
 
 
 def test_one_segment_id_in_two_audio_tracks_is_two_moments():
@@ -257,15 +259,11 @@ def _too_many_caption_images() -> dict:
 @pytest.mark.parametrize(
     ("bundle_of", "location"),
     [
-        (lambda: _frame_bundle(frame_caption=_oversized_caption()),
-         "frame_caption.data.observations.0.description"),
+        (lambda: _frame_bundle(frame_caption=_oversized_caption()), "frame_caption.data.observations.0.description"),
         (lambda: segment_bundle(_oversized_segment()), "transcript_segment.text"),
-        (lambda: _frame_bundle(detect_objects=_too_many_detections()),
-         "detect_objects.data.images.0.detections"),
-        (lambda: _frame_bundle(detect_objects=_too_many_detection_images()),
-         "detect_objects.data.images"),
-        (lambda: _frame_bundle(frame_caption=_too_many_caption_images()),
-         "frame_caption.data.observations"),
+        (lambda: _frame_bundle(detect_objects=_too_many_detections()), "detect_objects.data.images.0.detections"),
+        (lambda: _frame_bundle(detect_objects=_too_many_detection_images()), "detect_objects.data.images"),
+        (lambda: _frame_bundle(frame_caption=_too_many_caption_images()), "frame_caption.data.observations"),
     ],
     ids=["description", "segment text", "detections", "detection images", "caption images"],
 )
@@ -340,12 +338,14 @@ def test_an_event_and_a_segment_record_their_own_tools_contracts():
         lambda: frame_bundle(_FRAME, caption_of(_FRAME_IMAGE, "x"), tool_contract="sample_frames@0.3.0"),
         lambda: _frame_bundle(
             detect_objects=detect_objects_result(
-                detected_image(_FRAME_IMAGE, detection("car")), tool_contract="detect_objects@9.0.0",
+                detected_image(_FRAME_IMAGE, detection("car")),
+                tool_contract="detect_objects@9.0.0",
             ),
         ),
         lambda: event_bundle(video_event("evt_1", 0, 1_000), tool_contract="detect_video_events@0.0.1"),
         lambda: segment_bundle(
-            _segment(), transcription=transcription_execution(tool_contract="transcribe_audio@1.0.0"),
+            _segment(),
+            transcription=transcription_execution(tool_contract="transcribe_audio@1.0.0"),
         ),
     ],
     ids=["sample_frames", "detect_objects", "detect_video_events", "transcribe_audio"],
@@ -368,7 +368,9 @@ def test_another_tools_contract_in_a_results_place_is_refused():
 
 def test_a_newly_accepted_contract_is_indexed(monkeypatch):
     monkeypatch.setattr(
-        config, "ACCEPTED_TOOL_CONTRACTS", config.ACCEPTED_TOOL_CONTRACTS | {"sample_frames@0.3.0"},
+        config,
+        "ACCEPTED_TOOL_CONTRACTS",
+        config.ACCEPTED_TOOL_CONTRACTS | {"sample_frames@0.3.0"},
     )
     bundle = frame_bundle(_FRAME, caption_of(_FRAME_IMAGE, "x"), tool_contract="sample_frames@0.3.0")
 
@@ -425,7 +427,9 @@ def test_each_kind_keeps_its_ranges_discontinuity_flag(discontinuity):
 def _frame_ending_at(end_ns: int, duration_ns: int) -> dict:
     sampled = frame("frm_end", end_ns - 1_000_000_000)
     return frame_bundle(
-        sampled, caption_of(sampled["artifact"], "x"), source_block=source(duration_ns=duration_ns),
+        sampled,
+        caption_of(sampled["artifact"], "x"),
+        source_block=source(duration_ns=duration_ns),
     )
 
 
@@ -451,7 +455,11 @@ def test_the_last_segment_of_a_track_that_starts_after_zero_is_indexed():
     later, here 0.46 s in (as an MP4 edit list produces), so its last segment ends past that length."""
     audio = audio_artifact("aud_offset", 463_673_469, 60_464_735_969)
     segment = transcript_segment(
-        "segment-15", "(dramatic music)", "aud_offset", 59_063_673_469, 60_464_735_969,
+        "segment-15",
+        "(dramatic music)",
+        "aud_offset",
+        59_063_673_469,
+        60_464_735_969,
     )
     bundle = segment_bundle(segment, audio, source_block=source(duration_ns=60_084_000_000))
 
@@ -519,26 +527,28 @@ def test_a_frame_chunks_caption_and_detections_are_labelled_sections_not_one_blo
     """A caption and a detection list describe two different kinds of observation, so each becomes
     its own labelled section."""
     bundle = frame_bundle(
-        _FRAME, caption_of(_FRAME_IMAGE, "A man in a red jacket stands beside a parked van."),
+        _FRAME,
+        caption_of(_FRAME_IMAGE, "A man in a red jacket stands beside a parked van."),
         detect_objects_of(_FRAME_IMAGE, "person", "van"),
     )
 
     assert fuse_chunk(bundle)["fused_caption"] == (
-        "Visible: A man in a red jacket stands beside a parked van.\n"
-        "Objects: 1 person, 1 van."
+        "Visible: A man in a red jacket stands beside a parked van.\nObjects: 1 person, 1 van."
     )
 
 
 def test_detection_labels_are_counted_and_gated_by_a_confidence_floor(monkeypatch):
     monkeypatch.setattr(config, "DETECTION_CONFIDENCE_FLOOR", 0.5)
-    detect = detect_objects_result(detected_image(
-        _FRAME_IMAGE, detection("person", 0, 0.9), detection("person", 1, 0.6),
-        detection("cat", 2, 0.2),
-    ))
-
-    assert fuse_chunk(frame_bundle(_FRAME, detect_objects=detect))["fused_caption"] == (
-        "Objects: 2 person."
+    detect = detect_objects_result(
+        detected_image(
+            _FRAME_IMAGE,
+            detection("person", 0, 0.9),
+            detection("person", 1, 0.6),
+            detection("cat", 2, 0.2),
+        )
     )
+
+    assert fuse_chunk(frame_bundle(_FRAME, detect_objects=detect))["fused_caption"] == ("Objects: 2 person.")
 
 
 def test_a_frame_with_no_caption_or_detection_text_is_skipped():
@@ -559,10 +569,12 @@ def test_detect_objects_with_no_matching_image_is_a_value_error():
 
 def test_a_region_observation_becomes_a_region_caption_after_the_whole_image_one():
     box = {"x_min": 0.1, "y_min": 0.2, "x_max": 0.4, "y_max": 0.6}
-    bundle = _frame_bundle(frame_caption=caption_result(
-        observation(_FRAME_IMAGE, "A red jacket with a zipper.", 0, region=box),
-        observation(_FRAME_IMAGE, "A man in a red jacket stands beside a parked van.", 1),
-    ))
+    bundle = _frame_bundle(
+        frame_caption=caption_result(
+            observation(_FRAME_IMAGE, "A red jacket with a zipper.", 0, region=box),
+            observation(_FRAME_IMAGE, "A man in a red jacket stands beside a parked van.", 1),
+        )
+    )
 
     result = fuse_chunk(bundle)
 
@@ -685,7 +697,8 @@ def test_a_failed_caption_and_a_failed_detection_together_fail_upstream():
 def test_a_non_retryable_failure_is_reported_over_a_retryable_one():
     """Repeating the call cannot succeed while any failure of the image is permanent."""
     caption = failed_own_caption(
-        _FRAME_IMAGE, failed_observation(_FRAME_IMAGE, "UNSUPPORTED_MEDIA", retryable=False),
+        _FRAME_IMAGE,
+        failed_observation(_FRAME_IMAGE, "UNSUPPORTED_MEDIA", retryable=False),
     )
     for observations in (caption["data"]["observations"], caption["data"]["observations"][::-1]):
         ordered = {**caption, "data": {**caption["data"], "observations": observations}}
@@ -717,7 +730,8 @@ def test_a_moment_past_the_duration_is_refused_before_its_failed_caption_is_repo
     """Recaptioning cannot help a moment that will be refused for its range."""
     sampled = frame("frm_late", 20_000_000_000)
     bundle = frame_bundle(
-        sampled, failed_own_caption(sampled["artifact"]),
+        sampled,
+        failed_own_caption(sampled["artifact"]),
         source_block=source(duration_ns=9_000_000_000),
     )
 
@@ -956,7 +970,8 @@ def test_a_segment_with_only_an_artifact_time_range_is_malformed():
 
 def test_the_content_id_of_every_kind_comes_from_its_source_block():
     moments = [
-        fuse_chunk(_frame_bundle()), fuse_chunk(_event_bundle()),
+        fuse_chunk(_frame_bundle()),
+        fuse_chunk(_event_bundle()),
         fuse_chunk(segment_bundle(_segment())),
     ]
 

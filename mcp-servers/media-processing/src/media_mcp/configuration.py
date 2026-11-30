@@ -22,12 +22,12 @@ claim.
 
 from __future__ import annotations
 
+import os
+import socket
 from collections.abc import Mapping
 from dataclasses import dataclass
 from math import isfinite
-import os
 from pathlib import Path
-import socket
 from typing import Literal
 
 from media_mcp.idempotency.memory import (
@@ -41,8 +41,8 @@ from media_mcp.inference.endpoint import (
 )
 from media_mcp.pipelines.capacity import DEFAULT_MEDIA_CAPACITY
 from media_mcp.pipelines.gst_support import InferenceThreads
-from media_mcp.pipelines.tracks import DEFAULT_FEATURE_INTERVAL, FEATURE_INTERVALS
 from media_mcp.pipelines.models import operator_root_conflict
+from media_mcp.pipelines.tracks import DEFAULT_FEATURE_INTERVAL, FEATURE_INTERVALS
 
 WORKSPACE_ROOT = "MEDIA_MCP_WORKSPACE_ROOT"
 PRINCIPAL_ID = "MEDIA_MCP_PRINCIPAL_ID"
@@ -153,11 +153,8 @@ class ServerConfiguration:
             operator_profile_root=_operator_profile_root(
                 environment, model_cache_root=model_cache_root, workspace_root=workspace_root
             ),
-            media_capacity=_positive_integer(environment, MEDIA_CAPACITY)
-            or DEFAULT_MEDIA_CAPACITY,
-            idempotency_retention_seconds=_positive_number(
-                environment, IDEMPOTENCY_RETENTION_SECONDS
-            )
+            media_capacity=_positive_integer(environment, MEDIA_CAPACITY) or DEFAULT_MEDIA_CAPACITY,
+            idempotency_retention_seconds=_positive_number(environment, IDEMPOTENCY_RETENTION_SECONDS)
             or DEFAULT_RETENTION_SECONDS,
             idempotency_max_records=_positive_integer(environment, IDEMPOTENCY_MAX_RECORDS)
             or DEFAULT_MAX_TERMINAL_RECORDS,
@@ -169,9 +166,7 @@ class ServerConfiguration:
         )
 
 
-def _directory(
-    environment: Mapping[str, str], name: str, *, required: bool, writable: bool = False
-) -> Path:
+def _directory(environment: Mapping[str, str], name: str, *, required: bool, writable: bool = False) -> Path:
     value = environment.get(name)
     if not value:
         if required:
@@ -218,15 +213,13 @@ def _operator_profile_root(
         return None
     if model_cache_root is None:
         raise ConfigurationError(
-            f"{OPERATOR_PROFILE_ROOT} needs {MODEL_CACHE_ROOT}: an operator profile records "
-            "cache-relative files"
+            f"{OPERATOR_PROFILE_ROOT} needs {MODEL_CACHE_ROOT}: an operator profile records cache-relative files"
         )
     # Listable as well as a directory: a root this process cannot read would otherwise install nothing
     # and say nothing, however broken the documents in it are.
     if not os.access(operator_root, os.R_OK | os.X_OK):
         raise ConfigurationError(
-            f"{OPERATOR_PROFILE_ROOT} is not readable and listable by uid {os.geteuid()}: "
-            f"{operator_root}"
+            f"{OPERATOR_PROFILE_ROOT} is not readable and listable by uid {os.geteuid()}: {operator_root}"
         )
     conflict = operator_root_conflict(
         operator_root, {MODEL_CACHE_ROOT: model_cache_root, WORKSPACE_ROOT: workspace_root}
@@ -291,9 +284,7 @@ def _tracking_feature_interval(environment: Mapping[str, str]) -> int:
 def _inference_base_url(environment: Mapping[str, str]) -> str:
     value = environment.get(INFERENCE_BASE_URL) or ""
     if not value.startswith(_ALLOWED_INFERENCE_SCHEMES):
-        raise ConfigurationError(
-            f"{INFERENCE_BASE_URL} must be an http:// or https:// URL: {value!r}"
-        )
+        raise ConfigurationError(f"{INFERENCE_BASE_URL} must be an http:// or https:// URL: {value!r}")
     return value
 
 
@@ -315,9 +306,7 @@ def _transcribe_profile(environment: Mapping[str, str]) -> str:
     if not value:
         return DEFAULT_TRANSCRIBE_PROFILE
     if _URL_SCHEME_SEPARATOR in value:
-        raise ConfigurationError(
-            f"{INFERENCE_TRANSCRIBE_PROFILE} must be a capability name, never a URL: {value!r}"
-        )
+        raise ConfigurationError(f"{INFERENCE_TRANSCRIBE_PROFILE} must be a capability name, never a URL: {value!r}")
     return value
 
 
@@ -338,18 +327,14 @@ def _inference_endpoint(environment: Mapping[str, str]) -> InferenceEndpoint | N
         return None
     for required in (INFERENCE_BASE_URL, INFERENCE_VISION_MODEL):
         if not environment.get(required):
-            raise ConfigurationError(
-                f"{required} must be configured alongside {', '.join(configured)}"
-            )
+            raise ConfigurationError(f"{required} must be configured alongside {', '.join(configured)}")
     return InferenceEndpoint(
         base_url=_inference_base_url(environment),
         api_key=environment.get(INFERENCE_API_KEY) or None,
         vision_model=environment[INFERENCE_VISION_MODEL],
         transcribe_model=environment.get(INFERENCE_TRANSCRIBE_MODEL) or None,
         transcribe_profile=_transcribe_profile(environment),
-        timeout_seconds=(
-            _positive_number(environment, INFERENCE_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS
-        ),
+        timeout_seconds=(_positive_number(environment, INFERENCE_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS),
     )
 
 
@@ -398,9 +383,7 @@ def _http_transport(environment: Mapping[str, str]) -> HttpTransport:
     # domain to a local address, and this host's own name is not attacker-controlled. A deployment
     # reached by any *other* name must still say so.
     allowed_hosts = _name_list(environment, HTTP_ALLOWED_HOSTS) or tuple(
-        dict.fromkeys(
-            (f"127.0.0.1:{port}", f"localhost:{port}", f"{socket.gethostname()}:{port}")
-        )
+        dict.fromkeys((f"127.0.0.1:{port}", f"localhost:{port}", f"{socket.gethostname()}:{port}"))
     )
     return HttpTransport(
         host=(environment.get(HTTP_HOST) or "").strip() or DEFAULT_HTTP_HOST,

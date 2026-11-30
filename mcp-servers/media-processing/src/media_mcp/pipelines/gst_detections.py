@@ -117,8 +117,7 @@ def crop_insets(request: CropRequest, width: int, height: int) -> tuple[int, int
     normalized box is also allowed to be zero-area by the contract. Each axis therefore keeps at least
     one pixel, biased to grow away from the near edge and pulled back when that would leave the image.
     """
-    return (*_axis_insets(request.x_min, request.x_max, width),
-            *_axis_insets(request.y_min, request.y_max, height))
+    return (*_axis_insets(request.x_min, request.x_max, width), *_axis_insets(request.y_min, request.y_max, height))
 
 
 def _axis_insets(low: float, high: float, extent: int) -> tuple[int, int]:
@@ -195,9 +194,7 @@ class _DetectOneImage:
         # picture found none, reproducibly. Pinning the format the profile declares fixes it at any
         # width. The value comes from the manifest rather than from a literal here, because it is the
         # network's own input colour order and a second spelling of it could disagree.
-        elements["caps"].set_property(
-            "caps", gst.Caps.from_string(f"video/x-raw,format={self._detector.color_order}")
-        )
+        elements["caps"].set_property("caps", gst.Caps.from_string(f"video/x-raw,format={self._detector.color_order}"))
         detector = elements["detect"]
         detector.set_property("model", str(self._detector.network_path))
         self._configure_post_processing(detector)
@@ -240,16 +237,12 @@ class _DetectOneImage:
         through — which is what makes the profile's declared preprocessing the effective one.
         """
         if self._detector.preprocessing_backend != AUTOMATIC_PREPROCESSING:
-            detector.set_property(
-                "pre-process-backend", self._detector.preprocessing_backend
-            )
+            detector.set_property("pre-process-backend", self._detector.preprocessing_backend)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         self._sink = elements["sink"]
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Never: the whole input is one instant."""
         return None
 
@@ -273,9 +266,7 @@ class _DetectOneImage:
     def end_of_stream(self) -> None:
         """A still that produced no frame at all is an image this runtime cannot decode."""
         if self._buffer is None:
-            raise ImageDetectionError(
-                "UNSUPPORTED_MEDIA", "The image produced no decodable frame."
-            )
+            raise ImageDetectionError("UNSUPPORTED_MEDIA", "The image produced no decodable frame.")
 
     def finish(self) -> None:
         """Read the metadata, now that the pipeline has stopped and it is safe to."""
@@ -283,9 +274,7 @@ class _DetectOneImage:
             messages = self._video_frame(self._buffer).messages()
             frames = parse_frames(messages)
         except (KeyError, RuntimeError, TypeError, ValueError, ValidationError) as error:
-            raise ImageDetectionError(
-                "MODEL_PROFILE_UNAVAILABLE", _METADATA_ERROR_MESSAGE
-            ) from error
+            raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", _METADATA_ERROR_MESSAGE) from error
         self.detections = tuple(
             DetectedObject(
                 label=item.detection.label,
@@ -313,13 +302,11 @@ class _CropOneRegion:
     def __init__(self, request: CropRequest) -> None:
         self._request = request
 
-    def configure(self, gst: Any, elements: dict[str, Any]) -> None:
+    def configure(self, gst: Any, elements: dict[str, Any]) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         elements["source"].set_property("location", str(self._request.image_path))
         elements["sink"].set_property("location", str(self._request.output_path))
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Set the crop from the negotiated size, which is the only place the pixels are known.
 
         `videocrop` takes an inset from each edge, and the request carries fractions, so the
@@ -346,13 +333,13 @@ class _CropOneRegion:
 
         lifecycle.track_handler(pad, pad.connect("notify::caps", apply_insets))
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         return None
 
     def reset(self) -> None:
         """Unreachable: there is no seek."""
 
-    def consume(self, slice_ns: int) -> Consumption:
+    def consume(self, slice_ns: int) -> Consumption:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Nothing to pull: this graph ends in a `filesink` and finishes at end of stream."""
         return READ_THE_BUS
 
@@ -399,9 +386,7 @@ class GstImageDetector:
         """The thread counts every inference element this adapter builds is configured with."""
         return self._inference_threads
 
-    async def detect(
-        self, image_path: Path, detector: DetectorSpec, timeout_seconds: float
-    ) -> ImageAnalysis:
+    async def detect(self, image_path: Path, detector: DetectorSpec, timeout_seconds: float) -> ImageAnalysis:
         interruptions: list[ImageDetectionCancelled] = []
         return await run_native(
             self._detect_sync,
@@ -413,9 +398,7 @@ class GstImageDetector:
 
     async def crop(self, request: CropRequest, timeout_seconds: float) -> None:
         interruptions: list[ImageDetectionCancelled] = []
-        await run_native(
-            self._crop_sync, request, timeout_seconds, interruptions=interruptions
-        )
+        await run_native(self._crop_sync, request, timeout_seconds, interruptions=interruptions)
 
     def _detect_sync(
         self,
@@ -425,16 +408,17 @@ class GstImageDetector:
         interruptions: list[ImageDetectionCancelled],
     ) -> ImageAnalysis:
         initialize_gst()
+        # Imported here, on the native thread and after initialize_gst(); each gi.require_version must
+        # precede the module it versions.
+        # pylint: disable=import-outside-toplevel
         import gi
 
         gi.require_version("Gst", "1.0")
         gi.require_version("GstApp", "1.0")
-        from gi.repository import Gst
         import gstgva
+        from gi.repository import Gst
 
-        operation = _DetectOneImage(
-            image_path, detector, gstgva.VideoFrame, self._inference_threads
-        )
+        operation = _DetectOneImage(image_path, detector, gstgva.VideoFrame, self._inference_threads)
         outcome = self._detect.run(
             Gst,
             operation,
@@ -457,6 +441,9 @@ class GstImageDetector:
         interruptions: list[ImageDetectionCancelled],
     ) -> None:
         initialize_gst()
+        # Imported here, on the native thread and after initialize_gst(); each gi.require_version must
+        # precede the module it versions.
+        # pylint: disable=import-outside-toplevel
         import gi
 
         gi.require_version("Gst", "1.0")

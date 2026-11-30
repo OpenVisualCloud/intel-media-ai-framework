@@ -3,8 +3,9 @@
 This is the wiring: it serves nothing and contains no media, protocol, or policy logic — every one of
 those already has an owner. It lives here rather than in `__main__.py` so that everything which needs
 an assembled server reaches the same wiring: the stdio entry point, the HTTP entry point, and any
-analysis-profile package's own composition root — `examples/cooccurrence` is the worked one. A second copy of this function is the defect it exists to prevent,
-because a collaborator added to one copy is a tool missing from the other transport.
+analysis-profile package's own composition root — `examples/cooccurrence` is the worked one. A second
+copy of this function is the defect it exists to prevent, because a collaborator added to one copy is
+a tool missing from the other transport.
 
 The one decision it owns is which locally-modelled tools exist, because that is a property of the
 wiring and of nothing else: the committed profile documents, and any operator documents in
@@ -21,8 +22,8 @@ someone else by passing a different value.
 
 from __future__ import annotations
 
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import get_args
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
@@ -50,11 +51,12 @@ from media_mcp.pipelines.caption_image import CaptionDependencies
 from media_mcp.pipelines.gst_audio import GstAudioExtractor
 from media_mcp.pipelines.gst_chunk import GstVideoChunker
 from media_mcp.pipelines.gst_clip import GstVideoClipper
+from media_mcp.pipelines.gst_detections import GstImageDetector
 from media_mcp.pipelines.gst_discover import GstPbutilsMediaDiscoverer
 from media_mcp.pipelines.gst_frames import GstFrameSampler
-from media_mcp.pipelines.gst_detections import GstImageDetector
 from media_mcp.pipelines.gst_ocr import GstFrameRecogniser
 from media_mcp.pipelines.gst_support import InferenceThreads
+from media_mcp.pipelines.gst_tracks import GstTrackingAnalyzer
 from media_mcp.pipelines.models import (
     InstalledProfiles,
     ModelProfile,
@@ -63,7 +65,6 @@ from media_mcp.pipelines.models import (
     ProfileRole,
 )
 from media_mcp.pipelines.run_frame_ocr import FrameOcrDependencies
-from media_mcp.pipelines.gst_tracks import GstTrackingAnalyzer
 from media_mcp.pipelines.track_objects import TrackingModels
 from media_mcp.pipelines.tracks import ReidWeightsOverride
 from media_mcp.pipelines.transcribe_audio import TranscriptionDependencies
@@ -77,16 +78,12 @@ def provision_context(configuration: ServerConfiguration) -> LocalExecutionConte
     it, rather than reconstructing this wiring beside the one definition of it.
     """
     return LocalExecutionContextProvider().provision(
-        VerifiedIdentity(
-            principal_id=configuration.principal_id, tenant_id=configuration.tenant_id
-        ),
+        VerifiedIdentity(principal_id=configuration.principal_id, tenant_id=configuration.tenant_id),
         configuration.workspace_root,
     )
 
 
-def installed_profiles(
-    cache_root: Path | None, operator_root: Path | None = None
-) -> InstalledProfiles:
+def installed_profiles(cache_root: Path | None, operator_root: Path | None = None) -> InstalledProfiles:
     """The committed profiles whose bytes are present in `cache_root`, or none where there is no cache.
 
     This is where the discriminating rule becomes a startup outcome. Bytes absent means the profile is
@@ -113,9 +110,7 @@ def installed_profiles(
     try:
         return InstalledProfiles.discover(cache_root, operator_root)
     except OperatorProfileError as error:
-        raise ConfigurationError(
-            f"local model profile discovery failed in {OPERATOR_PROFILE_ROOT}: {error}"
-        ) from error
+        raise ConfigurationError(f"local model profile discovery failed in {OPERATOR_PROFILE_ROOT}: {error}") from error
     except ModelProfileError as error:
         raise ConfigurationError(f"local model profile discovery failed: {error}") from error
 
@@ -193,13 +188,10 @@ def report_installed_profiles(installed: InstalledProfiles) -> None:
     replace: the operator's evidence used to be an absent tool in a listing. Announced for every
     transport, because a stdio deployment can be half-configured exactly as an HTTP one can.
     """
-    announced = [
-        _announced(profile) for role in get_args(ProfileRole) for profile in installed.for_role(role)
-    ]
+    announced = [_announced(profile) for role in get_args(ProfileRole) for profile in installed.for_role(role)]
     if not announced:
         print(
-            f"media-mcp: no local model profile is installed; set {MODEL_CACHE_ROOT} to a verified "
-            "cache holding one",
+            f"media-mcp: no local model profile is installed; set {MODEL_CACHE_ROOT} to a verified cache holding one",
             file=sys.stderr,
         )
         return
@@ -237,19 +229,18 @@ def build_server(
     it needs to know the identifier the server is serving.
     """
     context = execution_context or provision_context(configuration)
-    resolver_options = (
-        {} if configuration.max_source_bytes is None
-        else {"max_source_bytes": configuration.max_source_bytes}
-    )
     # Discovery reads the committed documents and stats the cache here rather than lazily:
     # misconfiguration must raise at construction, and a profile registry cannot be keyed without it.
-    installed = installed_profiles(
-        configuration.model_cache_root, configuration.operator_profile_root
-    )
+    installed = installed_profiles(configuration.model_cache_root, configuration.operator_profile_root)
     report_installed_profiles(installed)
+    source_resolver = (
+        WorkspaceSourceResolver()
+        if configuration.max_source_bytes is None
+        else WorkspaceSourceResolver(max_source_bytes=configuration.max_source_bytes)
+    )
     return create_server(
         execution_context=context,
-        source_resolver=WorkspaceSourceResolver(**resolver_options),
+        source_resolver=source_resolver,
         media_discoverer=GstPbutilsMediaDiscoverer(),
         artifact_store=WorkspaceArtifactStore(),
         idempotency_repository=InMemoryIdempotencyRepository(

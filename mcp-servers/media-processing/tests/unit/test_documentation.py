@@ -20,7 +20,6 @@ from urllib.parse import unquote, urlparse
 import yaml
 from markdown_it import MarkdownIt
 
-
 ROOT = Path(__file__).parents[2]
 MARKDOWN = MarkdownIt("commonmark")
 REQUIRED_DOCUMENTS = (
@@ -129,7 +128,6 @@ def markdown_files() -> list[Path]:
     return sorted(path for path in files if path.is_file())
 
 
-
 def local_links(path: Path) -> list[str]:
     links: list[str] = []
     for token in MARKDOWN.parse(path.read_text(encoding="utf-8")):
@@ -137,7 +135,7 @@ def local_links(path: Path) -> list[str]:
             continue
         for child in token.children:
             if child.type == "link_open":
-                links.append(child.attrGet("href") or "")
+                links.append(str(child.attrGet("href") or ""))
     return links
 
 
@@ -155,7 +153,7 @@ def document_links(path: Path) -> list[tuple[str, str]]:
         label: list[str] = []
         for child in token.children:
             if child.type == "link_open":
-                target = child.attrGet("href") or ""
+                target = str(child.attrGet("href") or "")
                 label = []
             elif target is None:
                 continue
@@ -306,13 +304,9 @@ def test_docs_are_reachable_from_the_readme() -> None:
                 pending.append(resolved)
 
     unreachable = sorted(
-        str(path.relative_to(ROOT))
-        for path in docs_root.rglob("*.md")
-        if path.is_file() and path not in reachable
+        str(path.relative_to(ROOT)) for path in docs_root.rglob("*.md") if path.is_file() and path not in reachable
     )
-    assert not unreachable, "Documentation not reachable from README.md: " + (
-        ", ".join(unreachable)
-    )
+    assert not unreachable, "Documentation not reachable from README.md: " + (", ".join(unreachable))
 
 
 def header_fields(path: Path) -> list[tuple[str, str]]:
@@ -471,9 +465,7 @@ def test_documented_test_nodes_match_their_status() -> None:
                 resolved = node_resolves(module, function)
                 location = f"{path.relative_to(ROOT)}:{number}"
                 if planned and resolved:
-                    errors.append(
-                        f"{location} marks {module}::{function} planned, but it exists"
-                    )
+                    errors.append(f"{location} marks {module}::{function} planned, but it exists")
                 elif not planned and not resolved:
                     errors.append(
                         f"{location} cites {module}::{function}, which does not exist"
@@ -498,9 +490,7 @@ def registered_failure_codes() -> set[str]:
         if not in_registry or not line.startswith("|"):
             continue
         cells = line.strip().strip("|").split("|")
-        codes.update(
-            span for span in CODE_SPAN.findall(cells[-1]) if CODE_SHAPED.match(span)
-        )
+        codes.update(span for span in CODE_SPAN.findall(cells[-1]) if CODE_SHAPED.match(span))
     return codes
 
 
@@ -523,16 +513,10 @@ def string_literals(roots: Iterable[Path]) -> dict[str, list[str]]:
 
 def code_shaped_literals(roots: Iterable[Path]) -> dict[str, list[str]]:
     """The code-shaped subset of `string_literals`, mapped to where each is written."""
-    return {
-        literal: locations
-        for literal, locations in string_literals(roots).items()
-        if CODE_SHAPED.match(literal)
-    }
+    return {literal: locations for literal, locations in string_literals(roots).items() if CODE_SHAPED.match(literal)}
 
 
-def unregistered_code_literals(
-    literals: dict[str, list[str]], registered: set[str]
-) -> dict[str, list[str]]:
+def unregistered_code_literals(literals: dict[str, list[str]], registered: set[str]) -> dict[str, list[str]]:
     """The decision itself, kept pure so it can be exercised on a synthetic set of literals."""
     return {
         code: locations
@@ -553,10 +537,7 @@ def test_every_failure_code_constructed_in_src_is_registered() -> None:
     assert not unregistered, (
         "code-shaped literals in src/ that no registry row admits — add the row in the same"
         " change, or name the literal in NON_FAILURE_CODE_LITERALS with the reason it is not a"
-        " failure code: "
-        + "; ".join(
-            f"{code} ({', '.join(locations)})" for code, locations in unregistered.items()
-        )
+        " failure code: " + "; ".join(f"{code} ({', '.join(locations)})" for code, locations in unregistered.items())
     )
 
 
@@ -568,9 +549,7 @@ def test_every_registered_code_is_constructed_in_src() -> None:
     assert literals, "no string literals were parsed; the source tree moved"
 
     unraised = sorted(registered_failure_codes() - set(literals))
-    assert not unraised, (
-        "registered in error-codes.md but constructed nowhere in src/: " + ", ".join(unraised)
-    )
+    assert not unraised, "registered in error-codes.md but constructed nowhere in src/: " + ", ".join(unraised)
 
 
 def test_the_non_failure_code_allowlist_stays_honest() -> None:
@@ -581,27 +560,21 @@ def test_the_non_failure_code_allowlist_stays_honest() -> None:
     """
     registered = registered_failure_codes()
     shadowed = sorted(set(NON_FAILURE_CODE_LITERALS) & registered)
-    assert not shadowed, (
-        "allowlisted as not-a-failure-code while registered as one: " + ", ".join(shadowed)
-    )
+    assert not shadowed, "allowlisted as not-a-failure-code while registered as one: " + ", ".join(shadowed)
 
     stale = sorted(set(NON_FAILURE_CODE_LITERALS) - set(code_shaped_literals([SRC])))
-    assert not stale, (
-        "allowlist entries whose literal is gone from src/ — delete the entry: "
-        + ", ".join(stale)
-    )
+    assert not stale, "allowlist entries whose literal is gone from src/ — delete the entry: " + ", ".join(stale)
 
 
 def test_markdown_has_no_trailing_whitespace() -> None:
     errors: list[str] = []
     for path in markdown_files():
-        for line_number, line in enumerate(
-            path.read_text(encoding="utf-8").splitlines(), 1
-        ):
+        for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if line.endswith((" ", "\t")):
                 errors.append(f"{path.relative_to(ROOT)}:{line_number}")
 
     assert not errors, "Trailing whitespace: " + ", ".join(errors)
+
 
 def test_the_notices_name_no_absolute_host_path() -> None:
     """`THIRD-PARTY-PROGRAMS` travels verbatim in the image, the wheel and the release kit.

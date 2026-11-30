@@ -21,11 +21,11 @@ outcome, and why this tool holds a bound of its own rather than the shared media
 publishes nothing: `artifacts` is always empty.
 """
 
+import json
 from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from hashlib import sha256
-import json
 from secrets import token_urlsafe
 from time import monotonic_ns
 
@@ -38,9 +38,9 @@ from media_mcp.contracts.caption import (
     CaptionImageRequest,
     CaptionImageResult,
     FrameObservation,
+    VisualExecutionLineage,
     require_within_caption_text_budget,
     validate_caption_text,
-    VisualExecutionLineage,
 )
 from media_mcp.contracts.common import ExecutionMetrics, SourceIdentity, StructuredError
 from media_mcp.contracts.detections import NormalizedBox
@@ -49,17 +49,17 @@ from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
 from media_mcp.inference.client import (
     EXTERNAL_CONTRACT_INVALID,
+    VISION_CONTRACT_VERSION,
     HttpInferenceClient,
     InferenceFailure,
-    VISION_CONTRACT_VERSION,
     VisionRequest,
     VisionResult,
 )
 from media_mcp.inference.endpoint import InferenceEndpoint
 from media_mcp.inference.prompts import (
-    caption_prompt_profile,
     PromptProfile,
     PromptProfileUnsupported,
+    caption_prompt_profile,
 )
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.operation import (
@@ -110,9 +110,7 @@ class CaptionDependencies:
 
     endpoint: InferenceEndpoint
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient
-    artifact_reader: WorkspaceArtifactReader = field(
-        default_factory=WorkspaceArtifactReader
-    )
+    artifact_reader: WorkspaceArtifactReader = field(default_factory=WorkspaceArtifactReader)
 
 
 @dataclass(frozen=True)
@@ -174,15 +172,11 @@ def _usable_description(text: str, already_described: Sequence[str]) -> str:
     except ValueError as error:
         # Two refusals under one prefix, because each `ValueError` already names itself: text past the
         # character bound, and a data URI, which may never appear inside a result.
-        raise _unusable_reply(
-            "the reply's description is not one this tool may return", error
-        ) from error
+        raise _unusable_reply("the reply's description is not one this tool may return", error) from error
     try:
         require_within_caption_text_budget([*already_described, description])
     except ValueError as error:
-        raise _unusable_reply(
-            "the description could not be carried in one response", error
-        ) from error
+        raise _unusable_reply("the description could not be carried in one response", error) from error
     return description
 
 
@@ -228,9 +222,7 @@ def _failed_observation(
     )
 
 
-def _batch_failure(
-    failures: Sequence[StructuredError], image_count: int, *, any_described: bool
-) -> OperationFailure:
+def _batch_failure(failures: Sequence[StructuredError], image_count: int, *, any_described: bool) -> OperationFailure:
     """The envelope's error for a batch some or none of whose images were described.
 
     **The code and category are the first failed image's, verbatim.** Three rules were available and
@@ -280,9 +272,7 @@ class CaptionImageService:
     async def caption(self, request: CaptionImageRequest) -> CaptionImageResult:
         started_ns = monotonic_ns()
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return self._error_result(
-                token_urlsafe(18), None, started_ns, OperationFailure.source_unavailable()
-            )
+            return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.source_unavailable())
         try:
             profile = caption_prompt_profile(request.options.prompt_profile)
         except PromptProfileUnsupported as error:
@@ -311,9 +301,7 @@ class CaptionImageService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, profile, operation_id, lineage, started_ns
-            ),
+            execute=lambda operation_id: self._execute(request, profile, operation_id, lineage, started_ns),
             error_result=error_result,
             # This operation owns no pipeline, so it has no cancellation of its own to name. The base is
             # passed because the protocol requires a type; a caller's cancel is handled by the helper's
@@ -332,6 +320,10 @@ class CaptionImageService:
         # Held across the except arms so a failure raised past the reads still names the video those
         # frames came from. `None` means nothing was verified.
         verified: SourceIdentity | None = None
+
+        def failed(failure: OperationFailure) -> CaptionImageResult:
+            return self._error_result(operation_id, lineage, started_ns, failure, source=verified)
+
         try:
             with fail_after(request.execution.timeout_seconds) as deadline:
                 async with AsyncExitStack() as stack:
@@ -362,27 +354,22 @@ class CaptionImageService:
                         started_ns,
                     )
         except SourcePolicyError as error:
-            failure = OperationFailure.source_policy(error.code, str(error))
+            return failed(OperationFailure.source_policy(error.code, str(error)))
         except MediaOperationError as error:
-            failure = OperationFailure.media_stage(error)
+            return failed(OperationFailure.media_stage(error))
         except InferenceFailure as error:
             # Only a whole-batch failure reaches here: a per-image one became that image's own entry.
-            failure = OperationFailure.external_stage(error)
+            return failed(OperationFailure.external_stage(error))
         # `TimeoutError` is a subclass of `OSError`, so it is caught first or not at all — ordered the
         # other way round an expired deadline is reported as an unreadable image.
         except TimeoutError:
-            failure = OperationFailure.deadline_exceeded()
+            return failed(OperationFailure.deadline_exceeded())
         except OSError:
             # A verified artifact whose bytes then could not be read is the same answer the reader
             # gives for one that was never published: this workspace cannot serve it.
-            failure = OperationFailure.source_unavailable()
-        return self._error_result(
-            operation_id, lineage, started_ns, failure, source=verified
-        )
+            return failed(OperationFailure.source_unavailable())
 
-    async def _described(
-        self, run: _Run, lineage: VisualExecutionLineage, started_ns: int
-    ) -> CaptionImageResult:
+    async def _described(self, run: _Run, lineage: VisualExecutionLineage, started_ns: int) -> CaptionImageResult:
         observations, answers = await self._observations(run)
         # Counted from what the caller **submitted**, never from the list just built. Read off the
         # observations it is the same number by construction, which turns the contract's
@@ -422,17 +409,11 @@ class CaptionImageService:
             execution=attributed,
             metrics=ExecutionMetrics(elapsed_ns=monotonic_ns() - started_ns),
             error=(
-                None
-                if not failures
-                else _batch_failure(
-                    failures, image_count, any_described=True
-                ).structured_error
+                None if not failures else _batch_failure(failures, image_count, any_described=True).structured_error
             ),
         )
 
-    async def _observations(
-        self, run: _Run
-    ) -> tuple[list[FrameObservation], list[VisionResult]]:
+    async def _observations(self, run: _Run) -> tuple[list[FrameObservation], list[VisionResult]]:
         """One call per image, in submitted order, under one client and one shared budget.
 
         The list returned is always the full submitted length: a failed image is appended in place
@@ -443,9 +424,7 @@ class CaptionImageService:
         answers: list[VisionResult] = []
         described: list[str] = []
         async with self._caption.open_client(self._caption.endpoint) as client:
-            for index, (image, submitted) in enumerate(
-                zip(run.images, run.request.images, strict=True)
-            ):
+            for index, (image, submitted) in enumerate(zip(run.images, run.request.images, strict=True)):
                 try:
                     answer = await self._describe(client, run, image, submitted)
                     description = _usable_description(answer.text, described)
@@ -454,15 +433,11 @@ class CaptionImageService:
                         # Ours, not this image's: the budget is gone, so the remaining images cannot be
                         # called either and no result may claim to describe them.
                         raise
-                    observations.append(
-                        _failed_observation(image, submitted.region, failure)
-                    )
+                    observations.append(_failed_observation(image, submitted.region, failure))
                     continue
                 described.append(description)
                 answers.append(answer)
-                observations.append(
-                    _observation(index, image, submitted.region, description)
-                )
+                observations.append(_observation(index, image, submitted.region, description))
         return observations, answers
 
     async def _describe(
@@ -479,9 +454,7 @@ class CaptionImageService:
         record beside those bytes, so what we tell the endpoint the payload is cannot disagree with
         what this server measured it to be.
         """
-        image_bytes = await to_thread.run_sync(
-            image.path.read_bytes, abandon_on_cancel=False
-        )
+        image_bytes = await to_thread.run_sync(image.path.read_bytes, abandon_on_cancel=False)
         return await client.describe_image(
             VisionRequest(
                 prompt=run.profile.instruction(submitted.region),
@@ -540,6 +513,7 @@ class CaptionImageService:
             artifacts=[],
             execution=lineage,
             metrics=ExecutionMetrics(elapsed_ns=monotonic_ns() - started_ns),
+            warnings=[],
             error=failure.structured_error,
         )
 
@@ -573,9 +547,7 @@ def _attributed(
     model for descriptions two models produced is exactly the kind of quiet wrongness lineage exists to
     prevent.
     """
-    answered = lineage.model_copy(
-        update={"model": answers[0].model, "model_revision": answers[0].revision}
-    )
+    answered = lineage.model_copy(update={"model": answers[0].model, "model_revision": answers[0].revision})
     others = {
         (answer.model, answer.revision)
         for answer in answers[1:]
@@ -590,6 +562,4 @@ def _attributed(
 
 
 def _canonical(payload: object) -> bytes:
-    return json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

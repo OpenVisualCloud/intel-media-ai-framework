@@ -11,8 +11,10 @@ because the instant each observation cites comes from that recorded provenance r
 anything a caller says.
 """
 
-from pathlib import PurePosixPath
+# pylint: disable=duplicate-code  # the workspace/source test helpers deliberately mirror the sibling protocol test's
+
 import json
+from pathlib import PurePosixPath
 
 import anyio
 import httpx2
@@ -22,22 +24,22 @@ from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import ArtifactPublication, WorkspaceArtifactStore
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.caption import (
-    CaptionImageRef,
-    CaptionImageRequest,
     DEFAULT_CAPTION_PROMPT_PROFILE,
     MAX_DESCRIPTION_CHARACTERS,
+    CaptionImageRef,
+    CaptionImageRequest,
 )
 from media_mcp.contracts.common import SourceIdentity
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
-from media_mcp.inference.client import HttpInferenceClient, VISION_CONTRACT_VERSION
+from media_mcp.inference.client import VISION_CONTRACT_VERSION, HttpInferenceClient
 from media_mcp.inference.endpoint import InferenceEndpoint
 from media_mcp.inference.prompts import FRAME_CAPTION_TEXT
 from media_mcp.pipelines.caption_image import (
-    CaptionDependencies,
-    CaptionImageService,
     MODEL_PROFILE,
     TOOL_CONTRACT,
+    CaptionDependencies,
+    CaptionImageService,
 )
 
 #: Where each frame sits in the original video. Two different instants on purpose: an observation that
@@ -90,9 +92,7 @@ async def _publish_frame(
                     origin=ArtifactOrigin(
                         artifact_id=name,
                         media_type=media_type,
-                        source_range=SourceTimeRange(
-                            start_ns=start_ns, end_ns=start_ns + FRAME_DURATION_NS
-                        ),
+                        source_range=SourceTimeRange(start_ns=start_ns, end_ns=start_ns + FRAME_DURATION_NS),
                         source=source or _source(),
                         tool_contract="sample_frames@0.1.0",
                     ),
@@ -137,9 +137,7 @@ class _Gateway:
     was: showing the endpoint was never reached is how a refusal proves its ordering.
     """
 
-    def __init__(
-        self, *responses: httpx2.Response, endpoint: InferenceEndpoint | None = None
-    ) -> None:
+    def __init__(self, *responses: httpx2.Response, endpoint: InferenceEndpoint | None = None) -> None:
         self._responses = list(responses) or [httpx2.Response(200, json=_reply("A rim and a ball."))]
         self.endpoint = endpoint or _endpoint()
         self.requests: list[httpx2.Request] = []
@@ -155,10 +153,7 @@ class _Gateway:
 
     def prompts(self) -> list[str]:
         """The instruction sent with each image, read back out of the recorded payloads."""
-        return [
-            json.loads(request.content)["messages"][0]["content"][0]["text"]
-            for request in self.requests
-        ]
+        return [json.loads(request.content)["messages"][0]["content"][0]["text"] for request in self.requests]
 
     def dependencies(self) -> CaptionDependencies:
         return CaptionDependencies(endpoint=self.endpoint, open_client=self.open_client)
@@ -202,9 +197,7 @@ class _TimingOutGateway(_Gateway):
                 return self._responses[len(self.requests) - 1]
             raise httpx2.ReadTimeout("the read timed out", request=request)
 
-        return HttpInferenceClient(
-            endpoint, transport=httpx2.MockTransport(answer_then_time_out)
-        )
+        return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(answer_then_time_out))
 
 
 class _HoldingGateway(_Gateway):
@@ -306,9 +299,7 @@ async def test_accepts_a_conforming_caption_reply(tmp_path) -> None:
         ),
     )
 
-    result = await _service(context, gateway).caption(
-        _request(context, whole_frame, one_object)
-    )
+    result = await _service(context, gateway).caption(_request(context, whole_frame, one_object))
 
     assert result.status == "ok", result.error
     assert result.error is None
@@ -319,6 +310,8 @@ async def test_accepts_a_conforming_caption_reply(tmp_path) -> None:
         0,
     )
     first, second = result.data.observations
+    assert first.description is not None
+    assert second.description is not None
     assert [entry.status for entry in (first, second)] == ["ok", "ok"]
     assert [entry.observation_id for entry in (first, second)] == ["obs_0001", "obs_0002"]
     assert first.description.startswith("A player in a white jersey")
@@ -465,14 +458,10 @@ async def test_a_mixed_batch_is_retryable_only_when_every_failure_is(tmp_path) -
         for index in range(3)
     ]
     rate_limited = httpx2.Response(429, headers={"retry-after": "30"}, json={"error": "slow down"})
-    unusable = httpx2.Response(
-        200, json=_reply("x" * (MAX_DESCRIPTION_CHARACTERS + 1))
-    )
+    unusable = httpx2.Response(200, json=_reply("x" * (MAX_DESCRIPTION_CHARACTERS + 1)))
     described = httpx2.Response(200, json=_reply("A rim and a ball."))
 
-    result = await _service(
-        context, _Gateway(rate_limited, unusable, described)
-    ).caption(_request(context, *frames))
+    result = await _service(context, _Gateway(rate_limited, unusable, described)).caption(_request(context, *frames))
 
     assert result.status == "partial"
     assert result.data is not None
@@ -492,9 +481,9 @@ async def test_a_mixed_batch_is_retryable_only_when_every_failure_is(tmp_path) -
         "a batch holding a permanently failing image is not retryable, whatever failed first"
     )
 
-    reversed_order = await _service(
-        context, _Gateway(unusable, rate_limited, described)
-    ).caption(_request(context, *frames, key="call-2"))
+    reversed_order = await _service(context, _Gateway(unusable, rate_limited, described)).caption(
+        _request(context, *frames, key="call-2")
+    )
 
     assert reversed_order.error is not None
     # Only the code follows submitted order. The flag is a property of the set.
@@ -683,9 +672,7 @@ async def test_an_expired_read_mid_batch_loses_the_batch_rather_than_one_image(
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     first = await _publish_frame(store, context)
-    second = await _publish_frame(
-        store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS
-    )
+    second = await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS)
     gateway = _TimingOutGateway(httpx2.Response(200, json=_reply("A rim and a ball.")))
 
     result = await _service(context, gateway).caption(_request(context, first, second))
@@ -711,15 +698,13 @@ async def test_maps_endpoint_timeout_cancellation_and_errors(tmp_path) -> None:
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     first = await _publish_frame(store, context)
-    second = await _publish_frame(
-        store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS
-    )
+    second = await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS)
 
     # An endpoint that refuses every image: nothing was described, so there is no usable subset and
     # `partial` would be a contradiction.
-    refused = await _service(
-        context, _Gateway(httpx2.Response(503, json={"error": "down"}))
-    ).caption(_request(context, first, second, key="refused"))
+    refused = await _service(context, _Gateway(httpx2.Response(503, json={"error": "down"}))).caption(
+        _request(context, first, second, key="refused")
+    )
     assert refused.status == "error"
     assert refused.data is None
     assert refused.error is not None
@@ -727,9 +712,7 @@ async def test_maps_endpoint_timeout_cancellation_and_errors(tmp_path) -> None:
     assert refused.error.category == "external"
     assert refused.error.retryable is True
     assert "down" not in refused.error.message
-    assert "data.observations" not in refused.error.message, (
-        "there are no observations to read on an error envelope"
-    )
+    assert "data.observations" not in refused.error.message, "there are no observations to read on an error envelope"
 
     # Our own deadline, expiring after the first image was described and paid for.
     stalled = _StallingGateway(httpx2.Response(200, json=_reply("A rim and a ball.")))
@@ -755,9 +738,7 @@ async def test_maps_endpoint_timeout_cancellation_and_errors(tmp_path) -> None:
     holding = _HoldingGateway()
     service = _service(context, holding)
     async with anyio.create_task_group() as task_group:
-        task_group.start_soon(
-            lambda: service.caption(_request(context, first, key="cancelled"))
-        )
+        task_group.start_soon(lambda: service.caption(_request(context, first, key="cancelled")))
         # A deadlock breaker, not a timing assertion: the call reaching the transport is what makes
         # the cancellation land inside the operation rather than before it.
         with anyio.fail_after(30):

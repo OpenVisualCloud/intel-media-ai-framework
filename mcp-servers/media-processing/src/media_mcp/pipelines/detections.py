@@ -99,9 +99,7 @@ class CropRequest:
 
 
 class ImageDetector(Protocol):
-    async def detect(
-        self, image_path: Path, detector: DetectorSpec, timeout_seconds: float
-    ) -> ImageAnalysis: ...
+    async def detect(self, image_path: Path, detector: DetectorSpec, timeout_seconds: float) -> ImageAnalysis: ...
 
     async def crop(self, request: CropRequest, timeout_seconds: float) -> None:
         """Write one JPEG crop. Called only when a request asked for crops."""

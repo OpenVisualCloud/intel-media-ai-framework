@@ -14,14 +14,15 @@ Crops are published as one transaction over the whole set, the way a chunk set i
 publishes nothing rather than a prefix, so the detection list and the artifact list can never disagree.
 """
 
+import json
 from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import Literal, cast
 
 from anyio import CancelScope, current_time, fail_after
 
@@ -35,14 +36,14 @@ from media_mcp.artifacts.workspace import (
 from media_mcp.contracts.artifact import ArtifactRef
 from media_mcp.contracts.common import ExecutionRef, SourceIdentity
 from media_mcp.contracts.detections import (
+    MAX_CROPS_PER_REQUEST,
+    MAX_DETECTIONS_PER_FRAME,
+    DetectedImage,
     DetectObjectsData,
     DetectObjectsMetrics,
     DetectObjectsRequest,
     DetectObjectsResult,
-    DetectedImage,
     ImageDetection,
-    MAX_CROPS_PER_REQUEST,
-    MAX_DETECTIONS_PER_FRAME,
     ModelLineage,
     NormalizedBox,
     PipelineLineage,
@@ -68,10 +69,12 @@ from media_mcp.pipelines.operation import OperationFailure, run_idempotent_opera
 from media_mcp.sources.workspace import SourcePolicyError
 
 TOOL_CONTRACT = "detect_objects@0.1.0"
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+#: What the metrics contract admits. The graph runner reports either value as a plain `str`; the
+#: contract model validates it when the metrics are built, so the casts below only tell the type
+#: checker what that validation already enforces.
+_BusOutcome = Literal["eos", "error", "cancelled"]
+_FinalState = Literal["NULL"]
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 #: One configuration identity for the one thing this tool does: decode a published still and run one
 #: detector over it. Hashed into every crop's artifact id, so changing how a crop is produced changes
 #: every id a caller may have recorded.
@@ -98,7 +101,7 @@ class _Run:
 
 
 class DetectObjectsService:
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
         self,
         *,
         execution_context: LocalExecutionContext,
@@ -121,9 +124,7 @@ class DetectObjectsService:
         started_ns = monotonic_ns()
         execution = self._execution_ref(request)
 
-        def error_result(
-            operation_id: str, failure: OperationFailure
-        ) -> DetectObjectsResult:
+        def error_result(operation_id: str, failure: OperationFailure) -> DetectObjectsResult:
             return self._error_result(operation_id, execution, started_ns, failure)
 
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
@@ -153,9 +154,7 @@ class DetectObjectsService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, resolver, operation_id, execution, started_ns
-            ),
+            execute=lambda operation_id: self._execute(request, resolver, operation_id, execution, started_ns),
             error_result=error_result,
             cancelled_error_type=ImageDetectionCancelled,
         )
@@ -172,6 +171,10 @@ class DetectObjectsService:
         # artifacts came from. A null `source` means nothing was verified.
         verified: SourceIdentity | None = None
         deadline: CancelScope | None = None
+
+        def failed(failure: OperationFailure) -> DetectObjectsResult:
+            return self._error_result(operation_id, execution, started_ns, failure, source=verified)
+
         try:
             with fail_after(request.execution.timeout_seconds) as deadline:
                 profile = await resolver.resolve(
@@ -210,24 +213,19 @@ class DetectObjectsService:
             # inside `set_state` when a 1 s budget expired, 3 of 3 runs.
             if deadline is None or not deadline.cancel_called:
                 raise
-            failure = OperationFailure.deadline_exceeded(error)
+            return failed(OperationFailure.deadline_exceeded(error))
         except SourcePolicyError as error:
-            failure = OperationFailure.source_policy(error.code, str(error))
-        except ModelProfileError as error:
-            failure = OperationFailure.inference_stage(error)
-        except ImageDetectionError as error:
-            failure = OperationFailure.inference_stage(error)
+            return failed(OperationFailure.source_policy(error.code, str(error)))
+        except (ModelProfileError, ImageDetectionError) as error:
+            return failed(OperationFailure.inference_stage(error))
         # **`TimeoutError` is a subclass of `OSError`, so it is caught first or not at all.**
         # Ordered the other way round a deadline is reported as a non-retryable artifact-write
         # failure: the caller is told its bytes could not be persisted and that retrying is
         # pointless, when its own budget ran out and a retry is exactly the remedy.
         except TimeoutError:
-            failure = OperationFailure.deadline_exceeded()
+            return failed(OperationFailure.deadline_exceeded())
         except (ArtifactStoreError, OSError) as error:
-            failure = OperationFailure.artifact_write_error(error)
-        return self._error_result(
-            operation_id, execution, started_ns, failure, source=verified
-        )
+            return failed(OperationFailure.artifact_write_error(error))
 
     @staticmethod
     def _one_source(images: tuple[ResolvedArtifact, ...]) -> SourceIdentity:
@@ -244,21 +242,12 @@ class DetectObjectsService:
             )
         return images[0].provenance.source
 
-    async def _analyse(
-        self, run: _Run, execution: ExecutionRef, started_ns: int
-    ) -> DetectObjectsResult:
+    async def _analyse(self, run: _Run, execution: ExecutionRef, started_ns: int) -> DetectObjectsResult:
         detector = self._detector_spec(run.profile)
         analyses = []
         for image in run.images:
-            analyses.append(
-                await self._detector.detect(
-                    image.path, detector, run.remaining_seconds()
-                )
-            )
-        retained = tuple(
-            self._retained(analysis, run.request.options.min_confidence)
-            for analysis in analyses
-        )
+            analyses.append(await self._detector.detect(image.path, detector, run.remaining_seconds()))
+        retained = tuple(self._retained(analysis, run.request.options.min_confidence) for analysis in analyses)
         self._refuse_unreportable(analyses, retained, run.request.options.publish_crops)
         crops = await self._publish_crops(run, retained)
         last = analyses[-1]
@@ -273,9 +262,7 @@ class DetectObjectsService:
                 image_count=len(run.images),
                 images=[
                     self._image_record(index, image, analysis, kept, crops)
-                    for index, (image, analysis, kept) in enumerate(
-                        zip(run.images, analyses, retained, strict=True)
-                    )
+                    for index, (image, analysis, kept) in enumerate(zip(run.images, analyses, retained, strict=True))
                 ],
             ),
             artifacts=[crop for _, crop in sorted(crops.items())],
@@ -289,26 +276,22 @@ class DetectObjectsService:
             metrics=DetectObjectsMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
                 analysed_image_count=len(analyses),
-                bus_outcome=last.bus_outcome,
-                pipeline_final_state=last.pipeline_final_state,
+                bus_outcome=cast(_BusOutcome, last.bus_outcome),
+                pipeline_final_state=cast(_FinalState, last.pipeline_final_state),
             ),
+            warnings=[],
+            error=None,
         )
 
     @staticmethod
-    def _retained(
-        analysis: ImageAnalysis, min_confidence: float | None
-    ) -> tuple[DetectedObject, ...]:
+    def _retained(analysis: ImageAnalysis, min_confidence: float | None) -> tuple[DetectedObject, ...]:
         """The reply's list: filtered by the caller's floor, then ordered by descending confidence.
 
         A pure decision, so the unit layer proves it without a pipeline. The filter never changes what
         the model did — `model.threshold` still reports the model's own floor.
         """
         floor = 0.0 if min_confidence is None else min_confidence
-        kept = [
-            detection
-            for detection in analysis.detections
-            if detection.confidence >= floor
-        ]
+        kept = [detection for detection in analysis.detections if detection.confidence >= floor]
         return tuple(sorted(kept, key=lambda found: -found.confidence))
 
     @staticmethod
@@ -356,9 +339,7 @@ class DetectObjectsService:
         async with AsyncExitStack() as stack:
             publications = []
             for image_index, detection_index, image, detection in planned:
-                staged = await stack.enter_async_context(
-                    self._artifact_store.stage(self._execution_context)
-                )
+                staged = await stack.enter_async_context(self._artifact_store.stage(self._execution_context))
                 await self._detector.crop(
                     CropRequest(
                         image_path=image.path,
@@ -394,9 +375,7 @@ class DetectObjectsService:
                 self._execution_context,
                 tuple(publication for _, _, publication in publications),
             )
-        for (key, artifact_id, publication), item in zip(
-            publications, stored, strict=True
-        ):
+        for (key, artifact_id, publication), item in zip(publications, stored, strict=True):
             published[key] = ArtifactRef(
                 artifact_id=artifact_id,
                 uri=item.uri,
@@ -434,9 +413,7 @@ class DetectObjectsService:
                         x_max=detection.x_max,
                         y_max=detection.y_max,
                     ),
-                    crop_artifact_id=self._crop_artifact_id(
-                        crops, image_index, index
-                    ),
+                    crop_artifact_id=self._crop_artifact_id(crops, image_index, index),
                 )
                 for index, detection in enumerate(retained)
             ],
@@ -451,9 +428,7 @@ class DetectObjectsService:
         crop = crops.get((image_index, detection_index))
         return None if crop is None else crop.artifact_id
 
-    def _crop_id(
-        self, run: _Run, image: ResolvedArtifact, detection_index: int
-    ) -> str:
+    def _crop_id(self, run: _Run, image: ResolvedArtifact, detection_index: int) -> str:
         """Deterministic under the frame, the profile, and the detection's position in the reply."""
         payload = {
             "artifact_id": image.reference.artifact_id,
@@ -464,9 +439,7 @@ class DetectObjectsService:
             "profile_version": run.request.options.detection_profile_version,
             "tool_contract": TOOL_CONTRACT,
         }
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -481,10 +454,18 @@ class DetectObjectsService:
             network_path=profile.network_path,
             model_proc_path=profile.model_proc_path,
             device=manifest.inference.device,
-            threshold=manifest.inference.threshold,
+            threshold=DetectObjectsService._threshold(profile),
             color_order=manifest.input.color_order,
             preprocessing_backend=manifest.inference.preprocessing_backend,
         )
+
+    @staticmethod
+    def _threshold(profile: ResolvedModelProfile) -> float:
+        """The detector's own floor. An object-detection profile does not validate without one."""
+        threshold = profile.manifest.inference.threshold
+        if threshold is None:
+            raise ModelProfileError("the detection profile records no threshold")
+        return threshold
 
     @staticmethod
     def _model_lineage(profile: ResolvedModelProfile) -> ModelLineage:
@@ -502,12 +483,10 @@ class DetectObjectsService:
             weights_sha256=profile.weights_sha256,
             # Named from the profile rather than inferred from the null, so a caller reading a null
             # checksum is told which of the two supply routes produced these detections.
-            post_processing=(
-                "embedded_metadata" if manifest.model_proc is None else "model_proc"
-            ),
+            post_processing=("embedded_metadata" if manifest.model_proc is None else "model_proc"),
             model_proc_sha256=profile.model_proc_sha256,
             device=manifest.inference.device,
-            threshold=manifest.inference.threshold,
+            threshold=DetectObjectsService._threshold(profile),
             preprocessing_backend=manifest.inference.preprocessing_backend,
             # A dynamic shape has no fixed geometry to report. The discriminated union is what makes
             # that a null rather than a zero: `width` does not exist on the dynamic member at all.
@@ -520,9 +499,7 @@ class DetectObjectsService:
     @staticmethod
     def _request_hash(request: DetectObjectsRequest) -> str:
         payload = request.model_dump(mode="json", exclude={"idempotency_key"})
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -558,8 +535,9 @@ class DetectObjectsService:
             # The pipeline's diagnostics travel on the failure path too: they matter most there.
             metrics=DetectObjectsMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(_BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(_FinalState | None, failure.pipeline_final_state),
             ),
+            warnings=[],
             error=failure.structured_error,
         )

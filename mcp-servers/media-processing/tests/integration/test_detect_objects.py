@@ -18,7 +18,7 @@ from media_mcp.artifacts.read import WorkspaceArtifactReader
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.contracts.detections import DetectObjectsRequest
 from media_mcp.contracts.frames import SampleFramesRequest
-from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
+from media_mcp.execution import LocalExecutionContext, LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.detect_objects import DetectObjectsService
@@ -62,7 +62,7 @@ def _expected_inference() -> dict:
     return expected
 
 
-def _workspace(tmp_path: Path) -> tuple[Path, object, str]:
+def _workspace(tmp_path: Path) -> tuple[Path, LocalExecutionContext, str]:
     workspace_root = tmp_path / "workspace"
     (workspace_root / "inputs").mkdir(parents=True)
     source_path = workspace_root / "inputs" / POSITIVE_FIXTURE.name
@@ -109,15 +109,11 @@ async def _publish_one_frame(context, digest: str):
 
 
 def _detect_service(context, *, detector=None, profiles=None) -> DetectObjectsService:
-    resolver = ModelProfileResolver(
-        manifest_path=MODEL_MANIFEST, cache_root=MODEL_CACHE
-    )
+    resolver = ModelProfileResolver(manifest_path=MODEL_MANIFEST, cache_root=MODEL_CACHE)
     return DetectObjectsService(
         execution_context=context,
         artifact_reader=WorkspaceArtifactReader(),
-        detection_profiles=(
-            profiles if profiles is not None else {(PROFILE_ID, 1): resolver}
-        ),
+        detection_profiles=(profiles if profiles is not None else {(PROFILE_ID, 1): resolver}),
         detector=detector or GstImageDetector(),
         artifact_store=WorkspaceArtifactStore(),
         idempotency_repository=InMemoryIdempotencyRepository(),
@@ -125,9 +121,7 @@ def _detect_service(context, *, detector=None, profiles=None) -> DetectObjectsSe
     )
 
 
-def _request(
-    context, frame, key="detect", timeout_seconds: int = 120, **options
-) -> DetectObjectsRequest:
+def _request(context, frame, key="detect", timeout_seconds: int = 120, **options) -> DetectObjectsRequest:
     return DetectObjectsRequest.model_validate(
         {
             "workspace_id": context.workspace_handle.workspace_id,
@@ -187,11 +181,7 @@ async def test_real_cpu_detection_over_a_published_frame_maps_detections_to_sour
     assert (image.width, image.height) == (frame.width, frame.height)
     assert image.truncated is False
 
-    named = [
-        detection
-        for detection in image.detections
-        if detection.label == expected["required_label"]
-    ]
+    named = [detection for detection in image.detections if detection.label == expected["required_label"]]
     assert named, (
         f"the detector reported {sorted({d.label for d in image.detections})} and no "
         f"{expected['required_label']!r}; an empty or wrong-label result here is the silent failure "
@@ -199,9 +189,7 @@ async def test_real_cpu_detection_over_a_published_frame_maps_detections_to_sour
     )
     best = max(named, key=lambda detection: detection.confidence)
     assert best.confidence >= expected["confidence_floor"]
-    assert all(
-        detection.label_id == expected["required_label_id"] for detection in named
-    )
+    assert all(detection.label_id == expected["required_label_id"] for detection in named)
     assert 0 <= best.box.x_min < best.box.x_max <= 1
     assert 0 <= best.box.y_min < best.box.y_max <= 1
     # Ordered by descending confidence, and every box normalized and ordered on both axes.
@@ -238,9 +226,7 @@ async def test_crops_are_published_from_real_detections(tmp_path) -> None:
     _, context, digest = _workspace(tmp_path)
     frame = await _publish_one_frame(context, digest)
 
-    result = await _detect_service(context).detect(
-        _request(context, frame, key="crops", publish_crops=True)
-    )
+    result = await _detect_service(context).detect(_request(context, frame, key="crops", publish_crops=True))
 
     assert result.status == "ok", result.error
     assert result.data is not None
@@ -251,10 +237,9 @@ async def test_crops_are_published_from_real_detections(tmp_path) -> None:
     for artifact in result.artifacts:
         assert artifact.source_range.start_ns == frame.source_pts_ns
         # A positive open, not a size check: a crop that will not read back is not a crop.
-        async with reader.lease(
-            context, artifact_uri=artifact.uri, expected_sha256=artifact.sha256
-        ) as resolved:
+        async with reader.lease(context, artifact_uri=artifact.uri, expected_sha256=artifact.sha256) as resolved:
             assert resolved.path.read_bytes().startswith(b"\xff\xd8\xff")
+            assert result.source is not None
             assert resolved.provenance.source.source_id == result.source.source_id
 
 
@@ -300,9 +285,7 @@ async def test_model_checksum_mismatch_fails_before_pipeline_construction(tmp_pa
     assert manifest["model_proc"] is None, (
         "this profile grew a model-proc: tamper with that instead, since it selects post-processing"
     )
-    network = next(
-        file_spec for file_spec in manifest["files"] if file_spec["role"] == "network"
-    )
+    network = next(file_spec for file_spec in manifest["files"] if file_spec["role"] == "network")
     network["sha256"] = "0" * 64
     tampered.write_text(json.dumps(manifest), encoding="utf-8")
 
@@ -321,11 +304,7 @@ async def test_model_checksum_mismatch_fails_before_pipeline_construction(tmp_pa
     service = _detect_service(
         context,
         detector=detector,
-        profiles={
-            (PROFILE_ID, 1): ModelProfileResolver(
-                manifest_path=tampered, cache_root=MODEL_CACHE
-            )
-        },
+        profiles={(PROFILE_ID, 1): ModelProfileResolver(manifest_path=tampered, cache_root=MODEL_CACHE)},
     )
 
     result = await service.detect(_request(context, frame, key="tampered-model"))
@@ -373,9 +352,7 @@ async def test_timeout_and_cancellation_each_release_the_pipeline(tmp_path) -> N
     timing_out = _detect_service(context, detector=GstImageDetector(observe, clock=clock))
     # The full budget in real time, and the clock jumps ten minutes the moment the pipeline reports
     # it is running, so the deadline fires inside the adapter's own polling loop on every host.
-    timed_out = await timing_out.detect(
-        _request(context, resolved_frame, key="timeout", timeout_seconds=120)
-    )
+    timed_out = await timing_out.detect(_request(context, resolved_frame, key="timeout", timeout_seconds=120))
 
     assert timed_out.status == "error"
     assert timed_out.error is not None
@@ -384,9 +361,7 @@ async def test_timeout_and_cancellation_each_release_the_pipeline(tmp_path) -> N
     # Built, started, and torn down: the shape proves how far it got.
     assert lifecycle == ["PLAYING", "NULL"]
 
-    healthy = await _detect_service(context).detect(
-        _request(context, resolved_frame, key="follow-up")
-    )
+    healthy = await _detect_service(context).detect(_request(context, resolved_frame, key="follow-up"))
     assert healthy.status == "ok", healthy.error
     assert healthy.metrics.pipeline_final_state == "NULL"
 
@@ -412,9 +387,7 @@ async def test_detection_survives_a_width_that_is_not_stride_aligned(tmp_path) -
     frame = await _publish_one_frame(context, digest)
     expected = _expected_inference()
 
-    result = await _detect_service(context).detect(
-        _request(context, frame, key="unaligned")
-    )
+    result = await _detect_service(context).detect(_request(context, frame, key="unaligned"))
 
     assert result.status == "ok", result.error
     assert result.data is not None
@@ -427,9 +400,7 @@ async def test_detection_survives_a_width_that_is_not_stride_aligned(tmp_path) -
         "an empty list at an unaligned width is the defect this test exists for: the decoded still "
         "must reach the detector through an explicit format filter"
     )
-    assert expected["required_label"] in {
-        detection.label for detection in image.detections
-    }
+    assert expected["required_label"] in {detection.label for detection in image.detections}
 
 
 def test_the_recorded_expectation_agrees_with_the_committed_profile() -> None:
@@ -475,9 +446,7 @@ async def test_an_operator_profile_over_the_committed_bytes_detects_as_the_commi
     document["profile_id"] = operator_profile_id("coco-copy", document)
     operator_root = tmp_path / "operator"
     operator_root.mkdir()
-    (operator_root / f"{document['profile_id']}.json").write_text(
-        json.dumps(document), encoding="utf-8"
-    )
+    (operator_root / f"{document['profile_id']}.json").write_text(json.dumps(document), encoding="utf-8")
     installed = InstalledProfiles.discover(MODEL_CACHE, operator_root=operator_root)
     operator_key = (document["profile_id"], document["profile_version"])
     resolvers = installed.resolvers_for_role("object_detection")
@@ -500,9 +469,7 @@ async def test_an_operator_profile_over_the_committed_bytes_detects_as_the_commi
     assert result.status == "ok", result.error
     assert result.data is not None
     named = [
-        detection
-        for detection in result.data.images[0].detections
-        if detection.label == expected["required_label"]
+        detection for detection in result.data.images[0].detections if detection.label == expected["required_label"]
     ]
     assert named, "the operator profile ran and detected nothing it should have"
     assert max(detection.confidence for detection in named) >= expected["confidence_floor"]

@@ -338,4 +338,3 @@ Read [Your First Tool Call](first-tool-call.md) to see what one of these tools a
 | Where are examples of calling it? | `tests/protocol/` and `tests/integration/` |
 | Where are the tiny example videos? | `tests/media/` |
 | Where are the schemas these tools advertise? | `contracts/media-mcp/`, at the repository root |
-

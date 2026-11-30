@@ -12,7 +12,7 @@ detection and no ASR, and it does not drive the server that does.
 
 ## Topology
 
-```
+```text
                       ┌───────────────────────────────────┐
                       │           calling AI agent        │
                       │  owns the plan: what to derive,   │
@@ -73,7 +73,7 @@ handler behind it. No tool streams progress to its caller, so nothing is lost by
 
 ### Read (the common case)
 
-```
+```text
 search(query=…)                  → ranked moments, text only
   └─ retrieve_evidence(chunk_id) → provenance + underlying observations, per moment cited
 ```
@@ -81,7 +81,7 @@ search(query=…)                  → ranked moments, text only
 `search` in one call: embed the query → retrieve → fuse the legs → rerank →
 truncate → record a trace, or fail.
 
-```
+```text
         query text
             │
             ├─────────────► /v1/embeddings ──► query vector
@@ -186,7 +186,7 @@ recorded gets. There is no boolean to read first, so a caller cannot forget to.
 
 ### Write (only when the read comes back empty)
 
-```
+```text
 agent: get_index_state / search              → empty?
 agent: <media-analysis server: sample frames, caption, detect, transcribe>
 agent: index_chunk(bundles=[…up to 30…])     ──► validate → fuse → record → embed → persist
@@ -369,7 +369,7 @@ skipped.
 
 ## Data placement
 
-```
+```text
 source_asset ─┬─ artifact ─── detection (boxes, never embedded)
 (tenant,      ├─ fusion_chunk ─┬─ text_observation (one row per caption, never embedded)
  source_id)   │   THE SEARCHABLE│

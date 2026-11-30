@@ -86,9 +86,7 @@ _ENCODE_LINKS = (
     ("caps", "encoder"),
     ("encoder", "sink"),
 )
-_DECODED_BRANCH = DecodedBranch(
-    decoder="decoder", media_prefix="video/x-raw", downstream="convert"
-)
+_DECODED_BRANCH = DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="convert")
 _INTERVAL_GRAPH = GraphSpec(
     name="sample-frames",
     elements=(
@@ -180,13 +178,11 @@ class _FrameCapture:
         elements["sink"].set_property("max-buffers", 2)
         elements["sink"].set_property("drop", False)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         self._gst = gst
         self._sink = elements["sink"]
 
-    def seek(self, gst: Any) -> SeekRequest:
+    def seek(self, gst: Any) -> SeekRequest:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Snap to an access point before the range start and decode forward.
 
         The runner aims the seek a lead earlier than the start and drops the lead's frames before
@@ -217,9 +213,7 @@ class _FrameCapture:
         self._select(encoded, source_pts_ns, source_duration_ns)
         return READ_THE_BUS
 
-    def _select(
-        self, encoded: bytes, source_pts_ns: int, source_duration_ns: int
-    ) -> None:
+    def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
         """Keep this frame however many times this run's rule says to. The one per-mode decision."""
         raise NotImplementedError
 
@@ -235,16 +229,10 @@ class _FrameCapture:
                 "The video stream does not provide continuous source PTS.",
             )
         source_pts_ns = int(buffer.pts)
-        source_duration_ns = (
-            None if buffer.duration == gst.CLOCK_TIME_NONE else int(buffer.duration)
-        )
+        source_duration_ns = None if buffer.duration == gst.CLOCK_TIME_NONE else int(buffer.duration)
         if source_duration_ns is None or source_duration_ns <= 0:
-            raise FrameSamplingError(
-                "UNSUPPORTED_MEDIA", "The video stream does not provide frame durations."
-            )
-        if not self._tracker.observe(
-            source_pts_ns, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT)
-        ):
+            raise FrameSamplingError("UNSUPPORTED_MEDIA", "The video stream does not provide frame durations.")
+        if not self._tracker.observe(source_pts_ns, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT)):
             raise FrameSamplingError("UNSUPPORTED_MEDIA", TIMESTAMP_DISCONTINUITY)
         return source_pts_ns, source_duration_ns
 
@@ -252,9 +240,7 @@ class _FrameCapture:
     def _encoded_bytes(buffer: Any) -> bytes:
         encoded = buffer.extract_dup(0, buffer.get_size())
         if len(encoded) > MAX_JPEG_BYTES:
-            raise FrameSamplingError(
-                "SOURCE_LIMIT_EXCEEDED", "A sampled frame exceeds the artifact size limit."
-            )
+            raise FrameSamplingError("SOURCE_LIMIT_EXCEEDED", "A sampled frame exceeds the artifact size limit.")
         return encoded
 
     def _keep(
@@ -301,24 +287,17 @@ class _IntervalFrameCapture(_FrameCapture):
         output_width: int,
         output_height: int,
     ) -> None:
-        super().__init__(
-            source_path, output_paths, selection, output_width, output_height
-        )
+        super().__init__(source_path, output_paths, selection, output_width, output_height)
         self._targets_ns = selection.targets_ns
         self._target_index = 0
 
-    def _select(
-        self, encoded: bytes, source_pts_ns: int, source_duration_ns: int
-    ) -> None:
+    def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
         """Write this frame once per target it satisfied.
 
         One decoded frame can satisfy several targets, and each still gets its own record and
         its own artifact — identical bytes under distinct identities, never one shared record.
         """
-        while (
-            self._target_index < len(self._targets_ns)
-            and source_pts_ns >= self._targets_ns[self._target_index]
-        ):
+        while self._target_index < len(self._targets_ns) and source_pts_ns >= self._targets_ns[self._target_index]:
             self._keep(
                 encoded,
                 target_pts_ns=self._targets_ns[self._target_index],
@@ -357,9 +336,7 @@ class _KeyframeFrameCapture(_FrameCapture):
         output_width: int,
         output_height: int,
     ) -> None:
-        super().__init__(
-            source_path, output_paths, selection, output_width, output_height
-        )
+        super().__init__(source_path, output_paths, selection, output_width, output_height)
         self._access_point_by_pts: dict[int, bool] = {}
         self._repeated_pts_ns: int | None = None
 
@@ -371,20 +348,14 @@ class _KeyframeFrameCapture(_FrameCapture):
         # written several times per frame and the answer would depend on which NAL came last. The
         # parser links straight into `decodebin3`, so without this the alignment is whatever the
         # auto-plugged decoder happens to negotiate, and it is not this graph's to inherit.
-        elements["parser_caps"].set_property(
-            "caps", gst.Caps.from_string("video/x-h264,alignment=au")
-        )
+        elements["parser_caps"].set_property("caps", gst.Caps.from_string("video/x-h264,alignment=au"))
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
         super().attach(gst, elements, lifecycle)
         parser_pad = elements["parser"].get_static_pad("src")
         lifecycle.track_probe(
             parser_pad,
-            parser_pad.add_probe(
-                gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_FLUSH, self._observe
-            ),
+            parser_pad.add_probe(gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_FLUSH, self._observe),
         )
 
     def _observe(self, _pad: Any, info: Any) -> Any:
@@ -448,9 +419,7 @@ class _KeyframeFrameCapture(_FrameCapture):
             "The video stream repeats a presentation timestamp across access units.",
         )
 
-    def _select(
-        self, encoded: bytes, source_pts_ns: int, source_duration_ns: int
-    ) -> None:
+    def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
         if source_pts_ns < self._selection.start_ns:
             # The seek snapped back to the access point at or before the range start, so the
             # frames decoded to get there are outside what the caller asked about.
@@ -510,13 +479,11 @@ class GstFrameSampler(FrameSampler):
         clock: Callable[[], int] = monotonic_ns,
     ) -> None:
         self._runners = {
-            mode: GraphRunner(
-                graph, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-            )
+            mode: GraphRunner(graph, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
             for mode, (graph, _) in _MODES.items()
         }
 
-    async def sample(
+    async def sample(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # FrameSampler.sample's
         self,
         source_path: Path,
         output_paths: tuple[Path, ...],
@@ -539,7 +506,7 @@ class GstFrameSampler(FrameSampler):
             interruptions=interruptions,
         )
 
-    def _sample_sync(
+    def _sample_sync(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # sample()'s
         self,
         source_path: Path,
         output_paths: tuple[Path, ...],
@@ -551,6 +518,9 @@ class GstFrameSampler(FrameSampler):
         interruptions: list[FrameSamplingCancelled],
     ) -> FrameSampling:
         initialize_gst()
+        # Imported here, on the native thread and after initialize_gst(); each gi.require_version must
+        # precede the module it versions.
+        # pylint: disable=import-outside-toplevel
         import gi
 
         gi.require_version("Gst", "1.0")

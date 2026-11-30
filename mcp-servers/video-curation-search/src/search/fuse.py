@@ -68,8 +68,7 @@ def _upstream_error(status: str, error: dict | None) -> str:
 def _validation_message(exc: ValidationError) -> str:
     errors = exc.errors()
     parts = [
-        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-        for error in errors[:_MAX_REPORTED_ERRORS]
+        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}" for error in errors[:_MAX_REPORTED_ERRORS]
     ]
     more = len(errors) - _MAX_REPORTED_ERRORS
     return "; ".join(parts) + (f" (and {more} more)" if more > 0 else "")
@@ -80,14 +79,10 @@ def validate_bundle(bundle) -> tuple[str, dict]:
     if not isinstance(bundle, dict):
         raise ValueError("bundle is not an object")
     if "classification" in bundle:
-        raise ValueError(
-            "classification is set once per call for the whole asset, not per bundle"
-        )
+        raise ValueError("classification is set once per call for the whole asset, not per bundle")
     kinds = [kind for kind in BUNDLE_VARIANTS if kind in bundle]
     if len(kinds) != 1:
-        raise ValueError(
-            "bundle must contain exactly one of 'frame', 'event', or 'transcript_segment'"
-        )
+        raise ValueError("bundle must contain exactly one of 'frame', 'event', or 'transcript_segment'")
     kind = kinds[0]
     try:
         validated = BUNDLE_VARIANTS[kind].model_validate(bundle)
@@ -166,8 +161,7 @@ def require_within_size(bundle) -> None:
     size = encoded_size(bundle)
     if size > MAX_BUNDLE_BYTES:
         raise BundleRejected(
-            f"bundle is {size} bytes as compact UTF-8 JSON, over the {MAX_BUNDLE_BYTES}-byte limit "
-            f"per bundle",
+            f"bundle is {size} bytes as compact UTF-8 JSON, over the {MAX_BUNDLE_BYTES}-byte limit per bundle",
             "bundle_too_large",
         )
 
@@ -273,7 +267,10 @@ def _fuse_frame_chunk(bundle: dict, chunk_id: str) -> dict:
     frame_id = frame["frame_id"]
     frame_artifact = frame["artifact"]
     captions, caption_failure = _caption_records(
-        frame_caption, "frame_caption", frame_artifact["artifact_id"], whole_kind="frame",
+        frame_caption,
+        "frame_caption",
+        frame_artifact["artifact_id"],
+        whole_kind="frame",
     )
 
     # Detections are collected before the emptiness check below, because their labels are part of the
@@ -307,9 +304,7 @@ def _fuse_frame_chunk(bundle: dict, chunk_id: str) -> dict:
         "frame_execution": bundle["execution"],
     }
 
-    reproducibility = (
-        "model_bound" if captions or detections else bundle["execution"]["reproducibility"]
-    )
+    reproducibility = "model_bound" if captions or detections else bundle["execution"]["reproducibility"]
     return _moment(
         source,
         chunk_id=chunk_id,
@@ -345,14 +340,14 @@ def _fuse_event_chunk(bundle: dict, chunk_id: str) -> dict:
     # carry no artifact id, so the thumbnail is matched by its URI.
     thumbnail = event["thumbnail"]
     captions, caption_failure = _caption_records(
-        event_caption, "event_caption", thumbnail["artifact_id"] if thumbnail else None,
+        event_caption,
+        "event_caption",
+        thumbnail["artifact_id"] if thumbnail else None,
         whole_kind="event",
     )
     if detect_objects is not None and thumbnail is None:
         raise ValueError("detect_objects given, but this event has no thumbnail for it to describe")
-    detections, crop_artifacts = (
-        _collect_detections(detect_objects, thumbnail["uri"]) if thumbnail else ([], {})
-    )
+    detections, crop_artifacts = _collect_detections(detect_objects, thumbnail["uri"]) if thumbnail else ([], {})
     if caption_failure is not None:
         raise caption_failure
 
@@ -436,9 +431,7 @@ def _fuse_transcript_segment_chunk(bundle: dict, chunk_id: str) -> dict:
         "language": language,
         "confidence": segment["confidence"],
         "audio_artifact_id": audio_artifact_id,
-        "transcription": {
-            key: execution[key] for key in ("tool_contract", "model", "model_revision")
-        },
+        "transcription": {key: execution[key] for key in ("tool_contract", "model", "model_revision")},
     }
 
     return _moment(
@@ -468,7 +461,10 @@ def _detect_objects_meta(detect_objects: dict | None) -> dict | None:
 
 
 def _caption_records(
-    caption: dict | None, field: str, image_artifact_id: str | None, whole_kind: str,
+    caption: dict | None,
+    field: str,
+    image_artifact_id: str | None,
+    whole_kind: str,
 ) -> tuple[list[dict], UpstreamFailed | None]:
     """The observations of one caption_image result that describe this moment's own image.
 
@@ -490,9 +486,7 @@ def _caption_records(
         raise ValueError(f"{field} given, but this moment has no image artifact for it to describe")
     data = caption["data"]
     if data is None:
-        return [], UpstreamFailed(
-            f"{field} carries no data ({_upstream_error(caption['status'], caption['error'])})"
-        )
+        return [], UpstreamFailed(f"{field} carries no data ({_upstream_error(caption['status'], caption['error'])})")
 
     execution = caption["execution"] or {}
     lineage = caption_model_lineage(execution)
@@ -501,6 +495,7 @@ def _caption_records(
     matched_any = False
     foreign: list[str] = []
     failed: dict | None = None
+    failed_retryable = False
     for observation in data["observations"]:
         if observation["frame_artifact"]["artifact_id"] != image_artifact_id:
             foreign.append(observation["frame_artifact"]["artifact_id"])
@@ -510,14 +505,13 @@ def _caption_records(
             # A permanent failure is the one reported, so retryable is claimed only when every
             # failure of this image may pass on a repeat.
             permanent = not observation["error"]["retryable"]
-            if failed is None or (permanent and failed["error"]["retryable"]):
-                failed = observation
+            if failed is None or (permanent and failed_retryable):
+                failed, failed_retryable = observation, not permanent
             continue
         description = observation["description"]
         if not description:
             raise ValueError(
-                f"{field} observation {observation['observation_id']!r} succeeded but carries "
-                f"no description"
+                f"{field} observation {observation['observation_id']!r} succeeded but carries no description"
             )
         region = observation["region"]
         record = {
@@ -545,7 +539,8 @@ def _caption_records(
 
 
 def _collect_detections(
-    detect_objects: dict | None, image_uri: str,
+    detect_objects: dict | None,
+    image_uri: str,
 ) -> tuple[list[dict], dict[str, dict]]:
     """The detections of this moment's own image, matched by its artifact URI, and their crops. The
     result must hold only that image's entry and the crops its detections name."""
@@ -557,8 +552,7 @@ def _collect_detections(
     data = detect_objects["data"]
     if data is None:
         raise UpstreamFailed(
-            "detect_objects carries no data "
-            f"({_upstream_error(detect_objects['status'], detect_objects['error'])})"
+            f"detect_objects carries no data ({_upstream_error(detect_objects['status'], detect_objects['error'])})"
         )
     images = [image for image in data["images"] if image["artifact_uri"] == image_uri]
     if not images:
@@ -568,12 +562,12 @@ def _collect_detections(
         raise _foreign("detect_objects", "detections of other images", foreign, image_uri)
     detections = [detection for image in images for detection in image["detections"]]
     named = {detection["crop_artifact_id"] for detection in detections}
-    unnamed = [
-        crop["artifact_id"] for crop in detect_objects["artifacts"] if crop["artifact_id"] not in named
-    ]
+    unnamed = [crop["artifact_id"] for crop in detect_objects["artifacts"] if crop["artifact_id"] not in named]
     if unnamed:
         raise _foreign(
-            "detect_objects", "crop artifacts no detection of this image references", unnamed,
+            "detect_objects",
+            "crop artifacts no detection of this image references",
+            unnamed,
             image_uri,
         )
     crop_artifacts = {artifact["artifact_id"]: artifact for artifact in detect_objects["artifacts"]}
