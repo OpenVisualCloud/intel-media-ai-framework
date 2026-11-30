@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1460" height="1042" viewBox="0 0 1460 1042" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1042" viewBox="0 0 1760 1042" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
 <title>Media AI Framework: system architecture and component connections</title>
 <style>
   .bg{fill:#ffffff}
   .host{fill:#fbfcfe;stroke:#334155;stroke-width:2}
+  .k8s{fill:#f8fafc;stroke:#475569;stroke-width:1.8;stroke-dasharray:8 5}
   .grp{fill:#f1f5f9;stroke:#94a3b8;stroke-width:1.3;stroke-dasharray:6 4}
   .grp-mcp{fill:#eff6ff;stroke:#60a5fa;stroke-width:1.4;stroke-dasharray:6 4}
   .grp-llm{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.4;stroke-dasharray:6 4}
@@ -47,8 +48,8 @@
   <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
     <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
 </defs>
-<rect width="1460" height="1042" class="bg"/>
-<rect x="20" y="20" width="1420" height="810" rx="14" class="host"/>
+<rect width="1760" height="1042" class="bg"/>
+<rect x="20" y="20" width="1720" height="810" rx="14" class="host"/>
 <rect x="40" y="62" width="620" height="114" rx="10" class="grp"/>
 <text x="52" y="82" class="dt" text-anchor="start">Clients &amp; Agents</text>
 <rect x="685" y="62" width="735" height="114" rx="10" class="grp"/>
@@ -59,6 +60,8 @@
 <text x="52" y="480" class="dt" text-anchor="start">Storage &amp; State</text>
 <rect x="700" y="460" width="720" height="348" rx="10" class="grp-llm"/>
 <text x="712" y="480" class="dt" text-anchor="start">Model Serving (agentic-net)</text>
+<rect x="1450" y="62" width="270" height="746" rx="10" class="k8s"/>
+<text x="1462" y="82" class="dt" text-anchor="start">Optional Kubernetes</text>
 <rect x="60" y="96" width="330" height="64" rx="22" class="actor"/>
 <text x="225" y="117" class="nt" text-anchor="middle">AI Agent / MCP Client</text>
 <text x="225" y="132" class="nd" text-anchor="middle">IDE assistants, custom agents, Langflow flows</text>
@@ -69,7 +72,7 @@
 <text x="530" y="147" class="nd" text-anchor="middle">(via localhost or SSH tunnel)</text>
 <rect x="705" y="96" width="225" height="64" rx="6" class="comp-ui"/>
 <text x="817.5" y="117" class="nt" text-anchor="middle">Control Plane :8080</text>
-<text x="817.5" y="132" class="nd" text-anchor="middle">React SPA + /proxy</text>
+<text x="817.5" y="132" class="nd" text-anchor="middle">React SPA + /proxy &amp; /k8s</text>
 <text x="817.5" y="147" class="nd" text-anchor="middle">read-only status &amp; links</text>
 <rect x="950" y="96" width="215" height="64" rx="6" class="comp-opt"/>
 <text x="1057.5" y="117" class="nt" text-anchor="middle">Langflow :7860</text>
@@ -146,6 +149,27 @@
 <text x="1272.5" y="714" class="nd" text-anchor="middle">/v1/chat/completions</text>
 <text x="1272.5" y="729" class="nd" text-anchor="middle">default lightweight VLM</text>
 <text x="1272.5" y="744" class="nd" text-anchor="middle">(plugins/florence2)</text>
+<rect x="1475" y="96" width="225" height="64" rx="6" class="comp-opt"/>
+<text x="1587.5" y="117" class="nt" text-anchor="middle">Kubernetes API</text>
+<text x="1587.5" y="132" class="nd" text-anchor="middle">read-only list of pods,</text>
+<text x="1587.5" y="147" class="nd" text-anchor="middle">deployments &amp; RayClusters</text>
+<rect x="1475" y="275" width="225" height="84" rx="6" class="comp-opt"/>
+<text x="1587.5" y="298.5" class="nt" text-anchor="middle">media-processing</text>
+<text x="1587.5" y="313.5" class="nd" text-anchor="middle">Helm chart (chart/)</text>
+<text x="1587.5" y="328.5" class="nd" text-anchor="middle">GStreamer + DL Streamer</text>
+<text x="1587.5" y="343.5" class="nd" text-anchor="middle">hostPath/PVC workspace</text>
+<rect x="1475" y="395" width="225" height="84" rx="6" class="comp-opt"/>
+<text x="1587.5" y="418.5" class="nt" text-anchor="middle">video-curation-search</text>
+<text x="1587.5" y="433.5" class="nd" text-anchor="middle">Helm chart (helm-chart/)</text>
+<text x="1587.5" y="448.5" class="nd" text-anchor="middle">ClusterIP service</text>
+<text x="1587.5" y="463.5" class="nd" text-anchor="middle">hybrid search + indexing</text>
+<rect x="1475" y="560" width="225" height="92" rx="6" class="comp-opt"/>
+<text x="1587.5" y="587.5" class="nt" text-anchor="middle">Cluster Backing Services</text>
+<text x="1587.5" y="602.5" class="nd" text-anchor="middle">LiteLLM gateway</text>
+<text x="1587.5" y="617.5" class="nd" text-anchor="middle">PostgreSQL + pgvector</text>
+<text x="1587.5" y="632.5" class="nd" text-anchor="middle">model servers</text>
+<rect x="1584" y="551" width="116" height="17" rx="8" class="badge"/>
+<text x="1642" y="564" class="bt" text-anchor="middle">Agentic Toolkit</text>
 <path d="M640,128 L702,128" class="flow" marker-end="url(#ab)"/>
 <path d="M225,160 L225,259" class="flow" marker-end="url(#ab)"/>
 <path d="M225,196 L1180,196 L1180,259" class="flow" marker-end="url(#ab)"/>
@@ -153,6 +177,7 @@
 <path d="M1057,160 L1057,196" class="flow-opt"/>
 <path d="M535,328 L463,328" class="flow" marker-end="url(#ab)"/>
 <path d="M895,328 L967,328" class="flow" marker-end="url(#ab)"/>
+<path d="M817,96 L817,44 L1587,44 L1587,93" class="flow-opt" marker-end="url(#as)"/>
 <path d="M880,160 L880,185 L1408,185 L1408,480 L975,480 L975,505" class="flow-opt" marker-end="url(#as)"/>
 <path d="M1292,160 L1292,208 L1430,208 L1430,446 L500,446 L500,505" class="flow-opt" marker-end="url(#as)"/>
 <path d="M202,394 L202,505" class="flow-data" marker-end="url(#ag)"/>
@@ -166,11 +191,14 @@
 <path d="M915,592 L915,639" class="flow" marker-end="url(#ab)"/>
 <path d="M1035,592 L1035,616 L1272,616 L1272,639" class="flow" marker-end="url(#ab)"/>
 <path d="M725,730 L653,730" class="flow-data" marker-end="url(#ag)"/>
-<text x="40" y="44" class="ht" text-anchor="start">Single-Host Deployment (Docker Compose via installation.sh)</text>
+<path d="M1587,359 L1587,378 L1463,378 L1463,606 L1472,606" class="flow-opt" marker-end="url(#as)"/>
+<path d="M1550,479 L1550,557" class="flow-opt" marker-end="url(#as)"/>
+<text x="40" y="44" class="ht" text-anchor="start">Single-Host Deployment</text>
 <text x="671" y="118" class="fl" text-anchor="middle">HTTP</text>
 <text x="460" y="191" class="fl" text-anchor="middle">MCP (Streamable HTTP)</text>
 <text x="499" y="318" class="fl" text-anchor="middle">MCP</text>
 <text x="931" y="318" class="fl" text-anchor="middle">index_chunk</text>
+<text x="1220" y="39" class="flo" text-anchor="middle">list-only K8s API (kubernetes profile)</text>
 <text x="1398" y="474" class="flo" text-anchor="end">GET /health, /v1/models</text>
 <text x="608" y="421" class="fld" text-anchor="middle">SQL (agentdb + curation)</text>
 <text x="880" y="434" class="fl" text-anchor="end">vision / ASR</text>
@@ -181,7 +209,8 @@
 <text x="875" y="622" class="fl" text-anchor="middle">OpenAI HTTP</text>
 <text x="1210" y="611" class="fl" text-anchor="middle">OpenAI HTTP</text>
 <text x="689" y="720" class="fld" text-anchor="middle">weights</text>
-<rect x="20" y="850" width="1420" height="172" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<text x="1597" y="520" class="flo" text-anchor="middle">HTTP / SQL</text>
+<rect x="20" y="850" width="1720" height="172" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
 <text x="40" y="876" class="lt" text-anchor="start">Legend</text>
 <rect x="40" y="896" width="46" height="26" rx="13" class="actor"/>
 <text x="98" y="914" class="lg" text-anchor="start">Client / Operator</text>
@@ -192,7 +221,7 @@
 <rect x="340" y="896" width="46" height="26" rx="6" class="comp-llm"/>
 <text x="398" y="914" class="lg" text-anchor="start">Model Gateway / Model Server</text>
 <rect x="340" y="936" width="46" height="26" rx="6" class="comp-opt"/>
-<text x="398" y="954" class="lg" text-anchor="start">Optional Component</text>
+<text x="398" y="954" class="lg" text-anchor="start">Optional Component / Kubernetes</text>
 <path class="store" d="M340,984 a23,10 0 0,0 46,0 v10 a23,10 0 0,1 -46,0 z"/>
 <ellipse class="store" cx="363" cy="984" rx="23" ry="10"/>
 <text x="398" y="994" class="lg" text-anchor="start">Database / Storage / Volume</text>
@@ -201,11 +230,10 @@
 <path d="M720,948 L782,948" class="flow-data" marker-end="url(#ag)"/>
 <text x="794" y="952" class="lg" text-anchor="start">Database, cache or file I/O</text>
 <path d="M720,988 L782,988" class="flow-opt" marker-end="url(#as)"/>
-<text x="794" y="992" class="lg" text-anchor="start">Optional UI / probe call</text>
-<rect x="1000" y="899" width="116" height="17" rx="8" class="badge"/>
-<text x="1058" y="912" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<text x="1128" y="912" class="lg" text-anchor="start">Provided by Intel(R) Agentic Toolkit</text>
-<text x="1000" y="952" class="lg" text-anchor="start">(Enterprise Agent Toolkit, patched; creates agentic-net)</text>
-<text x="1000" y="986" class="lg" text-anchor="start">media-processing and video-curation-search</text>
-<text x="1000" y="1004" class="lg" text-anchor="start">never call each other directly.</text>
+<text x="794" y="992" class="lg" text-anchor="start">Optional UI / probe / Kubernetes call</text>
+<rect x="1140" y="899" width="116" height="17" rx="8" class="badge"/>
+<text x="1198" y="912" class="bt" text-anchor="middle">Agentic Toolkit</text>
+<text x="1268" y="912" class="lg" text-anchor="start">Provided by Intel(R) Agentic Toolkit</text>
+<text x="1140" y="952" class="lg" text-anchor="start">(Enterprise Agent Toolkit, patched; creates agentic-net)</text>
+<text x="1140" y="992" class="lg" text-anchor="start">media-processing and video-curation-search never call each other directly.</text>
 </svg>

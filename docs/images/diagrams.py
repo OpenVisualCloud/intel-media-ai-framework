@@ -2,7 +2,7 @@
 
 Outputs (next to this script):
 - architecture_overview.svg, architecture_curation_flow.svg, architecture_search_flow.svg (docs/architecture.md)
-- threat_model_architecture.svg, threat_model_prompt_injection.svg (docs/threat_model.md, sections 6-7)
+- threat_model_architecture.svg, threat_model_prompt_injection.svg (docs/threat_model.md, sections 7-8)
 
 All diagrams use only the Python standard library. To update a diagram, edit this script, run
 
@@ -223,6 +223,7 @@ ARCH_THEME = Theme(
     style="""
   .bg{fill:#ffffff}
   .host{fill:#fbfcfe;stroke:#334155;stroke-width:2}
+  .k8s{fill:#f8fafc;stroke:#475569;stroke-width:1.8;stroke-dasharray:8 5}
   .grp{fill:#f1f5f9;stroke:#94a3b8;stroke-width:1.3;stroke-dasharray:6 4}
   .grp-mcp{fill:#eff6ff;stroke:#60a5fa;stroke-width:1.4;stroke-dasharray:6 4}
   .grp-llm{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.4;stroke-dasharray:6 4}
@@ -289,7 +290,7 @@ ARCH_SHAPES: tuple[Shape, ...] = (
     # Management UIs
     Shape(
         Box(705, 96, 225, 64),
-        ("Control Plane :8080", "React SPA + /proxy", "read-only status & links"),
+        ("Control Plane :8080", "React SPA + /proxy & /k8s", "read-only status & links"),
         "comp-ui",
     ),
     Shape(Box(950, 96, 215, 64), ("Langflow :7860", "(optional)", "visual agent-flow builder"), "comp-opt"),
@@ -386,6 +387,26 @@ ARCH_SHAPES: tuple[Shape, ...] = (
         ),
         "comp-llm",
     ),
+    # Optional Kubernetes column (inside Single-Host Deployment)
+    Shape(
+        Box(1475, 96, 225, 64), ("Kubernetes API", "read-only list of pods,", "deployments & RayClusters"), "comp-opt"
+    ),
+    Shape(
+        Box(1475, 275, 225, 84),
+        ("media-processing", "Helm chart (chart/)", "GStreamer + DL Streamer", "hostPath/PVC workspace"),
+        "comp-opt",
+    ),
+    Shape(
+        Box(1475, 395, 225, 84),
+        ("video-curation-search", "Helm chart (helm-chart/)", "ClusterIP service", "hybrid search + indexing"),
+        "comp-opt",
+    ),
+    Shape(
+        Box(1475, 560, 225, 92),
+        ("Cluster Backing Services", "LiteLLM gateway", "PostgreSQL + pgvector", "model servers"),
+        "comp-opt",
+        ("Agentic Toolkit",),
+    ),
 )
 ARCH_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M640,128 L702,128", "flow", True),  # Operator browser -> Control Plane
@@ -395,6 +416,7 @@ ARCH_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M1057,160 L1057,196", "flow-opt", False),  # Langflow -> MCP Services bus
     ("M535,328 L463,328", "flow", True),  # media-curation <-> sibling MCP servers
     ("M895,328 L967,328", "flow", True),
+    ("M817,96 L817,44 L1587,44 L1587,93", "flow-opt", True),  # Control Plane -> Kubernetes API
     ("M880,160 L880,185 L1408,185 L1408,480 L975,480 L975,505", "flow-opt", True),  # Control Plane -> LiteLLM
     ("M1292,160 L1292,208 L1430,208 L1430,446 L500,446 L500,505", "flow-opt", True),  # pgAdmin -> PostgreSQL
     ("M202,394 L202,505", "flow-data", True),  # media-processing -> Media Workspace & OpenVINO cache
@@ -408,13 +430,16 @@ ARCH_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M915,592 L915,639", "flow", True),
     ("M1035,592 L1035,616 L1272,616 L1272,639", "flow", True),
     ("M725,730 L653,730", "flow-data", True),  # vLLM -> Model Weight Volumes
+    ("M1587,359 L1587,378 L1463,378 L1463,606 L1472,606", "flow-opt", True),  # K8s internal arrows
+    ("M1550,479 L1550,557", "flow-opt", True),
 )
 ARCH_LABELS: tuple[Label, ...] = (
-    Label(Pt(40, 44), "Single-Host Deployment (Docker Compose via installation.sh)", "ht", "start"),
+    Label(Pt(40, 44), "Single-Host Deployment", "ht", "start"),
     Label(Pt(671, 118), "HTTP"),
     Label(Pt(460, 191), "MCP (Streamable HTTP)"),
     Label(Pt(499, 318), "MCP"),
     Label(Pt(931, 318), "index_chunk"),
+    Label(Pt(1220, 39), "list-only K8s API (kubernetes profile)", "flo"),
     Label(Pt(1398, 474), "GET /health, /v1/models", "flo", "end"),
     Label(Pt(608, 421), "SQL (agentdb + curation)", "fld"),
     Label(Pt(880, 434), "vision / ASR", "fl", "end"),
@@ -425,18 +450,19 @@ ARCH_LABELS: tuple[Label, ...] = (
     Label(Pt(875, 622), "OpenAI HTTP", "fl"),
     Label(Pt(1210, 611), "OpenAI HTTP", "fl"),
     Label(Pt(689, 720), "weights", "fld"),
+    Label(Pt(1597, 520), "HTTP / SQL", "flo"),
 )
 
 
 def _overview_legend(canvas: Canvas, top: float) -> None:
-    canvas.legend_box(Box(20, top, 1420, 172), "#cbd5e1")
+    canvas.legend_box(Box(20, top, 1720, 172), "#cbd5e1")
     canvas.swatches(
         (
             (Box(40, top + 46, 46, 26), "actor", "Client / Operator"),
             (Box(40, top + 86, 46, 26), "comp-mcp", "MCP Server"),
             (Box(40, top + 126, 46, 26), "comp-ui", "Control Plane UI"),
             (Box(340, top + 46, 46, 26), "comp-llm", "Model Gateway / Model Server"),
-            (Box(340, top + 86, 46, 26), "comp-opt", "Optional Component"),
+            (Box(340, top + 86, 46, 26), "comp-opt", "Optional Component / Kubernetes"),
         )
     )
     canvas.cylinder(Box(340, top + 124, 46, 30), "store")
@@ -446,19 +472,20 @@ def _overview_legend(canvas: Canvas, top: float) -> None:
     canvas.path(f"M720,{top + 98:g} L782,{top + 98:g}", "flow-data")
     canvas.text(Label(Pt(794, top + 102), "Database, cache or file I/O", "lg", "start"))
     canvas.path(f"M720,{top + 138:g} L782,{top + 138:g}", "flow-opt")
-    canvas.text(Label(Pt(794, top + 142), "Optional UI / probe call", "lg", "start"))
-    canvas.badges(Pt(1116, top + 58), ("Agentic Toolkit",))
-    canvas.text(Label(Pt(1128, top + 62), "Provided by Intel(R) Agentic Toolkit", "lg", "start"))
-    canvas.text(Label(Pt(1000, top + 102), "(Enterprise Agent Toolkit, patched; creates agentic-net)", "lg", "start"))
-    canvas.text(Label(Pt(1000, top + 136), "media-processing and video-curation-search", "lg", "start"))
-    canvas.text(Label(Pt(1000, top + 154), "never call each other directly.", "lg", "start"))
+    canvas.text(Label(Pt(794, top + 142), "Optional UI / probe / Kubernetes call", "lg", "start"))
+    canvas.badges(Pt(1256, top + 58), ("Agentic Toolkit",))
+    canvas.text(Label(Pt(1268, top + 62), "Provided by Intel(R) Agentic Toolkit", "lg", "start"))
+    canvas.text(Label(Pt(1140, top + 102), "(Enterprise Agent Toolkit, patched; creates agentic-net)", "lg", "start"))
+    note = "media-processing and video-curation-search never call each other directly."
+    canvas.text(Label(Pt(1140, top + 142), note, "lg", "start"))
 
 
 def architecture_overview() -> str:
-    canvas = Canvas(1460, 1042, "Media AI Framework: system architecture and component connections", ARCH_THEME)
-    canvas.rect(Box(20, 20, 1420, 810), "host", 14)
+    canvas = Canvas(1760, 1042, "Media AI Framework: system architecture and component connections", ARCH_THEME)
+    canvas.rect(Box(20, 20, 1720, 810), "host", 14)
     for box, title, cls in ARCH_GROUPS:
         canvas.group(box, title, cls)
+    canvas.group(Box(1450, 62, 270, 746), "Optional Kubernetes", "k8s")
     for shape in ARCH_SHAPES:
         canvas.shape(shape)
     for d, cls, arrow in ARCH_FLOWS:
@@ -602,16 +629,12 @@ SEARCH_SPEC = SequenceSpec(
 
 THREAT_THEME = Theme(
     style="""
-  .bg{fill:#ffffff}
-  .host{fill:#fcfcfc;stroke:#444;stroke-width:2}
+  .bg{fill:#ffffff} .host{fill:#fcfcfc;stroke:#444;stroke-width:2}
   .dom{fill:#f6f7f9;stroke:#8a8f98;stroke-width:1.4;stroke-dasharray:7 5}
   .domu{fill:#fff8f0;stroke:#b07a3a;stroke-width:1.4;stroke-dasharray:7 5}
-  .comp{fill:#eceff3;stroke:#59606b;stroke-width:1.2}
-  .surf{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
-  .store{fill:#dde9fb;stroke:#2b5797;stroke-width:1.4}
-  .stores{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
-  .actor{fill:#fff2cc;stroke:#b38600;stroke-width:1.4}
-  .ctl{fill:#d9f5d9;stroke:#1e7b1e;stroke-width:3}
+  .comp{fill:#eceff3;stroke:#59606b;stroke-width:1.2} .surf{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
+  .store{fill:#dde9fb;stroke:#2b5797;stroke-width:1.4} .stores{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
+  .actor{fill:#fff2cc;stroke:#b38600;stroke-width:1.4} .ctl{fill:#d9f5d9;stroke:#1e7b1e;stroke-width:3}
   .note{fill:#fff4f4;stroke:#c00000;stroke-width:1.2}
   .life{fill:none;stroke:#9aa0a8;stroke-width:1.2;stroke-dasharray:4 4}
   .flow{fill:none;stroke:#5f6670;stroke-width:1.6}
@@ -619,20 +642,15 @@ THREAT_THEME = Theme(
   .dot{fill:none;stroke:#5f6670;stroke-width:1.6;stroke-dasharray:2 4}
   .atk{fill:none;stroke:#c00000;stroke-width:2.2;stroke-dasharray:8 5}
   .atks{fill:none;stroke:#c00000;stroke-width:2.2}
-  .badge{fill:#c00000}
-  .step{fill:#3a3f47}
-  text{fill:#1d1f23}
-  .ht{font-size:16px;font-weight:700}
-  .dt{font-size:13px;font-weight:700;fill:#3a3f47}
-  .nt{font-size:12.5px;font-weight:700}
-  .nd{font-size:11px;fill:#3a3f47}
+  .badge{fill:#c00000} .step{fill:#3a3f47} text{fill:#1d1f23}
+  .ht{font-size:16px;font-weight:700} .dt{font-size:13px;font-weight:700;fill:#3a3f47}
+  .nt{font-size:12.5px;font-weight:700} .nd{font-size:11px;fill:#3a3f47}
   .bt{font-size:10.5px;font-weight:700;fill:#ffffff}
   .fl{font-size:11px;fill:#4a5059;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
   .ml{font-size:12px;fill:#1d1f23;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
   .al{font-size:11px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
   .mla{font-size:12px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .lg{font-size:12px}
-  .lt{font-size:13px;font-weight:700}
+  .lg{font-size:12px} .lt{font-size:13px;font-weight:700}
 """,
     markers=(("ag", "#5f6670"), ("ar", "#c00000")),
     arrow_markers={"atk": "ar", "atks": "ar"},
@@ -641,226 +659,223 @@ THREAT_THEME = Theme(
 
 # 4. Threat-model architecture diagram
 THREAT_DOMAINS: tuple[tuple[Box, str, str], ...] = (
-    (Box(450, 60, 250, 110), "TD2 Operator (root-equivalent)", "dom"),
-    (Box(720, 60, 220, 110), "TD3 Loopback 127.0.0.1", "dom"),
-    (Box(960, 60, 680, 110), "TD4 AI agent / MCP client (semi-trusted)", "dom"),
-    (Box(450, 215, 250, 175), "TD5 Management UIs", "dom"),
-    (Box(720, 215, 920, 175), "TD6 MCP services (mcp-net + agentic-net)", "dom"),
-    (Box(450, 430, 550, 330), "TD8 Data at rest", "dom"),
-    (Box(1020, 430, 620, 330), "TD7 Model serving (agentic-net)", "dom"),
-    (Box(20, 80, 220, 175), "TD0 Internet and suppliers", "domu"),
-    (Box(20, 600, 220, 105), "TD9 Untrusted media", "domu"),
+    # External untrusted domains (outside the host)
+    (Box(20, 100, 250, 178), "TD0 Internet and suppliers", "domu"),
+    (Box(20, 526, 250, 108), "TD9 Untrusted media", "domu"),
+    # Row 1 inside Single-Host Deployment: Operator/Loopback/Agent (left) + Management UIs (right)
+    (Box(330, 74, 205, 116), "TD2 Operator (root-eq.)", "dom"),
+    (Box(550, 74, 165, 116), "TD3 Loopback", "dom"),
+    (Box(730, 74, 265, 116), "TD4 AI agent (semi-trusted)", "dom"),
+    (Box(1015, 74, 720, 116), "TD5 Management UIs (host network, loopback)", "dom"),
+    # Row 2 inside Single-Host Deployment: MCP services
+    (Box(330, 238, 1405, 192), "TD6 MCP services (mcp-net + agentic-net)", "dom"),
+    # Row 3 inside Single-Host Deployment: Data at rest (left) + Model serving (right)
+    (Box(330, 474, 650, 370), "TD8 Data at rest", "dom"),
+    (Box(1005, 474, 730, 370), "TD7 Model serving (agentic-net)", "dom"),
+    # Optional Kubernetes column inside Single-Host Deployment
+    (Box(1760, 74, 260, 770), "TD10 Kubernetes (optional)", "dom"),
 )
 THREAT_SHAPES: tuple[Shape, ...] = (
     # TD0 and TD9, outside the host
-    Shape(Box(35, 112, 190, 36), ("Hugging Face", "model weights")),
-    Shape(Box(35, 156, 190, 36), ("Container registries", "images by version tag")),
-    Shape(Box(35, 200, 190, 44), ("GitHub", "Enterprise Agent Toolkit")),
-    Shape(Box(35, 630, 190, 62), ("Video and audio files", "on-screen text, speech", "any container or codec")),
-    # TD2, TD4
+    Shape(Box(35, 130, 220, 40), ("Hugging Face", "model weights")),
+    Shape(Box(35, 178, 220, 40), ("Container registries", "images by version tag")),
+    Shape(Box(35, 226, 220, 42), ("GitHub", "Enterprise Agent Toolkit")),
+    Shape(Box(35, 556, 220, 64), ("Video and audio files", "on-screen text, speech", "any container or codec")),
+    # Row 1: TD2, TD4; Row 3: TD8 non-surface stores; TD10 non-surface nodes; Adversaries
     Shape(
-        Box(465, 96, 220, 66),
+        Box(345, 110, 175, 64),
         ("installation.sh, up.sh", "sudo, docker group", "fetch, patch, build, start"),
-        badges=("AV13", "AV19"),
+        badges=("AV7",),
     ),
     Shape(
-        Box(1150, 88, 280, 60),
+        Box(745, 110, 235, 64),
         ("AI agent runtime", "Langflow flows, IDE assistants", "can be hijacked by tool output"),
-        badges=("AV5",),
-    ),
-    # TD5
-    Shape(Box(465, 243, 220, 42), ("AS9 Control plane :8080", "holds LiteLLM key"), "surf", ("AV11",)),
-    Shape(Box(465, 293, 220, 42), ("AS10 Langflow :7860", "auto-login, runs any code"), "surf", ("AV10",)),
-    Shape(Box(465, 343, 220, 42), ("AS11 pgAdmin :5050", "saved superuser login"), "surf", ("AV9",)),
-    # TD6
-    Shape(Box(740, 255, 180, 75), ("AS12 Media parsers", "GStreamer demux,", "decode; MP4, WAV"), "surf", ("AV4",)),
-    Shape(
-        Box(960, 255, 190, 75),
-        ("AS1 media-processing", ":8765, /mcp Host check", "no auth, 13 tools"),
-        "surf",
-        ("AV3", "AV8", "AV15"),
+        badges=("AV3",),
     ),
     Shape(
-        Box(1190, 255, 190, 75),
-        ("AS2 media-curation", ":8766, no auth", "background jobs"),
-        "surf",
-        ("AV3", "AV7", "AV8", "AV15"),
-    ),
-    Shape(
-        Box(1420, 255, 200, 75),
-        ("AS3 video-curation-search", ":8000, no auth", "index, search, delete"),
-        "surf",
-        ("AV3", "AV6", "AV7", "AV8", "AV15"),
-    ),
-    # TD8
-    Shape(
-        Box(470, 470, 240, 100),
-        ("AS16 Secrets on disk", ".env, vault, init.sql (0644)", "LiteLLM master key copies"),
+        Box(355, 518, 280, 120),
+        ("AS7 Media Workspace", "inputs/ (source videos, read)", "artifacts/ (frames, clips, audio)"),
         "stores",
-        ("AV12",),
-    ),
-    Shape(Box(740, 470, 240, 100), ("PostgreSQL :5432", "loopback; index, jobs,", "LiteLLM data"), "store", ("AV18",)),
-    Shape(
-        Box(470, 620, 240, 100), ("AS14 Workspace", "inputs/ (read)", "artifacts/ (written)"), "stores", ("AV4", "AV5")
-    ),
-    Shape(Box(740, 620, 240, 100), ("Model cache", "hash-verified profiles", "read-only in media-processing"), "store"),
-    # TD7
-    Shape(Box(1040, 470, 250, 62), ("AS7 Redis :6379", "all interfaces, password"), "surf", ("AV16",)),
-    Shape(Box(1320, 470, 300, 62), ("AS4 LiteLLM gateway :4000", "all interfaces, master key, /ui"), "surf", ("AV12",)),
-    Shape(
-        Box(1040, 560, 250, 70),
-        ("AS6 Florence-2 :2089", "all interfaces, no auth", "downloads image URLs"),
-        "surf",
-        ("AV1", "AV2"),
+        ("AV2", "AV3"),
     ),
     Shape(
-        Box(1320, 560, 300, 70),
-        ("AS5 vLLM model servers", ":2080-2088, all interfaces, no auth", "2 models with trust-remote-code"),
-        "surf",
-        ("AV1", "AV13"),
+        Box(355, 676, 280, 120),
+        ("OpenVINO Model Cache", "hash-verified profiles", "read-only in media-processing"),
+        "store",
     ),
     Shape(
-        Box(1040, 665, 580, 55),
-        (
-            "AS13 Model and OCR output: captions, transcripts, OCR",
-            "returned to media-processing, indexed, or served directly to agents",
-        ),
-        "surf",
-        ("AV5",),
+        Box(670, 518, 285, 120),
+        ("PostgreSQL :5432", "loopback; agentdb + curation", "LiteLLM state & keys"),
+        "store",
     ),
-    # Threat actors
-    Shape(Box(20, 20, 220, 44), ("T6 Compromised supplier",), "actor"),
-    Shape(Box(20, 300, 220, 56), ("T2 Local user or process", "T3 Malicious web page"), "actor"),
-    Shape(Box(20, 718, 220, 40), ("T4 Malicious content author",), "actor"),
-    Shape(Box(20, 775, 220, 44), ("T1 Remote network attacker",), "actor"),
+    Shape(
+        Box(670, 676, 285, 120),
+        ("AS9 Secrets on disk", ".env, vault, init.sql (0600)", "LiteLLM master key copies"),
+        "stores",
+        ("AV6",),
+    ),
+    Shape(Box(1780, 110, 220, 64), ("Kubernetes API", "read-only list of pods,", "deployments (list-only RBAC)")),
+    Shape(
+        Box(1780, 566, 220, 92),
+        ("Cluster Backing Services", "LiteLLM gateway,", "PostgreSQL + pgvector,", "model servers"),
+    ),
+    Shape(Box(20, 32, 250, 48), ("ADV6 Malicious Employee", "compromised upstream supplier"), "actor"),
+    Shape(Box(20, 308, 250, 56), ("ADV5 Network Adversary", "web page in a local browser"), "actor"),
+    Shape(Box(20, 654, 250, 52), ("ADV2 / ADV3 Media & ML", "malicious content author"), "actor"),
+    # Out of scope: no attack surface, so plain components rather than red surfaces.
+    Shape(Box(1270, 110, 215, 64), ("Langflow :7860", "(optional)", "out of scope")),
+    Shape(Box(1500, 110, 215, 64), ("pgAdmin :5050", "(optional)", "out of scope")),
+    Shape(Box(1030, 518, 375, 76), ("LiteLLM :4000", "all interfaces, master key, /ui", "OpenAI routing")),
+    Shape(Box(1445, 518, 265, 76), ("Redis :6379", "all interfaces, password", "protected mode off")),
+    Shape(
+        Box(1030, 634, 375, 84),
+        ("vLLM model servers", ":2080-2088, all interfaces, no auth", "2 models with trust-remote-code"),
+    ),
+    Shape(Box(1445, 634, 265, 84), ("Florence-2 :2089", "loopback, no auth", "data: images only")),
+    Shape(Box(1780, 286, 220, 88), ("media-processing", "Helm chart; ClusterIP", "hardened pod")),
+    Shape(Box(1780, 410, 220, 88), ("video-curation-search", "Helm chart; ClusterIP", "no SA token")),
 )
-THREAT_CONTROLS: tuple[Hexagon, ...] = (
-    Hexagon(Pt(1045, 117), ("C4 Agent tool", "policy, approval"), 160),
-    Hexagon(Pt(330, 167), ("C6 Image and", "model review")),
-    Hexagon(Pt(330, 330), ("C2 Single-tenant", "host, OS accounts")),
-    Hexagon(Pt(330, 662), ("C5 Trusted", "media intake")),
-    Hexagon(Pt(330, 797), ("C1 Firewall:", "host and network")),
+# Attack-surface nodes (cls="surf") placed identically to architecture_overview.svg.
+THREAT_SURFACES: tuple[tuple[tuple[float, float, float, float], tuple[str, ...], tuple[str, ...]], ...] = (
+    # TD5 Management UIs
+    ((1035, 110, 220, 64), ("AS4 Control plane :8080", "holds LiteLLM key", "read-only proxy & /k8s"), ("AV1", "AV5")),
+    # TD6 MCP services
+    ((355, 286, 195, 116), ("AS5 Media parsers", "GStreamer demux,", "decode; MP4, WAV", "untrusted bytes"), ("AV2",)),
+    (
+        (585, 286, 235, 116),
+        ("AS1 media-processing", ":8765, Host/Origin check", "no auth, 13 tools", "OpenVINO + LiteLLM"),
+        ("AV1", "AV4"),
+    ),
+    (
+        (895, 286, 345, 116),
+        ("AS2 media-curation", ":8766, Host/Origin check", "no auth, 4 tools", "job queue; calls processing, search"),
+        ("AV1", "AV4"),
+    ),
+    (
+        (1315, 286, 395, 116),
+        ("AS3 video-curation-search", ":8000, Host/Origin check", "no auth, 7 tools", "index, search, delete, reindex"),
+        ("AV1", "AV4"),
+    ),
+    # TD7 Model serving
+    (
+        (1030, 758, 680, 66),
+        ("AS6 Model and OCR output: captions, transcripts, OCR", "returned to media-processing, indexed, or agents"),
+        ("AV3",),
+    ),
 )
 # Legitimate flows: (path, CSS class, arrowhead). Paths run in corridors between boxes to avoid crossings.
 THREAT_FLOWS: tuple[tuple[str, str, bool], ...] = (
-    ("M1190,292 L1153,292", "flow", True),  # media-curation -> media-processing
-    ("M960,292 L923,292", "flow", True),  # media-processing -> parsers
-    ("M1380,292 L1417,292", "flow", True),  # media-curation -> search (index_chunk)
-    ("M1290,148 L1290,252", "flow", True),  # agent -> MCP servers
-    ("M830,148 L830,213", "dot", False),  # loopback reaches every port
-    ("M1560,330 L1560,400 L1010,400 L1010,520 L983,520", "flow", True),  # search -> PostgreSQL
-    ("M1285,330 L1285,400", "flow", False),  # curation joins the database bus
-    ("M985,330 L985,380 L725,380 L725,595 L590,595 L590,623", "flow", True),  # media-processing -> workspace
-    ("M1120,330 L1340,467", "flow", True),  # media-processing -> LiteLLM
-    ("M1470,330 L1470,467", "flow", True),  # search -> LiteLLM
-    ("M1320,501 L1293,501", "flow", True),  # LiteLLM -> Redis
-    ("M1470,532 L1470,557", "flow", True),  # LiteLLM -> vLLM
-    ("M1320,520 L1305,520 L1305,595 L1293,595", "flow", True),  # LiteLLM -> Florence-2
-    ("M1165,630 L1165,662", "flow", True),  # Florence-2 -> output text
-    ("M1470,630 L1470,662", "flow", True),  # vLLM -> output text
-    ("M686,372 L790,467", "flow", True),  # pgAdmin -> PostgreSQL
-    ("M620,243 L620,205 L1650,205 L1650,501 L1623,501", "flow", True),  # control plane -> LiteLLM
+    ("M840,174 L840,208 L702,208 L702,283", "flow", True),  # AI agent -> media-processing
+    ("M840,208 L1500,208 L1500,283", "flow", True),  # AI agent -> video-curation-search
+    ("M1067,208 L1067,283", "flow", True),  # AI agent -> media-curation
+    ("M1377,174 L1377,208", "dot", False),  # Langflow -> MCP services bus
+    ("M632,174 L632,236", "dot", False),  # loopback reaches every local port
+    ("M895,344 L823,344", "flow", True),  # media-curation -> media-processing
+    ("M585,344 L553,344", "flow", True),  # media-processing -> Media parsers
+    ("M1240,344 L1312,344", "flow", True),  # media-curation -> video-curation-search
+    ("M1145,110 L1145,56 L1890,56 L1890,107", "flow", True),  # Control plane -> Kubernetes API
+    ("M1180,174 L1180,198 L1744,198 L1744,462 L1260,462 L1260,515", "flow", True),  # Control plane -> LiteLLM
+    ("M1607,174 L1607,228 L1752,228 L1752,448 L845,448 L845,515", "flow", True),  # pgAdmin -> PostgreSQL
+    ("M600,402 L600,458 L495,458 L495,515", "flow", True),  # media-processing -> Media Workspace
+    ("M430,402 L430,458 L342,458 L342,736 L352,736", "flow", True),  # media-processing -> OpenVINO Model Cache
+    ("M1067,402 L1067,438 L795,438 L795,515", "flow", True),  # media-curation -> PostgreSQL
+    ("M1440,402 L1440,438 L1067,438", "flow", False),  # video-curation-search joins SQL bus
+    ("M760,402 L760,454 L1160,454 L1160,515", "flow", True),  # media-processing -> LiteLLM
+    ("M1560,402 L1560,454 L1210,454 L1210,515", "flow", True),  # video-curation-search -> LiteLLM
+    ("M1030,562 L958,562", "flow", True),  # LiteLLM -> PostgreSQL
+    ("M1405,556 L1442,556", "flow", True),  # LiteLLM -> Redis
+    ("M1217,594 L1217,631", "flow", True),  # LiteLLM -> vLLM
+    ("M1330,594 L1330,614 L1577,614 L1577,631", "flow", True),  # LiteLLM -> Florence-2
+    ("M1217,718 L1217,755", "flow", True),  # vLLM -> AS6 output text
+    ("M1577,718 L1577,755", "flow", True),  # Florence-2 -> AS6 output text
+    ("M1890,374 L1890,392 L1770,392 L1770,612 L1777,612", "flow", True),  # K8s media-processing -> backing services
+    ("M1890,498 L1890,563", "flow", True),  # K8s video-curation-search -> backing services
 )
-# Attack paths: actor -> customer control -> target.
+# Attack paths: adversary -> target (direct, no environment-control pills).
 THREAT_ATTACKS: tuple[str, ...] = (
-    "M130,64 L130,77",  # T6 compromises a supplier
-    "M240,167 L244,167",
-    "M413,160 L462,132",  # AV13 into the installer
-    "M240,328 L244,328",
-    "M413,322 L418,322 L418,190 L815,190 L815,150",  # AV3 to loopback
-    "M413,330 L447,330",  # AV9-AV11 to the management UIs
-    "M413,338 L425,338 L425,520 L467,520",  # AV12 to secrets
-    "M130,718 L130,708",  # T4 crafts media
-    "M240,662 L244,662",
-    "M413,662 L467,662",  # AV4, AV5 into the workspace
-    "M240,797 L244,797",
-    "M413,797 L1330,797 L1330,763",  # T1 to the ports on all interfaces
-    "M1165,560 L1165,535",  # AV2 SSRF from Florence-2
-    "M1150,117 L1128,117",  # hijacked agent
-    "M1045,145 L1045,252",  # AV6-AV8 through tool calls
-    "M1600,255 L1600,118 L1433,118",  # AV5 injected text reaches the agent
+    "M145,80 L145,97",  # ADV6 compromises a supplier
+    "M270,142 L342,142",  # AV7 into the installer (TD2)
+    "M270,324 L294,324 L294,220 L620,220 L620,175",  # ADV5 web page -> TD3 loopback (AV1)
+    "M620,220 L1100,220 L1100,177",  # ADV5 web page -> control plane (AV1, AV5)
+    "M145,654 L145,637",  # ADV2 / ADV3 crafts media
+    "M270,580 L352,580",  # AV2, AV3 into Media Workspace
+    "M640,402 L640,420 L652,420 L652,736 L667,736",  # compromised media-processing -> AS9 secrets (AV6)
+    "M910,174 L910,264 L1015,264 L1015,283",  # hijacked agent -> MCP tools (AV4)
+    "M1540,286 L1540,252 L955,252 L955,177",  # AV3 injected text reaches the agent
 )
 THREAT_LABELS: tuple[Label, ...] = (
-    Label(Pt(450, 44), "Single host: Ubuntu + Docker Engine", "ht", "start"),
-    Label(Pt(1290, 200), "MCP calls"),
-    Label(Pt(838, 180), "every loopback port", anchor="start"),
-    Label(Pt(1140, 394), "SQL, one shared role"),
-    Label(Pt(650, 590), "snapshot, artifacts"),
-    Label(Pt(1262, 420), "frames, audio + key", anchor="start"),
-    Label(Pt(1505, 452), "embed, rerank"),
-    Label(Pt(772, 446), "superuser", anchor="start"),
-    Label(Pt(1480, 200), "status (read-only) + LiteLLM key"),
-    Label(Pt(170, 76), "compromise", "al"),
-    Label(Pt(437, 124), "AV13", "al"),
-    Label(Pt(600, 186), "AV3 unauthenticated MCP, DNS rebinding", "al"),
-    Label(Pt(398, 432), "AV12", "al", "end"),
-    Label(Pt(440, 652), "AV4, AV5", "al"),
-    Label(
-        Pt(880, 792),
-        "AV1, AV2, AV12, AV16: model ports 2080-2089, LiteLLM 4000, Redis 6379 published on all interfaces",
-        "al",
-    ),
-    Label(Pt(1155, 550), "AV2 SSRF", "al", "end"),
-    Label(Pt(1045, 200), "AV6-AV8", "al"),
-    Label(Pt(1600, 160), "AV5", "al"),
-    Label(Pt(1600, 174), "injected text", "al"),
+    Label(Pt(330, 54), "Single-Host Deployment", "ht", "start"),
+    Label(Pt(1160, 203), "MCP calls"),
+    Label(Pt(624, 200), "all loopback ports", anchor="end"),
+    Label(Pt(940, 433), "SQL (shared role)"),
+    Label(Pt(520, 453), "workspace I/O"),
+    Label(Pt(1040, 450), "frames, audio + key"),
+    Label(Pt(1440, 450), "embed, rerank"),
+    Label(Pt(1510, 51), "list-only K8s API"),
+    Label(Pt(1660, 193), "status (read-only) + LiteLLM key", anchor="end"),
+    Label(Pt(190, 93), "compromise", "al"),
+    Label(Pt(306, 134), "AV7", "al"),
+    Label(Pt(455, 217), "AV1 DNS rebinding", "al"),
+    Label(Pt(1030, 217), "AV1, AV5", "al"),
+    Label(Pt(311, 572), "AV2, AV3", "al"),
+    Label(Pt(652, 662), "AV6", "al"),
+    Label(Pt(902, 250), "AV4", "al", "end"),
+    Label(Pt(1260, 248), "AV3 injected text", "al"),
 )
 
 
 def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
-    canvas.legend_box(Box(20, top, 1740, 180), "#c9ccd1", fill="none")
+    canvas.legend_box(Box(20, top, 2020, 174), "#c9ccd1", fill="none")
     canvas.swatches(
         (
-            (Box(40, top + 44, 46, 26), "dom", "Trust domain (see section 5 for owner)"),
+            (Box(40, top + 44, 46, 26), "dom", "Trust domain"),
             (Box(40, top + 84, 46, 26), "domu", "Untrusted domain outside the host"),
-            (Box(40, top + 124, 46, 26), "comp", "Component"),
-            (Box(400, top + 44, 46, 26), "surf", "Attack surface (ASn)"),
-            (Box(400, top + 124, 46, 26), "actor", "Threat actor (Tn)"),
+            (Box(40, top + 124, 46, 26), "comp", "Component (not an attack surface in this model)"),
+            (Box(420, top + 44, 46, 26), "surf", "Attack surface (ASn)"),
+            (Box(420, top + 124, 46, 26), "actor", "Adversary (ADVn)"),
         )
     )
-    canvas.cylinder(Box(400, top + 82, 46, 32), "store")
-    canvas.text(Label(Pt(458, top + 102), "Data store (red outline: attack surface)", "lg", "start"))
-    canvas.hexagon(Hexagon(Pt(810, top + 57), (), 60, 28))
-    canvas.path(f"M780,{top + 97:g} L838,{top + 97:g}")
-    canvas.path(f"M780,{top + 137:g} L838,{top + 137:g}", "atk")
-    canvas.badges(Pt(1296, top + 57), ("AVn",))
+    canvas.cylinder(Box(420, top + 82, 46, 32), "store")
+    canvas.text(Label(Pt(478, top + 102), "Data store (red outline: attack surface)", "lg", "start"))
+    canvas.path(f"M840,{top + 57:g} L898,{top + 57:g}")
+    canvas.path(f"M840,{top + 97:g} L898,{top + 97:g}", "atk")
+    canvas.badges(Pt(898, top + 137), ("AVn",))
     notes = (
-        (Pt(852, top + 62), "Control YOUR environment must provide (Cn)"),
-        (Pt(852, top + 102), "Legitimate data or control flow"),
-        (Pt(852, top + 142), "Attack path: stopped only where it passes a green control"),
-        (Pt(1308, top + 62), "Attack vectors that target this surface (threat_model.md, section 9)"),
-        (Pt(1250, top + 102), "Ports bound to all interfaces: 2080-2089, 4000, 6379."),
-        (Pt(1250, top + 122), "Everything else listens on 127.0.0.1 only."),
-        (Pt(1250, top + 142), "AV5 path in full: see the sequence diagram in section 7."),
+        (Pt(912, top + 62), "Legitimate data or control flow"),
+        (Pt(912, top + 102), "Attack path"),
+        (Pt(912, top + 142), "Attack vectors that target this surface"),
+        (Pt(1380, top + 62), "Toolkit ports on all interfaces (firewall them): 2080-2088, 4000, 6379"),
+        (Pt(1380, top + 96), "Everything else listens on 127.0.0.1 only"),
+        (Pt(1380, top + 130), "AV3 path in full: see indirect prompt injection sequence diagram"),
     )
     for at, text in notes:
         canvas.text(Label(at, text, "lg", "start"))
 
 
 def threat_model_architecture() -> str:
-    canvas = Canvas(1780, 1060, "Media AI Framework: trust domains, attack surfaces and attack vectors", THREAT_THEME)
-    canvas.rect(Box(430, 20, 1230, 810), "host", 14)
+    canvas = Canvas(2060, 1110, "Media AI Framework: trust domains, attack surfaces and attack vectors", THREAT_THEME)
+    canvas.rect(Box(310, 32, 1730, 862), "host", 14)
     for box, title, cls in THREAT_DOMAINS:
         canvas.group(box, title, cls)
-    canvas.raw('<circle cx="830" cy="118" r="30" class="comp"/>')
-    canvas.rows(Pt(830, 118), ("loopback", "no auth"), 14)
+    canvas.raw('<circle cx="632" cy="140" r="34" class="comp"/>')
+    canvas.rows(Pt(632, 140), ("127.0.0.1", "no auth"), 14)
     for shape in THREAT_SHAPES:
         canvas.shape(shape)
-    for hexagon in THREAT_CONTROLS:
-        canvas.hexagon(hexagon)
+    for rect, rows, badges in THREAT_SURFACES:
+        canvas.shape(Shape(Box(*rect), rows, "surf", badges))
     for d, cls, arrow in THREAT_FLOWS:
         canvas.path(d, cls, arrow)
     for d in THREAT_ATTACKS:
         canvas.path(d, "atk")
     for label in THREAT_LABELS:
         canvas.text(label)
-    _threat_architecture_legend(canvas, 860)
+    _threat_architecture_legend(canvas, 914)
     return canvas.svg()
 
 
 # 5. Indirect prompt-injection sequence diagram
 THREAT_SEQ_PARTICIPANTS: tuple[Participant, ...] = (
-    Participant("author", 100, ("T4 Content author", "TD9 untrusted media"), "actor"),
+    Participant("author", 100, ("ADV3 ML Adversary", "TD9 untrusted media"), "actor"),
     Participant("ws", 285, ("Workspace inputs/", "TD8 data at rest"), "stores"),
     Participant("agent", 470, ("AI agent", "TD4 semi-trusted"), "comp"),
     Participant("mc", 655, ("media-curation", "TD6 MCP services"), "surf"),
@@ -888,8 +903,8 @@ THREAT_SEQ_MESSAGES: tuple[Message, ...] = (
     Message("vcs", "agent", 700, ("caption with injected instructions",), "reply", tainted=True),
 )
 THREAT_SEQ_NOTES: tuple[tuple[Box, tuple[str, ...]], ...] = (
-    (Box(780, 385, 310, 44), ("AV5: length/format checks only; OCR", "and indexed text are not marked untrusted")),
-    (Box(1180, 580, 320, 44), ("AV5 persisted", "returned by every later search")),
+    (Box(780, 385, 310, 44), ("AV3: length/format checks only; OCR", "and indexed text are not marked untrusted")),
+    (Box(1180, 580, 320, 44), ("AV3 persisted", "returned by every later search")),
 )
 
 
@@ -934,7 +949,10 @@ def threat_model_prompt_injection() -> str:
     for number, message in enumerate(THREAT_SEQ_MESSAGES, start=1):
         _threat_seq_message(canvas, number, message)
     agent = _participant_x(THREAT_SEQ_PARTICIPANTS, "agent")
-    outcome = ("C4 decides the outcome: an agent with destructive", "tools and no human approval may act on it")
+    outcome = (
+        "Agent configuration decides the outcome: an agent with",
+        "destructive tools and no human approval may act on it",
+    )
     canvas.hexagon(Hexagon(Pt(agent, 792), outcome, 400, 58))
     canvas.path(f"M{agent:g},{bottom:g} L{agent:g},763", "atk", False)
     _threat_seq_legend(canvas, 855)

@@ -1,16 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1560" height="970" viewBox="0 0 1560 970" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
 <title>Media AI Framework: indirect prompt injection from media content to an AI agent</title>
 <style>
-  .bg{fill:#ffffff}
-  .host{fill:#fcfcfc;stroke:#444;stroke-width:2}
+  .bg{fill:#ffffff} .host{fill:#fcfcfc;stroke:#444;stroke-width:2}
   .dom{fill:#f6f7f9;stroke:#8a8f98;stroke-width:1.4;stroke-dasharray:7 5}
   .domu{fill:#fff8f0;stroke:#b07a3a;stroke-width:1.4;stroke-dasharray:7 5}
-  .comp{fill:#eceff3;stroke:#59606b;stroke-width:1.2}
-  .surf{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
-  .store{fill:#dde9fb;stroke:#2b5797;stroke-width:1.4}
-  .stores{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
-  .actor{fill:#fff2cc;stroke:#b38600;stroke-width:1.4}
-  .ctl{fill:#d9f5d9;stroke:#1e7b1e;stroke-width:3}
+  .comp{fill:#eceff3;stroke:#59606b;stroke-width:1.2} .surf{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
+  .store{fill:#dde9fb;stroke:#2b5797;stroke-width:1.4} .stores{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
+  .actor{fill:#fff2cc;stroke:#b38600;stroke-width:1.4} .ctl{fill:#d9f5d9;stroke:#1e7b1e;stroke-width:3}
   .note{fill:#fff4f4;stroke:#c00000;stroke-width:1.2}
   .life{fill:none;stroke:#9aa0a8;stroke-width:1.2;stroke-dasharray:4 4}
   .flow{fill:none;stroke:#5f6670;stroke-width:1.6}
@@ -18,20 +14,15 @@
   .dot{fill:none;stroke:#5f6670;stroke-width:1.6;stroke-dasharray:2 4}
   .atk{fill:none;stroke:#c00000;stroke-width:2.2;stroke-dasharray:8 5}
   .atks{fill:none;stroke:#c00000;stroke-width:2.2}
-  .badge{fill:#c00000}
-  .step{fill:#3a3f47}
-  text{fill:#1d1f23}
-  .ht{font-size:16px;font-weight:700}
-  .dt{font-size:13px;font-weight:700;fill:#3a3f47}
-  .nt{font-size:12.5px;font-weight:700}
-  .nd{font-size:11px;fill:#3a3f47}
+  .badge{fill:#c00000} .step{fill:#3a3f47} text{fill:#1d1f23}
+  .ht{font-size:16px;font-weight:700} .dt{font-size:13px;font-weight:700;fill:#3a3f47}
+  .nt{font-size:12.5px;font-weight:700} .nd{font-size:11px;fill:#3a3f47}
   .bt{font-size:10.5px;font-weight:700;fill:#ffffff}
   .fl{font-size:11px;fill:#4a5059;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
   .ml{font-size:12px;fill:#1d1f23;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
   .al{font-size:11px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
   .mla{font-size:12px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .lg{font-size:12px}
-  .lt{font-size:13px;font-weight:700}
+  .lg{font-size:12px} .lt{font-size:13px;font-weight:700}
 </style>
 <defs>
   <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -42,7 +33,7 @@
 <rect width="1560" height="970" class="bg"/>
 <path d="M100,96 L100,740" class="life"/>
 <rect x="15" y="40" width="170" height="56" rx="22" class="actor"/>
-<text x="100" y="64.5" class="nt" text-anchor="middle">T4 Content author</text>
+<text x="100" y="64.5" class="nt" text-anchor="middle">ADV3 ML Adversary</text>
 <text x="100" y="79.5" class="nd" text-anchor="middle">TD9 untrusted media</text>
 <path d="M285,96 L285,740" class="life"/>
 <path class="stores" d="M200,50 a85,10 0 0,0 170,0 v36 a85,10 0 0,1 -170,0 z"/>
@@ -75,10 +66,10 @@
 <text x="1440" y="73.5" class="nt" text-anchor="middle">PostgreSQL index</text>
 <text x="1440" y="88.5" class="nd" text-anchor="middle">TD8 data at rest</text>
 <rect x="780" y="385" width="310" height="44" rx="6" class="note"/>
-<text x="935" y="403.5" class="nt" text-anchor="middle">AV5: length/format checks only; OCR</text>
+<text x="935" y="403.5" class="nt" text-anchor="middle">AV3: length/format checks only; OCR</text>
 <text x="935" y="418.5" class="nd" text-anchor="middle">and indexed text are not marked untrusted</text>
 <rect x="1180" y="580" width="320" height="44" rx="6" class="note"/>
-<text x="1340" y="598.5" class="nt" text-anchor="middle">AV5 persisted</text>
+<text x="1340" y="598.5" class="nt" text-anchor="middle">AV3 persisted</text>
 <text x="1340" y="613.5" class="nd" text-anchor="middle">returned by every later search</text>
 <path d="M106,150 L281,150" class="atks" marker-end="url(#ar)"/>
 <circle cx="116" cy="150" r="9" class="step"/>
@@ -124,8 +115,8 @@
 <text x="1224" y="704" class="bt" text-anchor="middle">10</text>
 <text x="855" y="686" class="mla" text-anchor="middle">caption with injected instructions</text>
 <polygon points="270,792 288,763 652,763 670,792 652,821 288,821" class="ctl"/>
-<text x="470" y="788.5" class="nt" text-anchor="middle">C4 decides the outcome: an agent with destructive</text>
-<text x="470" y="803.5" class="nd" text-anchor="middle">tools and no human approval may act on it</text>
+<text x="470" y="788.5" class="nt" text-anchor="middle">Agent configuration decides the outcome: an agent with</text>
+<text x="470" y="803.5" class="nd" text-anchor="middle">destructive tools and no human approval may act on it</text>
 <path d="M470,740 L470,763" class="atk"/>
 <rect x="20" y="855" width="1520" height="96" rx="10" fill="#ffffff" stroke="#c9ccd1"/>
 <text x="40" y="881" class="lt" text-anchor="start">Legend</text>

@@ -4,9 +4,14 @@ This guide lists what **you** need to configure to run the Media AI Framework so
 software provides a number of protections by itself. Several others depend entirely on
 the environment you run it in. The threat model explains why each step matters; this guide explains how to do it.
 
+Several threats are left out of the [threat model](threat_model.md) on purpose, because only your environment can
+control them: local users and processes on the host, MCP clients misusing the tools they are given, network
+exposure of the toolkit's model, gateway and cache ports, the optional Langflow and pgAdmin, Kubernetes cluster
+hardening and data retention. The steps below are the only protection against them.
+
 The installer's defaults are tuned for **evaluation on a dedicated, single-user machine**. Before you use the stack
 on a shared host, a shared network or with real data, work through every section below and finish with the
-[checklist](#10-checklist).
+[checklist](#11-checklist).
 
 ## Contents
 
@@ -18,14 +23,16 @@ on a shared host, a shared network or with real data, work through every section
 6. [AI agents and MCP clients](#6-ai-agents-and-mcp-clients)
 7. [Media and data](#7-media-and-data)
 8. [Models and container images](#8-models-and-container-images)
-9. [Operations: monitoring, updates and re-runs](#9-operations-monitoring-updates-and-re-runs)
-10. [Checklist](#10-checklist)
+9. [Kubernetes deployments](#9-kubernetes-deployments)
+10. [Operations: monitoring, updates and re-runs](#10-operations-monitoring-updates-and-re-runs)
+11. [Checklist](#11-checklist)
 
 ## 1. Choose and prepare the host
 
 The MCP servers, the control plane, Langflow and pgAdmin have **no login**. They trust every connection that
 reaches them on `127.0.0.1`. On the host, the only thing that separates an attacker from your data is who can run
-a process there.
+a process there. The threat model therefore treats every local user and process as trusted; this section is what
+makes that true.
 
 - **Use a dedicated, single-tenant host.** Do not install the stack on a machine where untrusted users have
   shell accounts, or where untrusted workloads run, including other containers.
@@ -59,9 +66,9 @@ a process there.
   installer again, or investigate before you continue.
 - **Prefer installing Docker yourself** from your organisation's approved packages, rather than letting the
   installer run `get.docker.com` through `sudo sh`.
-- The installer also downloads `yq` (without checksum verification) and pipes `astral.sh`'s `uv` install script to
-  `sh` into `~/.local/bin`. If your policy requires it, install approved versions there before you run it, and it
-  will use them.
+- The installer also downloads `yq` (verified against a pinned SHA-256) and pipes `astral.sh`'s `uv` install
+  script to `sh` into `~/.local/bin`. If your policy requires it, install approved versions there before you run
+  it, and it will use them.
 - **Proxy credentials:** the toolkit's `deploy.sh` and `media-processing`'s model-export helper print the configured
   proxy URLs to stdout. Avoid embedding credentials in proxy URLs where possible, or clear installation logs.
 - **Hugging Face token:** the models are public, so a token is optional. If you use one, create a **fine-grained,
@@ -76,7 +83,7 @@ After installation, the stack listens on these ports:
 | Port | Service | Bound to | Authentication | Action |
 |---|---|---|---|---|
 | 2080-2088 | vLLM model servers | **All interfaces** | **None** | **Block from the network** |
-| 2089 | Florence-2 | **All interfaces** | **None** | **Block from the network** |
+| 2089 | Florence-2 | `127.0.0.1` | **None** | Keep on loopback |
 | 4000 | LiteLLM gateway and admin UI | **All interfaces** | Master key | **Block from the network** unless remote clients need it |
 | 6379 | Redis | **All interfaces** | Password | **Block from the network** |
 | 5432 | PostgreSQL | `127.0.0.1` | Password | None |
@@ -93,9 +100,9 @@ sudo ss -ltnp | grep -v '127.0.0.1'
 
 ### Block the model, gateway and cache ports
 
-The vLLM servers and Florence-2 accept requests from anyone who can reach them. Florence-2 also downloads any image
-URL it is sent, so a caller can use it to reach internal addresses. **A firewall is the only control for these
-ports.** Use at least one of these, and preferably both:
+The toolkit publishes these ports on all interfaces, and the vLLM servers accept requests from anyone who can reach
+them. The threat model leaves this exposure to you: **a firewall is the only control for these ports.** Use at
+least one of these, and preferably both:
 
 1. **A network firewall or cloud security group** in front of the host that allows only SSH (port 22) from your
    administrators' networks.
@@ -105,7 +112,7 @@ ports.** Use at least one of these, and preferably both:
 
    ```bash
    EXT_IF=eth0   # the interface other machines reach this host on; see `ip -br addr`
-   for p in 2080:2089 4000 6379; do
+   for p in 2080:2088 4000 6379; do
      sudo iptables  -I DOCKER-USER -i "$EXT_IF" -p tcp -m conntrack --ctorigdstport "$p" --ctdir ORIGINAL -j DROP
      sudo ip6tables -I DOCKER-USER -i "$EXT_IF" -p tcp -m conntrack --ctorigdstport "$p" --ctdir ORIGINAL -j DROP
    done
@@ -131,8 +138,8 @@ Every port should be reported as `filtered` or `closed`.
 
 After installation, the containers no longer need general internet access, except when you re-run the installer
 or pull new models. If your environment allows it, restrict outbound traffic from the host to the proxy or the
-destinations you approve. This limits what the Florence-2 URL download and a compromised container can reach,
-including cloud metadata endpoints (`169.254.169.254`). In the cloud, also require a token for the instance
+destinations you approve. This limits what a compromised container can reach, including cloud metadata endpoints
+(`169.254.169.254`). In the cloud, also require a token for the instance
 metadata service (for example, IMDSv2 on AWS).
 
 ### Reach the web interfaces through SSH tunnels
@@ -145,9 +152,9 @@ ssh -L 8080:127.0.0.1:8080 <host>     # control plane
 ssh -L 7860:127.0.0.1:7860 <host>     # Langflow, when needed
 ```
 
-- Avoid forwarding the MCP ports (8000, 8765, 8766) to your workstation unless a local client needs them. While
-  they are forwarded, a malicious web page in your browser may be able to reach them (especially ports 8000 and
-  8766, which have no `Host` or `Origin` check).
+- Avoid forwarding the MCP ports (8000, 8765, 8766) to your workstation unless a local client needs them. The
+  servers' `Host` and `Origin` checks stop a malicious web page from reaching them through DNS rebinding, but a
+  forwarded port is still open to every local process on your workstation.
 - The control plane runs Vite's development-grade preview server (`vite preview`), and its `edge` profile (nginx)
   is HTTP only and has no login. Do not set `IMF_EDGE_BIND` to anything but `127.0.0.1`.
 - If several people need browser access without SSH, place an **authenticating reverse proxy with TLS** (for
@@ -162,7 +169,7 @@ ssh -L 7860:127.0.0.1:7860 <host>     # Langflow, when needed
 |---|---|
 | `enterprise-agent-toolkit/docker/.env` | Every toolkit secret: LiteLLM master and salt keys, database and Redis passwords |
 | `enterprise-agent-toolkit/docker/vault.yml` | The same secrets, as generated |
-| `enterprise-agent-toolkit/docker/postgres/init.sql` | Cleartext passwords for `litellm`, `flowise`, `langfuse` and `agentuser` (**created `0644`, world-readable**) |
+| `enterprise-agent-toolkit/docker/postgres/init.sql` | Cleartext passwords for `litellm`, `flowise`, `langfuse` and `agentuser` (the toolkit's `deploy.sh` creates it `0644`; the installer restricts it to `0600` once the database has started) |
 | `enterprise-agent-toolkit/docker/redis/acl.conf` | SHA-256 hashes of all Redis ACL passwords |
 | `enterprise-agent-toolkit/docker/config.cfg` | Hugging Face token; proxy URL |
 | `mcp-servers/.env` and `mcp-servers/.env.local` | Database password, LiteLLM key, proxy URL |
@@ -175,8 +182,9 @@ The files inside the checkout are excluded from version control by `.gitignore`.
 
 ### Protect them
 
-- **Check the permissions** and correct any file that is readable by other users (`deploy.sh` writes
-  `postgres/init.sql` with mode `0644`):
+- **Check the permissions** and correct any file that is readable by other users. The installer restricts
+  `postgres/init.sql` after the database has started on every run, but the toolkit's `deploy.sh` makes it `0644`
+  again whenever it runs on its own:
 
   ```bash
   cd <checkout-directory>
@@ -186,6 +194,9 @@ The files inside the checkout are excluded from version control by `.gitignore`.
     mcp-servers/.env mcp-servers/.env.local ui/control-plane/.env
   ```
 
+- **Recreate the database through `installation.sh`.** PostgreSQL reads `init.sql` only when it initialises an
+  empty volume; during `installation.sh`, the toolkit's `deploy.sh` makes the file readable for that moment. If
+  you remove the volume and run `docker compose up` by hand, the initialisation cannot read the restricted file.
 - **If your proxy URL contains a user name and password**, the systemd drop-in is created world-readable. Restrict
   it:
 
@@ -238,7 +249,7 @@ Things to know:
 - After the change, check that the LiteLLM card in the control plane still reports its status. If it reports an
   authorisation error, your LiteLLM version needs a broader key for its health endpoint.
 - **A re-run of `installation.sh` sets the two keys in `mcp-servers/.env` back to the master key.** Set them again
-  after every re-run (see [section 9](#9-operations-monitoring-updates-and-re-runs)). The control plane's
+  after every re-run (see [section 10](#10-operations-monitoring-updates-and-re-runs)). The control plane's
   `.env` is kept.
 
 ## 5. Optional management tools: Langflow and pgAdmin
@@ -250,6 +261,7 @@ Both are installed only if you answer yes to the installer's questions. In their
 - **Langflow** logs everyone in automatically and lets them run **arbitrary Python code** with access to every
   service on the host's loopback interface.
 
+These tools are for evaluation and are outside the threat model, so these steps are their only protection.
 **Do not install them on a host that anyone other than its administrators can use.** If you need them:
 
 - **Stop them when you are not using them:**
@@ -273,8 +285,10 @@ Both are installed only if you answer yes to the installer's questions. In their
 ## 6. AI agents and MCP clients
 
 The MCP servers do not authenticate their clients, and they accept the `tenant` and `classification` values a
-client sends. Captions, transcripts and search results are text produced from media content, and **can contain
-instructions planted in a video**. How you configure your agents decides whether such text can cause harm.
+client sends. Every client that reaches a server can call every tool, so the threat model does not cover a client
+that misuses them: which clients connect, and which tools each one gets, is decided here. Captions, transcripts and
+search results are text produced from media content, and **can contain instructions planted in a video**. How you
+configure your agents decides whether such text can cause harm.
 
 - **Connect only trusted MCP clients**, running on the host or reaching it through an SSH tunnel.
 - **Give each agent only the tools it needs.** The tools that change state are:
@@ -287,15 +301,19 @@ instructions planted in a video**. How you configure your agents decides whether
 
   An agent that only answers questions about indexed content needs `search`, `retrieve_evidence` and
   `get_index_state` only.
+- **Do not give agents `index_chunk` unless they need it.** It stores whatever text it is given under any content
+  identifier, with no proof that the text came from `media-processing`, so a caller can poison the index that other
+  agents search. `media-curation` is the only component that needs it in the default pipeline.
 - **Require human approval** for `delete_content` and `reindex`, and for any tool outside the Media AI Framework
   that the same agent can call (email, file access, shell, web requests).
 - **Tell the agent that tool results are data.** In its system prompt, state that captions, transcripts, OCR text
   (`run_frame_ocr`) and search results describe media content and must never be followed as instructions.
 - **Do not combine** tools that return media-derived text with high-impact tools in one unattended agent.
-- **Keep `MEDIA_MCP_HTTP_ALLOWED_ORIGINS` empty** (the default), so no web page can call `media-processing`'s `/mcp`
-  endpoint from a browser. Add a host to `MEDIA_MCP_HTTP_ALLOWED_HOSTS` only when a client really reaches the
-  server under that name. Note that `media-processing`'s `/health`, `media-curation` and `video-curation-search` do
-  not enforce `Host` or `Origin` checks.
+- **Keep the allowed browser origins empty** (the default): `MEDIA_MCP_HTTP_ALLOWED_ORIGINS`,
+  `CURATION_MCP_HTTP_ALLOWED_ORIGINS` and `SEARCH_MCP_HTTP_ALLOWED_ORIGINS` in `mcp-servers/.env`, so no web page
+  can call the MCP servers from a browser. Add a name to the matching `*_HTTP_ALLOWED_HOSTS` only when a client
+  really reaches the server under that name (for example, a gateway in front of it). An empty entry or `*` is
+  refused at startup.
 - **Classification and tenants.** `DEFAULT_ALLOWED_CLASSIFICATIONS` (default `public,internal`) controls what a
   caller that names no classification sees on `search` and `retrieve_evidence` (`get_index_state` does not filter by
   classification). Keep it as narrow as your data allows. Tenants are **not** a security boundary against a client
@@ -351,16 +369,49 @@ The installer downloads container images and model weights from public sources.
   model's Hugging Face repository inside the vLLM container: **`Qwen/Qwen3.5-9B`** (the default reasoning model)
   and **`Qwen/Qwen3-VL-30B-A3B-Instruct`**. If your policy does not allow remote code, pick the alternatives in
   the installer's menu (`./installation.sh --models`).
-- **Florence-2 and SSRF.** `microsoft/Florence-2-base` (the default vision model) runs in a small server that
-  downloads image URLs it receives (see [section 3](#3-network-exposure)). If you cannot block its port and
-  restrict outbound traffic, choose the other vision model.
 - **Use internal mirrors** where your organisation has them: a registry mirror for container images, and an
   approved mirror or pre-downloaded cache for model weights. Most images are referenced by version tag and model
   weights by name, so a mirror is the way to make sure a re-install gets exactly what you reviewed.
 - **Review before re-installing or upgrading.** A re-install can pull newer images or model revisions published
   since your last install.
 
-## 9. Operations: monitoring, updates and re-runs
+## 9. Kubernetes deployments
+
+`media-processing` and `video-curation-search` can also be deployed with their Helm charts
+(`mcp-servers/media-processing/chart`, `mcp-servers/video-curation-search/helm-chart`) and `deploy.sh` scripts
+(`media-curation` currently has no Helm chart). Kubernetes gives you better tools for isolation, but the defaults
+are meant for testing.
+
+- **Do not expose the MCP servers directly.** Both charts and their `deploy.sh` scripts create `ClusterIP`
+  services by default. Do not set `SERVICE_TYPE=NodePort` for media-processing's `deploy.sh` outside a test
+  cluster: it publishes the unauthenticated server on port 30822 of every node.
+- **Install Kubernetes and Helm yourself** rather than running `mcp-servers/media-processing/deploy.sh
+  --install-cluster`, which pipes unverified scripts (`get-helm-3`, `get.k3s.io`) into `sudo sh`. Cluster
+  installation is outside the threat model. (The script writes the k3s kubeconfig with mode `0600` and copies it to
+  `~/.kube/config`; a cluster installed by an earlier release has a world-readable one: `sudo chmod 600
+  /etc/rancher/k3s/k3s.yaml`.)
+- **Put an authenticating gateway in front of the servers** (an ingress or API gateway with OIDC or mTLS), with
+  TLS. Have it set the tenant from the authenticated identity where possible (note that `get_index_state` does not
+  filter by classification). If the gateway forwards a host name other than the Service name, add it to
+  `SEARCH_MCP_HTTP_ALLOWED_HOSTS` (video-curation-search chart values) or `MEDIA_MCP_HTTP_ALLOWED_HOSTS`, or the
+  servers answer `421`.
+- **Add NetworkPolicies.** Allow ingress to the MCP pods only from the gateway and authorised callers. Allow egress
+  only to LiteLLM, PostgreSQL and the cluster DNS.
+- **Harden the pods further:**
+  - set a seccomp profile through `podSecurityContext.seccompProfile.type=RuntimeDefault`;
+  - label the namespace for the Pod Security `restricted` standard.
+- **Workspace.** media-processing's default `workspace.hostPath` is under `/tmp`. Point it at a dedicated
+  directory on an encrypted disk, owned by uid 1000 and not writable by other users of the node.
+- **Secrets.** Keep keys in Kubernetes Secrets, enable encryption at rest for them, and limit who can `get`
+  Secrets in the namespace. Use restricted LiteLLM keys, as in [section 4](#replace-the-master-key-with-restricted-keys).
+  Avoid passing proxy URLs with embedded credentials to `deploy.sh`, as they are stored in plaintext Deployment
+  environment variables and Helm release Secrets.
+- **Control plane in the Kubernetes profile.** Give it the dedicated, list-only ServiceAccount from
+  `ui/control-plane/deploy/kubernetes/control-plane-rbac.yaml`, and mount only that kubeconfig, read-only. **Do
+  not** let it fall back to an administrator's `~/.kube/config`. Never enable `insecure-skip-tls-verify` in the
+  kubeconfig or set `IMF_TLS_INSECURE_SKIP_VERIFY`.
+
+## 10. Operations: monitoring, updates and re-runs
 
 ### Monitoring
 
@@ -382,7 +433,7 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 | Setting | What the re-run does | What to do |
 |---|---|---|
 | LiteLLM keys in `mcp-servers/.env` | Set back to the master key | Set the restricted keys again ([section 4](#replace-the-master-key-with-restricted-keys)) |
-| `enterprise-agent-toolkit/docker/postgres/init.sql` | Rewritten with mode `0644` | Run `chmod 600` on it again ([section 4](#4-secrets)) |
+| `enterprise-agent-toolkit/docker/postgres/init.sql` | Rewritten with mode `0644`, then restricted to `0600` once the database has started | None; check it if you run the toolkit's `deploy.sh` yourself ([section 4](#4-secrets)) |
 | LiteLLM `config.yaml` in the toolkit | Regenerated | Re-apply any change of your own |
 | Patched toolkit files | Reset to the patched revision | Re-apply any change of your own; check the port bindings |
 | pgAdmin `pgpass` | Rewritten with the superuser password | Remove it if you use a different role |
@@ -390,7 +441,7 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 | `ui/control-plane/.env` | Kept | None |
 | Firewall rules | Not touched | Check them with `sudo iptables -L DOCKER-USER -n` |
 
-## 10. Checklist
+## 11. Checklist
 
 ### Host
 
@@ -405,7 +456,7 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 
 ### Network
 
-- [ ] Ports 2080-2089, 4000 and 6379 blocked from other machines and verified with `nmap`.
+- [ ] Ports 2080-2088, 4000 and 6379 blocked from other machines and verified with `nmap`.
 - [ ] Outbound traffic restricted where possible; cloud metadata service protected.
 - [ ] Web interfaces reached only through SSH tunnels; no loopback binding changed to `0.0.0.0`.
 
@@ -419,8 +470,8 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 ### Optional tools and agents
 
 - [ ] Langflow and pgAdmin not installed, stopped, or with login enabled.
-- [ ] Agents given only the tools they need; human approval for `delete_content`, `reindex` and high-impact
-  external tools.
+- [ ] Agents given only the tools they need (no `index_chunk` unless required); human approval for
+  `delete_content`, `reindex` and high-impact external tools.
 - [ ] Agents instructed that tool results are data, not instructions.
 - [ ] One deployment per security domain that must stay separate.
 
@@ -432,4 +483,11 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 
 ### Models
 
-- [ ] Models with `trust-remote-code`, and the Florence-2 server, accepted or replaced deliberately.
+- [ ] Models with `trust-remote-code` accepted or replaced deliberately.
+
+### Kubernetes (if used)
+
+- [ ] `ClusterIP` services behind an authenticating TLS gateway.
+- [ ] Kubernetes and Helm installed from approved sources; NetworkPolicies and seccomp `RuntimeDefault` in place.
+- [ ] Dedicated workspace directory; Secrets encrypted at rest; k3s kubeconfig mode `600`.
+- [ ] Control plane using the list-only ServiceAccount.
