@@ -50,6 +50,28 @@ def _tenant(key: str, default: str) -> str:
     return value
 
 
+def _http_names(key: str) -> tuple[str, ...]:
+    """A comma-separated list of Host names or browser origins; empty is none. An empty entry or a bare
+    `*` is refused: either is a typo or a wish to switch the check off, and neither should do so silently."""
+    raw = _get(key)
+    if not raw.strip():
+        return ()
+    entries = tuple(entry.strip() for entry in raw.split(","))
+    if not all(entries) or "*" in entries:
+        raise ValueError(f"{key} must be a comma-separated list with no empty or `*` entry; got {raw!r}")
+    return tuple(dict.fromkeys(entries))
+
+
+# The DNS-rebinding defense: FastMCP's Host/Origin guard, in strict mode on every route. A request is
+# answered only when its Host names a loopback address, this machine's own hostname (the Compose service
+# name another container dials), the address the connection arrived on, or an entry here. Entries match
+# by name, whatever the port, so a remapped host port needs no entry; `name:port` is accepted and the
+# port ignored.
+HTTP_ALLOWED_HOSTS = _http_names("CURATION_MCP_HTTP_ALLOWED_HOSTS")
+# Browser origins, exact (`http://host:port`). Empty, the default, answers only a request with no Origin
+# (every server-side client), one from the same origin, or a loopback page calling a loopback name.
+HTTP_ALLOWED_ORIGINS = _http_names("CURATION_MCP_HTTP_ALLOWED_ORIGINS")
+
 MEDIA_MCP_URL = _get("MEDIA_MCP_URL", "http://localhost:8765/mcp")
 SEARCH_MCP_URL = _get("SEARCH_MCP_URL", "http://localhost:8000/mcp")
 

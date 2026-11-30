@@ -184,7 +184,11 @@ async def test_a_replay_that_fails_after_clearing_leaves_the_earlier_derivation(
     result = await index(defective)
 
     assert (result.indexed, result.failed) == (0, 1)
-    assert "text_observation_local_id_key" in result.results[0].reason
+    # The constraint the insert broke is logged, not returned: database text names tables and values.
+    assert (result.results[0].reason_code, result.results[0].reason) == (
+        "write_failed",
+        "the moment could not be written; retry",
+    )
     assert await _moments(conn, source_id) == {"frame:frm_replay_atomic": chunk_pk}
     assert await _captions(conn, chunk_pk) == ["A red car"]
     assert await _labels(conn, chunk_pk) == ["car"]

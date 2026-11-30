@@ -34,6 +34,7 @@ Nothing leaves the index unless the agent calls delete_content.
 import asyncio
 import hashlib
 import logging
+import socket
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -93,6 +94,7 @@ from .embeddings import (
     generate_embedding_reporting_truncation,
     generate_embeddings_batched,
 )
+from .errors import BudgetExceeded, InvalidRequest
 from .fuse import BundleRejected, FusionSkipped, fuse_prepared, prepare_bundle
 from .ingest import ingest_chunk
 from .reindex import queue_reindex
@@ -182,7 +184,10 @@ def _classifications_or_default(allowed: Sequence[str] | None) -> tuple[list[str
     return list(dict.fromkeys(allowed)), "caller"
 
 
-mcp = FastMCP("Video Curation", instructions=INSTRUCTIONS)
+# Masked: an exception the code did not raise for the caller (a database, gateway or library error) is
+# reported by tool name only, since its text can name hosts, tables or values. Errors meant for the
+# caller are ToolErrors (errors.py, RecordNotWritten) and argument validation errors, which pass as is.
+mcp = FastMCP("Video Curation", instructions=INSTRUCTIONS, mask_error_details=True)
 
 
 @asynccontextmanager
@@ -203,7 +208,7 @@ async def _budget(seconds: float, tool: str) -> AsyncGenerator[None, None]:
     except TimeoutError:
         if not deadline.expired():
             raise
-        raise TimeoutError(
+        raise BudgetExceeded(
             f"{tool} did not complete within its {seconds:g}s budget; narrow the request or retry"
         ) from None
 
@@ -347,7 +352,7 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
     with an error rather than returning results.
     """
     if (from_ns is None) != (to_ns is None):
-        raise ValueError("pass both from_ns and to_ns to narrow by time, or neither")
+        raise InvalidRequest("pass both from_ns and to_ns to narrow by time, or neither")
     tenant = _tenant_or_default(tenant)
     classifications, classification_filter_source = _classifications_or_default(allowed_classifications)
 
@@ -517,21 +522,21 @@ async def retrieve_evidence(  # pylint: disable=too-many-arguments,too-many-posi
     by_key = chunk_id is not None
     by_window = from_ns is not None or to_ns is not None
     if by_key and by_window:
-        raise ValueError(
+        raise InvalidRequest(
             "pass either chunk_id or from_ns/to_ns, not both: chunk_id already identifies one "
             "moment's exact time span, so a window cannot narrow it further"
         )
     if not by_key and not by_window:
-        raise ValueError(
+        raise InvalidRequest(
             "pass either chunk_id (one moment, with its observations) or from_ns and to_ns (every "
             "moment overlapping that nanosecond window)"
         )
     if by_window and (from_ns is None or to_ns is None):
-        raise ValueError("time-window mode needs both from_ns and to_ns")
+        raise InvalidRequest("time-window mode needs both from_ns and to_ns")
     # Paging arguments belong to the mode that returns more than one row. Ignoring them beside a
     # chunk_id would answer as if they had been applied.
     if by_key and (limit is not None or offset is not None):
-        raise ValueError(
+        raise InvalidRequest(
             "limit and offset apply to time-window mode only: chunk_id resolves exactly one moment, "
             "so there is nothing to page through"
         )
@@ -636,9 +641,9 @@ async def get_index_state(
     audited; a call that cannot be audited fails with an error rather than reporting.
     """
     if content_id is None and job_id is None:
-        raise ValueError("pass content_id, job_id, or both")
+        raise InvalidRequest("pass content_id, job_id, or both")
     if chunk_id is not None and content_id is None:
-        raise ValueError("chunk_id narrows one asset's summary, so it needs a content_id")
+        raise InvalidRequest("chunk_id narrows one asset's summary, so it needs a content_id")
     tenant = _tenant_or_default(tenant)
     async with _budget(config.INDEX_STATE_BUDGET_S, "get_index_state"):
         async with db.acquire() as conn:
@@ -770,10 +775,12 @@ async def index_chunk(
     async with db.acquire() as conn:
         for (i, descriptor), embedding in zip(pending, embeddings):
             if isinstance(embedding, Exception):
+                # The gateway's own text stays in the log: it can name backends, hosts or keys.
+                logger.warning("embedding failed for chunk %s: %s", descriptor["chunk_id"], embedding)
                 results[i] = _outcome(
                     "failed",
                     "embedding_failed",
-                    f"embedding failed: {embedding}",
+                    "embedding failed; retry this moment",
                     descriptor["chunk_id"],
                 )
                 await _record_failure(conn, record_id, i, descriptor, "embedding_failed")
@@ -793,12 +800,14 @@ async def index_chunk(
             except Exception as exc:  # noqa: BLE001 - one moment's failure must not lose the others
                 await conn.rollback()
                 if isinstance(exc, BundleRejected):
-                    reason_code = exc.reason_code
+                    reason_code, reason = exc.reason_code, str(exc)
                 elif isinstance(exc, sw.ClassificationMismatch):
-                    reason_code = "classification_mismatch"
+                    reason_code, reason = "classification_mismatch", str(exc)
                 else:
-                    reason_code = "write_failed"
-                results[i] = _outcome("failed", reason_code, str(exc), descriptor["chunk_id"])
+                    # A database error's text names tables, constraints and values: logged, not returned.
+                    logger.warning("moment %s not written", descriptor["chunk_id"], exc_info=True)
+                    reason_code, reason = "write_failed", "the moment could not be written; retry"
+                results[i] = _outcome("failed", reason_code, reason, descriptor["chunk_id"])
                 await _record_failure(conn, record_id, i, descriptor, reason_code)
                 continue
             results[i] = {"status": "indexed", "chunk_id": descriptor["chunk_id"]}
@@ -1001,7 +1010,7 @@ async def reindex(
     # only relabel vectors that model produced: the stored namespace and lineage would name a model
     # that was never called, and the rows would leave the namespace search reads from.
     if model is not None and model != config.EMBEDDING_MODEL:
-        raise ValueError(
+        raise InvalidRequest(
             f"model {model!r} is not the embedding model this deployment runs "
             f"({config.EMBEDDING_MODEL!r}); omit model, or redeploy with the target model configured"
         )
@@ -1106,7 +1115,15 @@ async def health_check(_request: Request) -> JSONResponse:
 # Each POST is answered with one JSON body rather than an event stream: sse-starlette cancels every
 # open event stream as soon as uvicorn receives SIGTERM, which cut off a call in flight, whereas
 # uvicorn lets an ordinary response finish before it stops. No tool streams progress to its caller.
-app = mcp.http_app(path="/mcp", stateless_http=True, json_response=True)
+app = mcp.http_app(
+    path="/mcp",
+    stateless_http=True,
+    json_response=True,
+    # Every route, /health included (config.HTTP_ALLOWED_HOSTS says what is answered).
+    host_origin_protection=True,
+    allowed_hosts=[socket.gethostname(), *config.HTTP_ALLOWED_HOSTS],
+    allowed_origins=list(config.HTTP_ALLOWED_ORIGINS),
+)
 _mcp_lifespan = app.router.lifespan_context
 
 

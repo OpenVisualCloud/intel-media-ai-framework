@@ -69,6 +69,9 @@ services:
       - mcp-net
 
   video-curation-search:
+    # The name media-curation and LiteLLM dial. The server answers its own hostname, loopback and
+    # SEARCH_MCP_HTTP_ALLOWED_HOSTS (DNS-rebinding defense), so without it they would be answered 421.
+    hostname: video-curation-search
     build:
       context: ./video-curation-search
       dockerfile: deploy/Dockerfile
@@ -175,6 +178,8 @@ services:
   # video-curation-search's index_chunk itself, so no derived result passes through the agent.
   # Its job table lives in its own `curation` schema of the same database, created at startup.
   media-curation:
+    # The name LiteLLM dials; see video-curation-search's hostname (CURATION_MCP_HTTP_ALLOWED_HOSTS).
+    hostname: media-curation
     build:
       context: ./media-curation
       dockerfile: deploy/Dockerfile

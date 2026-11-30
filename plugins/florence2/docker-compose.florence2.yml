@@ -33,7 +33,8 @@ services:
       no_proxy: ${NO_PROXY}
     ports:
       # Intel Media AI Framework: vLLM models take 2080-2088 (up to 9 picked); Florence comes after them.
-      - "2089:8000"
+      # Loopback only: it has no authentication, and LiteLLM reaches it by name on agentic-net.
+      - "127.0.0.1:2089:8000"
     volumes:
       - florence2-model-cache:/tmp/huggingface
     deploy:

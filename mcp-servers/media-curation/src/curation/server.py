@@ -6,6 +6,7 @@ and the agent's work stays the same whatever the video's length.
 """
 
 import logging
+import socket
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -69,7 +70,10 @@ worker = Worker(
     index_timeout_s=config.INDEX_CALL_TIMEOUT_S,
 )
 
-mcp = FastMCP("media-curation")
+# Masked: an exception the code did not raise for the caller (a database or library error) is reported
+# by tool name only, since its text can name hosts, tables or values. ToolError and argument validation
+# errors still reach the caller as written.
+mcp = FastMCP("media-curation", mask_error_details=True)
 
 
 @mcp.tool(title="Curate a video into the search index", annotations=_STARTS_WORK)
@@ -149,13 +153,22 @@ async def health_check(_request: Request) -> JSONResponse:
     try:
         async with pool.connection(timeout=3) as conn:
             await conn.execute("SELECT 1")
-    # Reported, not raised.
-    except Exception as exc:  # pylint: disable=broad-exception-caught
-        return JSONResponse({"status": "unhealthy", "reason": str(exc)}, status_code=503)
+    # Reported, not raised, and without the driver's text, which names the host, port, user and database.
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.warning("health check: database unreachable", exc_info=True)
+        return JSONResponse({"status": "unhealthy", "reason": "database unreachable"}, status_code=503)
     return JSONResponse({"status": "ok"})
 
 
-app = mcp.http_app(path="/mcp", stateless_http=True, json_response=True)
+app = mcp.http_app(
+    path="/mcp",
+    stateless_http=True,
+    json_response=True,
+    # Every route, /health included (config.HTTP_ALLOWED_HOSTS says what is answered).
+    host_origin_protection=True,
+    allowed_hosts=[socket.gethostname(), *config.HTTP_ALLOWED_HOSTS],
+    allowed_origins=list(config.HTTP_ALLOWED_ORIGINS),
+)
 _mcp_lifespan = app.router.lifespan_context
 
 

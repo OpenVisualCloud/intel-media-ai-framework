@@ -15,6 +15,8 @@ OPTS=("Qwen/Qwen3.5-9B Qwen/Qwen3-30B-A3B"
       "openai/whisper-large-v3 openai/whisper-small"
       "microsoft/Florence-2-base Qwen/Qwen3-VL-30B-A3B-Instruct")
 YQ_VERSION=v4.44.1
+# SHA-256 of yq_linux_amd64 at YQ_VERSION, from the release's `checksums` file (field 19, SHA-256 in checksums_hashes_order).
+YQ_SHA256=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
 # The repo's one uv pin; the MCP projects' [tool.uv] required-version (>=0.13.4) is a floor below it.
 UV_VERSION=$(sed -n 's/^uv==\([^ ;]*\).*/\1/p' "$(dirname "${BASH_SOURCE[0]}")/mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt")
 WAIT_SET=${WAIT_SECS:+yes}
@@ -271,8 +273,12 @@ fi
 mkdir -p "$HOME/.local/bin"
 if ! yq --version 2>/dev/null | grep -q 'version v4'; then
   say "installing yq $YQ_VERSION into ~/.local/bin"
-  curl -fsSL -o "$HOME/.local/bin/yq" "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_amd64"
-  chmod +x "$HOME/.local/bin/yq"
+  yq_tmp=$(mktemp "$HOME/.local/bin/.yq.XXXXXX")
+  curl -fsSL -o "$yq_tmp" "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_amd64" ||
+    { rm -f "$yq_tmp"; die "yq $YQ_VERSION download failed"; }
+  echo "$YQ_SHA256  $yq_tmp" | sha256sum --check --quiet --strict ||
+    { rm -f "$yq_tmp"; die "yq $YQ_VERSION does not match its pinned SHA-256; not installed"; }
+  chmod 755 "$yq_tmp" && mv -f "$yq_tmp" "$HOME/.local/bin/yq"
 fi
 [[ -n $UV_VERSION ]] || die "no uv==<version> pin in mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt"
 have_uv=$(uv --version 2>/dev/null | cut -d' ' -f2 || true)
@@ -398,7 +404,7 @@ else
 fi
 ! grep -q '@IMF_CPUS_' "$TK/docker/model-configs.yaml" || die "engine CPU placeholders left in model-configs.yaml: $binding"
 mkdir -p "$TK/docker/florence2"
-cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,metrics.py,pool.py,requirements.txt} "$TK/docker/florence2/"
+cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,images.py,metrics.py,pool.py,requirements.txt} "$TK/docker/florence2/"
 cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
 # Florence-2 runs on the VLM's CPUs, or wherever Docker puts it when the engines keep vLLM's automatic binding.
 if vlm_cpus=$(sed -n 's/^VLM //p' <<<"$binding") && [[ -n $vlm_cpus ]]; then
@@ -504,6 +510,17 @@ export MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL=${prim[3]}
 # this exported value over .env, so it holds even while up.sh's new .env has a random one.
 export POSTGRES_PASSWORD=$PGPW
 wait_healthy agentic-postgres
+# deploy.sh rewrites postgres/init.sql world-readable on every run; it holds the cleartext database passwords.
+# Postgres reads it once, as its own uid, while it initialises an empty data volume. The image runs that on a
+# temporary server that listens on the Unix socket only (so the pg_isready healthcheck already passes), so
+# restrict the file once the server answers on TCP. A later re-initialisation goes through deploy.sh, which
+# writes the file readable again first.
+deadline=$((SECONDS + 600))
+until docker exec agentic-postgres pg_isready -q -h 127.0.0.1 -U postgres -d postgres; do
+  ((SECONDS < deadline)) || die "agentic-postgres did not finish initialising. Check: docker logs agentic-postgres"
+  sleep 5
+done
+chmod 600 "$TK/docker/postgres/init.sql" && ok "postgres/init.sql restricted to mode 600"
 old_emb=$(sed -n 's/^EMBEDDING_MODEL=//p' "$MCP/.env" 2>/dev/null | tail -1 || true)
 bash "$MCP/up.sh"
 envval() { sed -n "s/^$1=//p" "$MCP/.env" | tail -1; }

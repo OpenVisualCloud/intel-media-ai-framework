@@ -14,6 +14,8 @@ that error instead of a result nobody could later account for.
 
 import json
 
+from fastmcp.exceptions import ToolError
+
 _INSERT_TRACE_SQL = """
 INSERT INTO search_trace (
     tenant, job_id, query_text, normalized_spec, candidate_counts, results, models, policy_decisions,
@@ -46,9 +48,9 @@ SELECT (%(source_id)s::text IS NOT NULL AND EXISTS (
 """
 
 
-class RecordNotWritten(RuntimeError):
+class RecordNotWritten(ToolError, RuntimeError):
     """A trace or audit record a read tool must leave could not be written, so the tool's result is
-    withheld."""
+    withheld. A ToolError, so its message reaches the caller although the server masks error details."""
 
 
 # Keyword-only: one argument per column of the trace row.

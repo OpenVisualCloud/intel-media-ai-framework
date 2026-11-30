@@ -321,13 +321,23 @@ class OperationFailure:
         Structural rather than typed, for the reason `CodedMediaError` is: these handlers also catch
         `OSError`, which declares no retryability at all, and anything that does not declare one
         keeps the retryable reading it had before.
+
+        **An `OSError`'s own text is never the message.** It names the absolute path inside the
+        container and the workspace layout behind it (`[Errno 28] No space left on device:
+        '/workspace/artifacts/...'`), which tells a caller about this deployment rather than about its
+        request. The artifact store's own errors carry fixed sentences and pass through.
         """
 
+        if message is None:
+            message = _ARTIFACT_OS_ERROR_MESSAGE if isinstance(error, OSError) else str(error)
         return cls.artifact_write_failed(
-            str(error) if message is None else message,
+            message,
             diagnostics,
             retryable=getattr(error, "retryable", True),
         )
+
+
+_ARTIFACT_OS_ERROR_MESSAGE = "The artifacts could not be written."
 
 
 class _Diagnostics(TypedDict):

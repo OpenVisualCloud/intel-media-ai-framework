@@ -12,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import yaml
+from psycopg.conninfo import make_conninfo
 
 from .contracts import CLASSIFICATIONS
 
@@ -165,6 +166,28 @@ def parse_classifications(raw: str, setting: str) -> tuple[str, ...]:
     return labels
 
 
+def parse_http_names(raw: str, setting: str) -> tuple[str, ...]:
+    """A comma-separated list of Host names or browser origins; empty is none. An empty entry or a bare
+    `*` is refused: either is a typo or a wish to switch the check off, and neither should do so silently."""
+    if not raw.strip():
+        return ()
+    entries = tuple(entry.strip() for entry in raw.split(","))
+    if not all(entries) or "*" in entries:
+        raise ValueError(f"{setting} must be a comma-separated list with no empty or `*` entry; got {raw!r}")
+    return tuple(dict.fromkeys(entries))
+
+
+# The DNS-rebinding defense: FastMCP's Host/Origin guard, in strict mode on every route. A request is
+# answered only when its Host names a loopback address, this machine's own hostname (the Compose service
+# name another container dials), the address the connection arrived on, or an entry here. Entries match
+# by name, whatever the port, so a remapped host port needs no entry; `name:port` is accepted and the
+# port ignored.
+HTTP_ALLOWED_HOSTS = parse_http_names(_get("SEARCH_MCP_HTTP_ALLOWED_HOSTS"), "SEARCH_MCP_HTTP_ALLOWED_HOSTS")
+# Browser origins, exact (`http://host:port`). Empty, the default, answers only a request with no Origin
+# (every server-side client), one from the same origin, or a loopback page calling a loopback name.
+HTTP_ALLOWED_ORIGINS = parse_http_names(_get("SEARCH_MCP_HTTP_ALLOWED_ORIGINS"), "SEARCH_MCP_HTTP_ALLOWED_ORIGINS")
+
+
 # The classifications search and retrieve_evidence return when a caller names none. Fail-closed:
 # confidential and restricted content is returned only to a caller that lists it explicitly.
 DEFAULT_ALLOWED_CLASSIFICATIONS = parse_classifications(
@@ -242,4 +265,12 @@ PIPELINE_VERSION = 2
 
 
 def pg_dsn() -> str:
-    return f"host={PG_HOST} port={PG_PORT} dbname={PG_DATABASE} user={PG_USER} password={PG_PASSWORD}"
+    """A libpq connection string; make_conninfo quotes each value, so none can inject parameters."""
+    return make_conninfo(
+        host=PG_HOST,
+        port=PG_PORT,
+        dbname=PG_DATABASE,
+        user=PG_USER,
+        password=PG_PASSWORD,
+        application_name="video-curation-search",
+    )

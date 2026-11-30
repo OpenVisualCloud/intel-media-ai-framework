@@ -194,3 +194,16 @@ def test_an_oserror_without_declared_retryability_keeps_the_retryable_reading() 
 
     assert failure.code == "ARTIFACT_WRITE_FAILED"
     assert failure.retryable is True
+
+
+def test_an_oserrors_own_text_never_becomes_the_callers_message() -> None:
+    """detect_objects, detect_video_events and transcribe_audio hand a bare `OSError` straight in, and its
+    text names the container path; the artifact store's own fixed sentences still pass through."""
+    leaked = OperationFailure.artifact_write_error(
+        OSError(28, "No space left on device", "/workspace/artifacts/detections/abc.json")
+    )
+    kept = OperationFailure.artifact_write_error(ArtifactStoreError("The artifacts could not be finalized."))
+
+    assert leaked.message == "The artifacts could not be written."
+    assert "/workspace" not in leaked.message
+    assert kept.message == "The artifacts could not be finalized."

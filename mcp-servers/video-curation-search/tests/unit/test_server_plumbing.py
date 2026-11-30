@@ -17,6 +17,7 @@ from typing import Any, cast
 import psycopg
 import pytest
 from fakes import FakeConnection
+from psycopg.conninfo import conninfo_to_dict
 
 from search import config, db, search_server, trace
 from search.search_server import health_check
@@ -287,6 +288,18 @@ def test_the_servers_pool_is_the_one_its_restart_tests_exercise_sized_from_confi
     assert type(db.pool) is db.SearchConnectionPool  # pylint: disable=unidiomatic-typecheck
     assert db.pool.conninfo == config.pg_dsn()
     assert (db.pool.min_size, db.pool.max_size) == (config.PG_POOL_MIN_SIZE, config.PG_POOL_MAX_SIZE)
+
+
+def test_the_connection_string_quotes_every_value_so_none_can_inject_parameters(monkeypatch):
+    """A password with spaces, quotes or backslashes stays one value instead of adding libpq parameters."""
+    password = "a b' sslmode=disable \\ host=evil"
+    monkeypatch.setattr(config, "PG_PASSWORD", password)
+    monkeypatch.setattr(config, "PG_HOST", "db host")
+    parsed = conninfo_to_dict(config.pg_dsn())
+    assert parsed["password"] == password
+    assert parsed["host"] == "db host"
+    assert parsed["application_name"] == "video-curation-search"
+    assert "sslmode" not in parsed
 
 
 async def test_a_trace_row_records_the_query_and_returns_its_id():

@@ -682,3 +682,23 @@ async def test_speech_in_a_language_not_accepted_is_skipped_naming_it(real_fusio
     assert (entry.status, entry.reason_code) == ("skipped", "language_not_accepted")
     assert "'fr'" in (entry.reason or "")
     assert written == []
+
+
+async def test_a_backend_failure_is_reported_without_the_backends_own_text(served):
+    """A database or gateway error names hosts, tables and values; the caller gets the reason code and a
+    fixed sentence, and the detail stays in the server's log."""
+
+    async def embed(texts, is_query=False):
+        return [RuntimeError("gateway http://10.0.0.7:4000 rejected key sk-123") for _ in texts]
+
+    served(ingest=_failing_ingest)
+    written = await INDEX_CHUNK(bundles=[{"case": "write_error", "at": "frame:frm_0"}], classification="public")
+    served(embed=embed)
+    embedded = await INDEX_CHUNK(bundles=[{"case": "ok", "at": "frame:frm_0"}], classification="public")
+
+    assert [(e.reason_code, e.reason) for e in written.results] == [
+        ("write_failed", "the moment could not be written; retry")
+    ]
+    assert [(e.reason_code, e.reason) for e in embedded.results] == [
+        ("embedding_failed", "embedding failed; retry this moment")
+    ]

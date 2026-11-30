@@ -13,7 +13,6 @@ dependencies = [
     "pillow==13.0.0",
     "fastapi==0.162.5",
     "uvicorn==0.54.0",
-    "requests==2.34.2",
 ]
 
 [dependency-groups]

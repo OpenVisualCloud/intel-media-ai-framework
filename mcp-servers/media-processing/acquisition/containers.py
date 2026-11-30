@@ -12,6 +12,7 @@ daemon.
 """
 
 import os
+import re
 import subprocess  # nosec B404 - runs docker with fixed argv lists, no shell
 from pathlib import Path
 
@@ -60,6 +61,15 @@ def engine_argv(recipe: AcquisitionRecipe) -> list[str]:
     interpreter = "python3" if script.endswith(".py") else "bash"
     substituted = [CONTAINER_MODELS_PATH if argument == MODELS_TOKEN else argument for argument in rest]
     return [interpreter, f"{CONTAINER_TOOLS}/{script}", *substituted]
+
+
+#: The `user:password@` of a URL, which a proxy variable may carry and a printed command must not.
+_URL_CREDENTIALS = re.compile(r"(?<=://)[^/@\s]+@")
+
+
+def printable_command(command: list[str]) -> str:
+    """`command` as one line for the log, with any credentials in a URL replaced by `***`."""
+    return " ".join(_URL_CREDENTIALS.sub("***@", argument) for argument in command)
 
 
 def forwarded_proxy_arguments() -> list[str]:
@@ -170,7 +180,7 @@ def export_candidate(recipe: AcquisitionRecipe, build_root: Path) -> Path:
     models_root.mkdir(parents=True, exist_ok=True)
     home_root.mkdir(parents=True, exist_ok=True)
     command = docker_export_command(recipe, build_root, pinned_compatibility().image, identity=container_identity())
-    print(f"exporting {recipe.profile_id}: {' '.join(command)}")
+    print(f"exporting {recipe.profile_id}: {printable_command(command)}")
     completed = run_in_named_container(command, name=export_container_name(recipe), timeout=EXPORT_TIMEOUT_SECONDS)
     if completed.returncode != 0:
         raise RuntimeError(f"{recipe.profile_id}: export failed with {completed.returncode}")

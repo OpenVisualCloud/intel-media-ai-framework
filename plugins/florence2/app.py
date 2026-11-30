@@ -8,7 +8,6 @@ for LiteLLM's openai/ provider to route to it.
 
 from __future__ import annotations
 
-import base64
 import concurrent.futures
 import contextlib
 import hashlib
@@ -23,12 +22,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
-import requests
 import torch
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from images import ImageRejected, check_pixels, decode_data_url
 from metrics import CONTENT_TYPE, Metrics
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from pool import announce_loaded, memory_available, memory_workers, parse_cpulist, wait_until_loaded, worker_cpus
 from pydantic import BaseModel
 from transformers import AutoProcessor, Florence2ForConditionalGeneration
@@ -119,15 +118,15 @@ class ChatCompletionRequest(BaseModel):
     messages: list[ChatMessage]
 
 
-def _load_image(url: str) -> Image.Image:
-    if url.startswith("data:"):
-        _, _, b64 = url.partition(",")
-        raw = base64.b64decode(b64)
-    else:
-        resp = requests.get(url, timeout=30)
-        resp.raise_for_status()
-        raw = resp.content
-    return Image.open(io.BytesIO(raw)).convert("RGB")
+def _load_image(url: object) -> Image.Image:
+    """The RGB image of a data: URL; remote URLs are refused, never fetched (see images.py)."""
+    raw = decode_data_url(url)
+    try:
+        image = Image.open(io.BytesIO(raw))
+        check_pixels(image.size)  # from the header, before the pixels are decoded
+        return image.convert("RGB")
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ImageRejected("image_url data is not a readable image") from exc
 
 
 NO_IMAGE_REPLY = "Florence-2 needs an image: send an image_url content part."
@@ -144,13 +143,20 @@ def _extract_image_and_task(messages: list[ChatMessage]) -> tuple[Image.Image | 
         for part in parts:
             part_type = part.get("type")
             if part_type == "image_url":
-                image = _load_image(part["image_url"]["url"])
+                image_url = part.get("image_url")
+                image = _load_image(image_url.get("url") if isinstance(image_url, dict) else image_url)
             elif part_type == "text":
                 text = part.get("text", "").strip()
                 if text.startswith("<") and ">" in text:
                     task = text
 
     return image, task
+
+
+@app.exception_handler(ImageRejected)
+async def image_rejected(_request: Request, exc: ImageRejected) -> JSONResponse:
+    """400 in OpenAI's error shape, so LiteLLM passes the reason on instead of retrying a server error."""
+    return JSONResponse({"error": {"message": str(exc), "type": "invalid_request_error"}}, status_code=400)
 
 
 @app.get("/health")
