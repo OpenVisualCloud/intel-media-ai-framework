@@ -98,19 +98,19 @@ them. The table shows who is responsible for each protection; the last column po
 
 ## 3. Assets
 
-| ID | Asset | Why it matters |
+| ID | Asset | Who should have access: processes, systems, users |
 |---|---|---|
-| A1 | Source media in the workspace (`inputs/`) | May be confidential or personal (faces, voices, screens, documents) |
-| A2 | Derived data: artifacts, captions, transcripts, detections, embeddings | Same sensitivity as the source media, in searchable form |
-| A3 | Search index integrity | Agents act on search results; a poisoned index misleads them |
-| A4 | Search traces and read audits | Hold query text that can reveal what users look for; kept indefinitely by default |
-| A5 | LiteLLM master key | Full control of the gateway: every model, key management, usage data |
-| A6 | PostgreSQL credentials (`postgres` superuser, `agentuser`) and data | Control over A2 to A4 and LiteLLM's own state |
-| A7 | Other secrets: Hugging Face token, Redis password, proxy credentials | Account abuse, lateral movement |
-| A8 | Model weights and model profiles | Tampered weights or loader code mean code execution or manipulated results |
-| A9 | Compute capacity (CPU, about 250 GB RAM) | Exhaustion takes the whole stack down |
-| A10 | The host: Docker daemon and the operator account | Membership of the `docker` group is equivalent to root |
-| A11 | Kubernetes credentials used by the control plane (Kubernetes profile) | May be powerful if a general-purpose kubeconfig is used |
+| A1 | Source media in the workspace (`inputs/`) | `media-processing` (read); trusted media contributors and operators (write) |
+| A2 | Derived data: artifacts, captions, transcripts, detections, embeddings | MCP servers and PostgreSQL (read/write); model services (transient inference); authorized MCP clients/agents (read) |
+| A3 | Search index integrity | `video-curation-search` and `media-curation` (write); operators (delete/reindex); authorized MCP clients/agents (read) |
+| A4 | Search traces and read audits | `video-curation-search` and PostgreSQL (write/purge); operators and auditors (read) |
+| A5 | LiteLLM master key | LiteLLM gateway and operators only (services should use scoped virtual keys) |
+| A6 | PostgreSQL credentials (`postgres` superuser, `agentuser`) and data | PostgreSQL and operators (superuser); `media-curation` and `video-curation-search` (`agentuser`); LiteLLM (its own DB role) |
+| A7 | Other secrets: Hugging Face token, Redis password, proxy credentials | Installer and model servers (HF token); LiteLLM and Redis (Redis password); Docker/installer (proxy); operators |
+| A8 | Model weights and model profiles | Installer and operators (write/verify); `media-processing`, vLLM, and Florence-2 (read) |
+| A9 | Compute capacity (CPU, about 250 GB RAM) | Stack containers and host OS; authorized operators and trusted MCP clients (within limits) |
+| A10 | The host: Docker daemon and the operator account | Dedicated host administrators/operators only (`docker` group and OS accounts) |
+| A11 | Kubernetes credentials used by the control plane (Kubernetes profile) | Control plane backend process (list-only kubeconfig) and cluster administrators |
 
 ## 4. Security objectives
 
@@ -133,11 +133,11 @@ threat model, and the corresponding system persona in a Media AI Framework deplo
 | ID | Adversary | Is in scope | System persona |
 |---|---|---|---|
 | ADV1 | Unprivileged Software Adversary - Malware | No | A non-operator OS user account or co-located low-privilege process running on the deployment host without stack operator or `docker`-group privileges |
-| ADV2 | Authorized Software Adversary | Partially | **In scope:** an authorized media contributor whose files reach workspace `inputs/`. **Out of scope:** an MCP client, agent or limited operator misusing the MCP tools or management UIs it is allowed to reach |
+| ADV2 | Authorized Software Adversary | Yes | **In scope:** an authorized media contributor whose files reach workspace `inputs/`. **Out of scope:** an MCP client, agent or limited operator misusing the MCP tools or management UIs it is allowed to reach |
 | ADV3 | Machine Learning Adversary | Yes | A malicious media content author or adversarial ML client whose media content (visible frame text, spoken audio) or inputs target the stack's VLM, ASR, OCR, detection, embedding, or reranking models |
 | ADV4 | System Software Adversary | No | A host root administrator, `docker`-group member, or hypervisor/virtualization administrator with full OS-level control of the host |
 | ADV5 | Network Adversary | Yes | A remote host or attacker on a shared LAN, flat lab network, cloud VPC, or external network, including a malicious web page opened in a browser on the host or on a workstation with forwarded ports |
-| ADV6 | Malicious Employee | Partially | **In scope:** a malicious or compromised upstream supplier or maintainer with write access to the Enterprise Agent Toolkit, container registries, model repositories, package feeds or installer download scripts, or a malicious contributor to this repository. **Out of scope:** an insider with access to the deployment host |
+| ADV6 | Malicious Employee | Yes | **In scope:** a malicious or compromised upstream supplier or maintainer with write access to the Enterprise Agent Toolkit, container registries, model repositories, package feeds or installer download scripts, or a malicious contributor to this repository. **Out of scope:** an insider with access to the deployment host |
 | ADV7 | Software Side-Channel/Covert-Channel Adversary | No | A co-resident tenant or network observer on shared hardware or infrastructure measuring microarchitectural, power, cache, or timing side channels |
 | ADV8 | Malicious Service Provider | No | An untrusted cloud, colocation, or infrastructure hosting provider operating the underlying server, VM, or Kubernetes cluster |
 | ADV9 | Startup Code/SMM Software Adversary | No | An untrusted platform firmware, BIOS/UEFI bootloader, or System Management Mode owner on the host machine |
@@ -219,19 +219,19 @@ the agent.
 
 ## 9. Attack surfaces
 
-"Depends on" shows what keeps each surface safe: the **Software**, your **Environment**, or **Both**.
+"Tests" summarises what should be tested to verify the controls on each surface.
 
-| ID | Surface | Domain | Exposure | Authentication | Depends on |
-|---|---|---|---|---|---|
-| AS1 | media-processing MCP endpoint (`/mcp`, `/health`) | TD6 | `127.0.0.1:8765` | None | Both: Host and Origin checks on `/mcp`; single-tenant host |
-| AS2 | media-curation MCP endpoint (`/mcp`, `/health`) | TD6 | `127.0.0.1:8766` | None | Both: Host and Origin checks; single-tenant host |
-| AS3 | video-curation-search MCP endpoint (`/mcp`, `/health`), including `index_chunk`, `delete_content`, `reindex`, `create_text_embedding` | TD6 | `127.0.0.1:8000` | None | Both: Host and Origin checks; single-tenant host, agent tool policy |
-| AS4 | Control plane, including its read-only proxy to LiteLLM and the Kubernetes API | TD5 | `127.0.0.1:8080` | **None** | Both: Host check, GET-only allowlisted proxy; SSH tunnels |
-| AS5 | Media parsers: GStreamer demuxers and decoders, MP4 and WAV header parsing | TD6 | Any file in `inputs/` | n/a | Both: confinement; trusted media intake |
-| AS6 | Model and OCR output returned in tool and search results | TD7 to TD4 | Every caption, transcript, OCR text and search hit | n/a | **Environment** (agent tool policy and human approval) |
-| AS7 | Workspace (`inputs/`, `artifacts/`) | TD8 | Host directory mounted into media-processing | File permissions | Both |
-| AS8 | Installation-time downloads: toolkit, container images, model weights, packages, installer scripts | TD0 | Every install and re-install | n/a | Both: pinning; image and model review |
-| AS9 | Secrets on disk and in container environments (shared `mcp-servers/.env`) | TD8 | See [security.md](security.md#4-secrets) | File mode `0600` (except `imf-proxy.conf`) | Both: file modes; host access control, encryption, backups |
+| ID | Surface | Domain | Exposure | Tests |
+|---|---|---|---|---|
+| AS1 | media-processing MCP endpoint (`/mcp`, `/health`) | TD6 | `127.0.0.1:8765` | Loopback binding; `Host`/`Origin` rejection on `/mcp`; 4 MiB body limit, timeouts, capacity gates, and input validation |
+| AS2 | media-curation MCP endpoint (`/mcp`, `/health`) | TD6 | `127.0.0.1:8766` | Loopback binding; `Host`/`Origin` checks on all routes; input/window-bound validation, masked errors, and schema checksum check |
+| AS3 | video-curation-search MCP endpoint (`/mcp`, `/health`), including `index_chunk`, `delete_content`, `reindex`, `create_text_embedding` | TD6 | `127.0.0.1:8000` | Loopback binding; `Host`/`Origin` checks on all routes; 4 MiB body limit, SQL injection, DB timeouts, classification filtering, and audit logging |
+| AS4 | Control plane, including its read-only proxy to LiteLLM and the Kubernetes API | TD5 | `127.0.0.1:8080` | Loopback binding and `Host` check; GET/HEAD-only and allowlisted proxy paths (no traversal); LiteLLM key absent from browser; list-only K8s RBAC |
+| AS5 | Media parsers: GStreamer demuxers and decoders, MP4 and WAV header parsing | TD6 | Any file in `inputs/` | Malformed/corrupt/oversized MP4, WAV, and video fuzzing; SHA-256 check, size cap, and container hardening (non-root, read-only rootfs, no caps) |
+| AS6 | Model and OCR output returned in tool and search results | TD7 to TD4 | Every caption, transcript, OCR text and search hit | Length limits, WebVTT escaping, and data-URI rejection; prompt-injection tests verifying adversarial text/speech cannot trigger unintended agent actions |
+| AS7 | Workspace (`inputs/`, `artifacts/`) | TD8 | Host directory mounted into media-processing | Path-traversal and symlink refusal (`inputs/` and `artifacts/`), exclusive artifact writes, host directory permissions (`0750`), and disk-usage limits |
+| AS8 | Installation-time downloads: toolkit, container images, model weights, packages, installer scripts | TD0 | Every install and re-install | Toolkit commit-pin check, hash-locked wheel/package and `yq` SHA-256 verification, model SHA-256 verification (`verify-models`), and Trivy scans |
+| AS9 | Secrets on disk and in container environments (shared `mcp-servers/.env`) | TD8 | Configuration files on disk | Mode `0600` on all secret files (including `postgres/init.sql` and `imf-proxy.conf`); no secrets in logs, errors, or browser output; scoped LiteLLM virtual keys |
 
 ## 10. Attack vectors and threats
 
