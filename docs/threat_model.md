@@ -3,6 +3,7 @@
 This document describes:
 
 - what the stack is built from;
+- how it applies core security design principles;
 - which assets and security objectives it protects;
 - which adversaries and trust domains it spans;
 - where it can be attacked, and how;
@@ -14,7 +15,7 @@ The model covers the single-host stack that [`installation.sh`](../installation.
 release; review it again when you upgrade, add components or change how the stack is reached.
 
 **Out of scope.** The following are not analysed here. They are controls **your environment** provides;
-[security.md](security.md) explains how, and [section 13](#13-environment-assumptions) lists them as assumptions:
+[security.md](security.md) explains how, and [section 14](#14-environment-assumptions) lists them as assumptions:
 
 - local users and processes on the deployment host (`ADV1`), and insiders with access to it (`ADV6` on the host):
   the host must be single-tenant;
@@ -30,17 +31,18 @@ release; review it again when you upgrade, add components or change how the stac
 
 1. [System overview](#1-system-overview)
 2. [Shared responsibility](#2-shared-responsibility)
-3. [Assets](#3-assets)
-4. [Security objectives](#4-security-objectives)
-5. [Adversaries](#5-adversaries)
-6. [Trust domains](#6-trust-domains)
-7. [Architecture diagram: trust domains, attack surfaces and attack vectors](#7-architecture-diagram)
-8. [Indirect prompt injection](#8-indirect-prompt-injection)
-9. [Attack surfaces](#9-attack-surfaces)
-10. [Attack vectors and threats](#10-attack-vectors-and-threats)
-11. [Built-in security controls](#11-built-in-security-controls)
-12. [Known limitations](#12-known-limitations)
-13. [Environment assumptions](#13-environment-assumptions)
+3. [Security principles](#3-security-principles)
+4. [Assets](#4-assets)
+5. [Security objectives](#5-security-objectives)
+6. [Adversaries](#6-adversaries)
+7. [Trust domains](#7-trust-domains)
+8. [Architecture diagram: trust domains, attack surfaces and attack vectors](#8-architecture-diagram)
+9. [Indirect prompt injection](#9-indirect-prompt-injection)
+10. [Attack surfaces](#10-attack-surfaces)
+11. [Attack vectors and threats](#11-attack-vectors-and-threats)
+12. [Built-in security controls](#12-built-in-security-controls)
+13. [Known limitations](#13-known-limitations)
+14. [Environment assumptions](#14-environment-assumptions)
 
 ## 1. System overview
 
@@ -85,18 +87,37 @@ them. The table shows who is responsible for each protection; the last column po
 | Who can reach vLLM (2080-2088), LiteLLM (4000) and Redis (6379) from the network | The toolkit binds them to all interfaces | **Host or network firewall** | [§3](security.md#3-network-exposure) |
 | Who can call the MCP servers and open the management UIs | Loopback binding; Host and Origin checks against web pages | **Single-tenant host**, OS account control, SSH tunnels | [§1](security.md#1-choose-and-prepare-the-host), [§3](security.md#3-network-exposure) |
 | Authentication of MCP clients, tenant and classification enforcement | Not provided | **Authenticating gateway**, trusted clients only | [§6](security.md#6-ai-agents-and-mcp-clients), [§9](security.md#9-kubernetes-deployments) |
-| What an AI agent does with search results, captions and OCR text | Bounds lengths; rejects embedded data URIs in `media-processing` captions and transcripts | **Agent configuration**: tool restrictions, human approval | [§6](security.md#6-ai-agents-and-mcp-clients); [section 8](#8-indirect-prompt-injection) |
+| What an AI agent does with search results, captions and OCR text | Bounds lengths; rejects embedded data URIs in `media-processing` captions and transcripts | **Agent configuration**: tool restrictions, human approval | [§6](security.md#6-ai-agents-and-mcp-clients); [section 9](#9-indirect-prompt-injection) |
 | Which media enters the workspace | Confines paths, verifies SHA-256, refuses symlinks and remote URLs | **Media intake process**, workspace permissions | [§7](security.md#7-media-and-data) |
 | Confidentiality of secrets on disk | Generates them; stores them with mode `0600` | **Host access control**, encrypted disks and backups | [§4](security.md#4-secrets) |
-| Integrity of downloaded images and models | Pinning and hash verification where listed in [section 11](#11-built-in-security-controls) | **Model and image selection**, internal mirrors, upgrade review | [§8](security.md#8-models-and-container-images) |
+| Integrity of downloaded images and models | Pinning and hash verification where listed in [section 12](#12-built-in-security-controls) | **Model and image selection**, internal mirrors, upgrade review | [§8](security.md#8-models-and-container-images) |
 | Data retention | Provides `delete_content` and a trace purge command | **Retention policy and schedule** | [§7](security.md#retention-and-deletion) |
 | Kubernetes exposure | `ClusterIP` services, hardened pods, no service-account token | **Cluster installation, gateway, NetworkPolicy, TLS, seccomp** | [§9](security.md#9-kubernetes-deployments) |
 | Transport encryption | Plain HTTP between components | **Host and network isolation**; TLS at your gateway | [§3](security.md#3-network-exposure), [§9](security.md#9-kubernetes-deployments) |
 
-[Section 10](#10-attack-vectors-and-threats) rates whether each attack vector depends on the **Software**, your
+[Section 11](#11-attack-vectors-and-threats) rates whether each attack vector depends on the **Software**, your
 **Environment**, or **Both**.
 
-## 3. Assets
+## 3. Security principles
+
+The table below summarises each security design principle, how it is satisfied by the stack's built-in controls
+together with the configuration and environment controls in [security.md](security.md), and any residual gap not
+eliminated by configuration or environment alone.
+
+| Principle | Definition | Application in this stack |
+|---|---|---|
+| Least Privilege | Minimize the access capabilities entities have to the system and to assets (non-root processes, scoped DB accounts, restricted inter-service paths) | MCP servers, control plane, and `pgvector-db` run non-root with read-only rootfs, all Linux capabilities dropped, and no K8s service-account token; MCP DB access uses `agentuser` (not `postgres` superuser), and optional pgAdmin can be disabled or restricted to a read-only role ([security.md §5](security.md#5-optional-management-tools-langflow-and-pgadmin)); control plane uses a list-only K8s ClusterRole and GET-only proxy ([§9](security.md#9-kubernetes-deployments)); scoped LiteLLM virtual keys replace the master key ([§4](security.md#replace-the-master-key-with-restricted-keys)); `docker` group, read-only HF token, `0750` workspace permissions, agent tool sets, and K8s `NetworkPolicies` are restricted per [security.md](security.md) ([§1](security.md#1-choose-and-prepare-the-host), [§2](security.md#2-run-the-installer-safely), [§6](security.md#6-ai-agents-and-mcp-clients), [§7](security.md#7-media-and-data), [§9](security.md#9-kubernetes-deployments)). **Residual gap (single-host Compose):** all three MCP containers share `mcp-servers/.env` (exposing `POSTGRES_PASSWORD` to `media-processing`) and join `agentic-net`; Kubernetes isolates Secrets per chart and restricts traffic with `NetworkPolicies` |
+| Complete Mediation / Authorization | Authenticate and authorize every call and interface, even inside internal or "secure" networks | LiteLLM enforces API/virtual keys, PostgreSQL and Redis enforce passwords, and MCP servers validate `Host` and `Origin` headers. On a single-host install, access is mediated by a dedicated single-tenant host, loopback bindings, firewalling ports 2080–2088, 4000, and 6379, SSH tunnels or an authenticating TLS reverse proxy, login on optional Langflow/pgAdmin, trusted MCP clients with narrow `DEFAULT_ALLOWED_CLASSIFICATIONS` and per-agent tool policies, and separate deployments per security domain ([security.md §1](security.md#1-choose-and-prepare-the-host), [§3](security.md#3-network-exposure), [§5](security.md#5-optional-management-tools-langflow-and-pgadmin), [§6](security.md#6-ai-agents-and-mcp-clients)). In Kubernetes, `ClusterIP` services sit behind an authenticating TLS gateway (OIDC/mTLS) and `NetworkPolicies` ([§9](security.md#9-kubernetes-deployments)) |
+| Fail Safely and Securely | Any failure mode should halt or reject safely rather than leave the system in an open or unknown state | Empty or wildcard (`*`) `Host` allowlists fail startup ([security.md §6](security.md#6-ai-agents-and-mcp-clients)); schema checksum mismatches block startup/init; `media-processing` refuses unverified SHA-256 hashes, symlinks, remote URLs, files over `MEDIA_MCP_MAX_SOURCE_BYTES` ([§7](security.md#7-media-and-data)), and capacity overload (refuse-not-queue); Florence-2 rejects non-`data:` URIs with HTTP 400 and caps payload/pixel sizes; `media-curation` and `video-curation-search` mask unexpected errors. **Residual gap:** `media-curation` has no configurable window-count or queue cap, so degenerate inputs (`interval_ns=1` / `keyframe_window_ns=1` or unknown duration) can exhaust memory and crash-loop (`AV4`) |
+| Default Must be Secure | Default configurations, deployments, and examples should ship with security enabled | MCP servers, PostgreSQL, Florence-2, and the control plane bind to `127.0.0.1`; browser `Origin` allowlists default to empty; Helm charts default to `ClusterIP` with hardened `securityContext` and no service-account token; generated secrets use mode `0600` (including `postgres/init.sql`); optional Langflow and pgAdmin are disabled unless opted in. Remaining evaluation defaults are hardened via [security.md](security.md) configuration and environment controls: firewalling toolkit ports 2080–2088, 4000, and 6379 ([§3](security.md#3-network-exposure)), scoped LiteLLM virtual keys and `0600` on `imf-proxy.conf` ([§4](security.md#4-secrets)), selecting models without `trust-remote-code` ([§8](security.md#8-models-and-container-images)), and setting an encrypted K8s `workspace.hostPath` ([§9](security.md#9-kubernetes-deployments)) |
+| Least Common Mechanism / Do Not Overload Interfaces | Keep interfaces simple and separate distinct authorization flows across different endpoints, processes, or containers | Processing (`media-processing`), orchestration (`media-curation`), search/indexing (`video-curation-search`), and monitoring (control plane) run in separate containers on separate ports; the control plane proxy is read-only. MCP client/gateway tool policies separate read-only tools (`search`, `retrieve_evidence`, `get_index_state`) from mutating tools (`index_chunk`, `delete_content`, `reindex`, `start_curation`, `cancel_curation_job`), and separate deployments isolate distinct security domains ([security.md §6](security.md#6-ai-agents-and-mcp-clients)). **Residual gap (single-host Compose):** MCP containers share `mcp-servers/.env` and `agentic-net` (Kubernetes isolates per-chart Secrets and enforces `NetworkPolicies`, [§9](security.md#9-kubernetes-deployments)) |
+| Separation of Duty | Separate security-sensitive and administrative functions into distinct modules, services, and flows | Read-only monitoring (control plane) is separated from data-plane MCP tools; schema setup runs in a separate one-shot container; optional admin tools (pgAdmin, Langflow) live in separate compose files and are kept stopped or behind separate logins ([security.md §5](security.md#5-optional-management-tools-langflow-and-pgadmin)); Kubernetes control-plane access uses a dedicated list-only ServiceAccount rather than an admin kubeconfig ([§9](security.md#9-kubernetes-deployments)); agent configuration separates readers from writers by withholding `index_chunk` from general agents and requiring human approval for `delete_content`, `reindex`, and high-impact tools ([§6](security.md#6-ai-agents-and-mcp-clients)) |
+| Simplicity or Economy of Mechanism / Keep it Simple | Minimize complexity and uncommon mechanisms to keep the design understandable, testable, and maintainable | Narrow tool schemas with named prompts (no free-form prompts); Florence-2 accepts `data:` URIs only with no outbound URL fetching; control-plane proxy uses fixed path allowlists and trimmed K8s responses; `media-processing` builds offline from one hash-locked wheelhouse. Native decoder (GStreamer/DL Streamer) and dependency complexity is contained through hardened containers, trusted media intake, host/stack patching, and internal mirrors with upgrade review ([security.md §1](security.md#1-choose-and-prepare-the-host), [§7](security.md#7-media-and-data), [§8](security.md#8-models-and-container-images), [§10](security.md#updates)) |
+| Defense in Depth | Layer multiple independent controls so that failure of a single control does not compromise the rest of the system | Media handling layers workspace confinement, `O_NOFOLLOW` opens, size caps, read-only snapshots, SHA-256 verification, hardened containers, trusted intake, and encrypted disks ([security.md §1](security.md#1-choose-and-prepare-the-host), [§7](security.md#7-media-and-data)); network access layers loopback binding, `Host`/`Origin` checks, host/network firewalls, outbound/IMDS restrictions, SSH tunnels or authenticating TLS gateways, and K8s `NetworkPolicies`/seccomp ([§3](security.md#3-network-exposure), [§9](security.md#9-kubernetes-deployments)); data and secret handling layers `0600` modes, scoped virtual keys, encrypted backups, parameterised SQL, `make_conninfo`, statement timeouts, audit tables, and log/port monitoring ([§4](security.md#4-secrets), [§10](security.md#monitoring)) |
+| Trust No One / Zero Trust | Treat all incoming data and connections as untrusted and validate at every boundary; never assume a network or upstream component is safe | `media-processing` treats workspace files as untrusted (`TD9`), verifies SHA-256 and file types, and sanitizes/bounds outputs (WebVTT escaping, data-URI rejection); `video-curation-search` parameterises all SQL and verifies schema checksums; builds pin and hash-verify dependencies and models, paired with pre-installed Docker/`uv`, internal mirrors, and image/model review ([security.md §2](security.md#2-run-the-installer-safely), [§8](security.md#8-models-and-container-images)); `index_chunk` is withheld from agents and indirect prompt injection (`AV3`) is mitigated via trusted media intake, system-prompt framing, tool restrictions, and human approval ([§6](security.md#6-ai-agents-and-mcp-clients), [§7](security.md#7-media-and-data)); network trust is removed via firewalls, authenticating TLS gateways, and `NetworkPolicies` ([§3](security.md#3-network-exposure), [§9](security.md#9-kubernetes-deployments)) |
+| Psychological Acceptability / Make it Easy for the User | Make security controls easy to deploy and maintain so operators reliably keep them enabled | `installation.sh`, `mcp-servers/up.sh`, and `deploy.sh` automate `0600` secret generation, `postgres/init.sql` restriction, loopback binding, hardened Helm deployment, and health verification; [security.md](security.md) provides copy-paste firewall, key-scoping, and trace-purge commands plus an end-to-end checklist ([§11](security.md#11-checklist)). **Residual gap:** firewalling toolkit ports, switching to scoped LiteLLM virtual keys, and scheduling trace/artifact retention remain manual post-install steps, and re-running `installation.sh` resets MCP LiteLLM keys back to the master key ([§10](security.md#what-a-re-run-of-installationsh-changes)) |
+
+## 4. Assets
 
 | ID | Asset | Who should have access: processes, systems, users |
 |---|---|---|
@@ -112,7 +133,7 @@ them. The table shows who is responsible for each protection; the last column po
 | A10 | The host: Docker daemon and the operator account | Dedicated host administrators/operators only (`docker` group and OS accounts) |
 | A11 | Kubernetes credentials used by the control plane (Kubernetes profile) | Control plane backend process (list-only kubeconfig) and cluster administrators |
 
-## 4. Security objectives
+## 5. Security objectives
 
 | ID | Security objective | Description | Protected assets |
 |---|---|---|---|
@@ -125,7 +146,7 @@ them. The table shows who is responsible for each protection; the last column po
 | SO7 | Service availability and resource bounds | Protect CPU, memory, storage, and database connection capacity from exhaustion or persistent denial of service | A9 |
 | SO8 | Accountability and data lifecycle control | Maintain accurate audit records for indexing, deletion, and search reads while enabling controlled retention and deletion of sensitive traces, jobs, and artifacts | A2, A4, A6 |
 
-## 5. Adversaries
+## 6. Adversaries
 
 The table lists the standard adversary classes evaluated for this stack, whether each class is in scope for this
 threat model, and the corresponding system persona in a Media AI Framework deployment.
@@ -150,23 +171,23 @@ Why some adversaries are out of scope:
 
 - **`ADV1`.** The MCP servers, the control plane and the optional management tools have no login and trust every
   connection on the host's loopback interface by design. The stack is meant for a single-tenant host, where every
-  local user and process belongs to its administrators ([assumption 1](#13-environment-assumptions)). Secret files
+  local user and process belongs to its administrators ([assumption 1](#14-environment-assumptions)). Secret files
   are still written with mode `0600` as defense in depth, but this model does not claim protection against local
   users.
 - **`ADV2` as an MCP client.** The stack has no authorization model to break: every client that reaches a server may
   call every tool, under one identity, and chooses its own tenant and classification. Deciding which clients may
-  connect and which tools each agent gets is the environment's job ([assumptions 4 and 5](#13-environment-assumptions)).
+  connect and which tools each agent gets is the environment's job ([assumptions 4 and 5](#14-environment-assumptions)).
   `ADV2` stays in scope as the source of media files, which the software must parse safely (`AV2`).
 - **`ADV6` as an insider on the host.** Someone with access to the deployment host is the operator (`TD2`, fully
   trusted) or a System Software Adversary (`ADV4`); controlling who that is belongs to the environment
-  ([assumption 1](#13-environment-assumptions)). `ADV6` stays in scope for the supply chain (`AV7`): the software
+  ([assumption 1](#14-environment-assumptions)). `ADV6` stays in scope for the supply chain (`AV7`): the software
   cannot control what suppliers or contributors do, but it pins and verifies what it downloads, and changes to this
   repository carry a DCO sign-off, are assigned to their CODEOWNERS for review, and run the CI lint, Trivy and test
   checks.
 - **`ADV4`, `ADV7`–`ADV13`** are outside the scope of this software stack and rely on host OS isolation, physical
   security, and infrastructure controls.
 
-## 6. Trust domains
+## 7. Trust domains
 
 A trust domain is a set of components that share one level of trust and one set of controls. Data or calls that
 cross from one domain to another cross a **trust boundary**, and that is where checks must happen. The last
@@ -186,7 +207,7 @@ column shows who secures each domain.
 | TD9 | Untrusted media content | The bytes of every input file, including text and speech inside it | **Untrusted** | Software (confinement, verification) and **Environment** (intake) |
 | TD10 | Kubernetes cluster (optional) | API server, Helm-deployed MCP servers, cluster backing services | Depends on cluster RBAC and network policy | **Environment** |
 
-## 7. Architecture diagram
+## 8. Architecture diagram
 
 <!-- Both diagrams are generated by images/diagrams.py; edit the script, run it, and commit the
      script with the SVG files. -->
@@ -206,7 +227,7 @@ column shows who secures each domain.
 | TD0 to TD2, TD8 | Code, images and weights into the host | Toolkit pinned to a revision; offline hash-locked wheels and digest-pinned base image for `media-processing`; hash-verified PyPI installs for other Python services; SHA-256 checks on `media-processing` models and on `yq` | Image and model review / mirrors: other images use version tags; three default `media-processing` models download via a container script before SHA-256 checks; installer pipes `uv`/`get.docker.com` scripts; model weights are not pinned to a revision |
 | Outside to TD10 | Network to Kubernetes services | `ClusterIP` services; hardened pod `securityContext`; no service-account token | Cluster hardening: authenticating ingress, NetworkPolicy, TLS |
 
-## 8. Indirect prompt injection
+## 9. Indirect prompt injection
 
 The risk most specific to this system is that **media content becomes agent instructions**. Text shown in a frame
 or spoken in the audio becomes a caption, an OCR result (`run_frame_ocr`) or a transcript. Captions and transcripts
@@ -217,7 +238,7 @@ the agent.
 
 ![Indirect prompt injection: from text in a video to an AI agent](images/threat_model_prompt_injection.svg)
 
-## 9. Attack surfaces
+## 10. Attack surfaces
 
 "Tests" summarises what should be tested to verify the controls on each surface.
 
@@ -233,10 +254,10 @@ the agent.
 | AS8 | Installation-time downloads: toolkit, container images, model weights, packages, installer scripts | TD0 | Every install and re-install | Toolkit commit-pin check, hash-locked wheel/package and `yq` SHA-256 verification, model SHA-256 verification (`verify-models`), and Trivy scans |
 | AS9 | Secrets on disk and in container environments (shared `mcp-servers/.env`) | TD8 | Configuration files on disk | Mode `0600` on all secret files (including `postgres/init.sql` and `imf-proxy.conf`); no secrets in logs, errors, or browser output; scoped LiteLLM virtual keys |
 
-## 10. Attack vectors and threats
+## 11. Attack vectors and threats
 
 Risk = likelihood × impact for the **default single-host install**, rated High (H), Medium (M) or Low (L), assuming
-the environment controls of [section 13](#13-environment-assumptions) that put adversaries out of scope. Each entry
+the environment controls of [section 14](#14-environment-assumptions) that put adversaries out of scope. Each entry
 in **Attack method** maps concrete attack techniques to STRIDE categories: **S** (Spoofing), **T** (Tampering),
 **R** (Repudiation), **I** (Information disclosure), **D** (Denial of service), and **E** (Elevation of privilege).
 
@@ -244,13 +265,33 @@ in **Attack method** maps concrete attack techniques to STRIDE categories: **S**
 |---|---|---|---|---|---|---|---|---|
 | AV1 | DNS rebinding against loopback services | ADV5 | AS1, AS2, AS3, AS4 | S: a web page in a browser on the host, or on a workstation with forwarded ports, rebinding its domain to `127.0.0.1` to call the unauthenticated MCP servers or the control plane; T: invoking indexing and deletion tools to alter the search index; I: invoking search and media-processing tools to read indexed content or workspace data; D: invoking expensive tools to consume host resources | Host allowlist and no allowed browser origins by default on all three MCP servers (every route on `media-curation` and `video-curation-search`, `/mcp` on `media-processing`); Vite's Host check on the control plane | Keep the allowlists narrow; do not publish the control plane through the `edge` profile, which rewrites `Host` | Software | L |
 | AV2 | Malicious media file | ADV2 | AS5, AS7 | E: exploiting a demuxer or decoder bug to gain code execution inside `media-processing`, then using what that container can reach (`AV6`) | Workspace confinement, SHA-256 check, non-root user, read-only root file system, all capabilities dropped, no privilege escalation | Trusted media intake; patch the host; seccomp in Kubernetes | Both | M |
-| AV3 | Indirect prompt injection | ADV3 | AS6 | T: planting instructions in visible frame text (captions or `run_frame_ocr`) or spoken audio that are indexed or returned verbatim to callers; E: hijacking an AI agent's control flow so it executes unintended or destructive actions ([section 8](#8-indirect-prompt-injection)) | Callers cannot send free-form prompts; length limits; data-URI rejection on `media-processing` captions and transcripts (not on OCR or direct `index_chunk` inputs) | Agent tool restrictions and human approval for destructive actions; trusted media intake | **Environment** | **H** |
+| AV3 | Indirect prompt injection | ADV3 | AS6 | T: planting instructions in visible frame text (captions or `run_frame_ocr`) or spoken audio that are indexed or returned verbatim to callers; E: hijacking an AI agent's control flow so it executes unintended or destructive actions ([section 9](#9-indirect-prompt-injection)) | Callers cannot send free-form prompts; length limits; data-URI rejection on `media-processing` captions and transcripts (not on OCR or direct `index_chunk` inputs) | Agent tool restrictions and human approval for destructive actions; trusted media intake | **Environment** | **H** |
 | AV4 | Resource exhaustion through a hijacked agent | ADV3 (through AV3) | AS1, AS2, AS3 | D: passing `interval_ns=1`/`keyframe_window_ns=1` or unknown-duration inputs to `media-curation` to allocate billions of windows in RAM and crash-loop on lease expiry (persistent poison-pill DoS; no queue cap); running unbounded `reindex`/`index_chunk` calls; abusing ungated `list_workspace_inputs`, ~3× RAM clip rewrites in `mp4_timestamps`, and unchecked `detect_video_events`/`track_objects` envelopes | 4 MiB MCP body limit (`AS1`, `AS3`); per-tool timeouts (`AS1` except listing); three capacity gates (`AS1` except listing); count limits; DB statement timeout | Agent tool policy; disk and memory monitoring; artifact clean-up | Both | M |
 | AV5 | Control-plane misuse | ADV5 | AS4 | I: reading LiteLLM status, model inventory, and Kubernetes cluster metadata through the unauthenticated control plane when it is reached through a forwarded port, the `edge` profile or a reverse proxy; E: abusing overly broad LiteLLM or kubeconfig credentials supplied to the control plane | GET-only proxy with path allowlists; trimmed Kubernetes responses; key never sent to the browser | Dedicated read-only kubeconfig; restricted LiteLLM key; authenticating TLS reverse proxy if exposed | Both | M |
 | AV6 | Secret theft after a container compromise | After AV2 | AS9 | I: reading `POSTGRES_PASSWORD` and the LiteLLM keys from the shared `mcp-servers/.env` inside any MCP container, and reaching vLLM directly on `agentic-net`; E: reusing the LiteLLM master key or database passwords for full gateway or database control; T: modifying `agentdb` with the shared `agentuser` credentials | Secret files mode `0600`, including the toolkit's `postgres/init.sql`; key kept server-side in the control plane; parameterised SQL | Scoped LiteLLM virtual keys; encrypted disks and backups | Both | M |
 | AV7 | Supply-chain compromise | ADV6 | AS8 | T: tampering with upstream toolkit code, version-tagged container images, unpinned model weights, or piped `uv`/`get.docker.com`/`dlstreamer_samples` download scripts; E: gaining code execution via unverified installer scripts, compromised upstream download scripts, or models that need `trust-remote-code` | Toolkit pinned to a revision; offline hash-locked wheels and digest-pinned base image for `media-processing`; hash-verified online PyPI installs for other Python services; SHA-256 verified `media-processing` models (HTTPS allowlist for direct/derived profiles); SHA-256 verified `yq` | Review and mirror images and models; pre-install Docker and `uv`; choose models without remote code | Both | M |
 
-## 11. Built-in security controls
+### Threat matrix
+
+The matrix maps each asset ([section 4](#4-assets)) against each attack surface ([section 10](#10-attack-surfaces)),
+listing the applicable attack vectors (`AV1`–`AV7`) at each intersection (`—` indicates no direct attack vector in
+scope).
+
+| Asset | AS1 | AS2 | AS3 | AS4 | AS5 | AS6 | AS7 | AS8 | AS9 |
+|---|---|---|---|---|---|---|---|---|---|
+| **A1** Source media (`inputs/`) | AV1 | AV1 | — | — | AV2 | — | AV2 | — | — |
+| **A2** Derived data | AV1 | AV1 | AV1 | — | AV2 | AV3 | AV2 | — | AV6 |
+| **A3** Search index integrity | — | AV1 | AV1 | — | — | AV3 | — | — | AV6 |
+| **A4** Search traces and read audits | — | — | — | — | — | — | — | — | AV6 |
+| **A5** LiteLLM master key | — | — | — | AV1, AV5 | — | — | — | — | AV6 |
+| **A6** PostgreSQL credentials and data | — | — | — | — | — | — | — | — | AV6 |
+| **A7** Other secrets (HF, Redis, proxy) | — | — | — | — | — | — | — | AV7 | AV6 |
+| **A8** Model weights and profiles | — | — | — | — | — | — | — | AV7 | — |
+| **A9** Compute capacity | AV1, AV4 | AV1, AV4 | AV1, AV4 | — | — | — | — | — | AV6 |
+| **A10** Host (Docker daemon, operator) | — | — | — | — | AV2 | — | — | AV7 | — |
+| **A11** Kubernetes credentials (control plane) | — | — | — | AV1, AV5 | — | — | — | — | — |
+
+## 12. Built-in security controls
 
 The software provides the following controls. Keep them in place: do not edit the compose files or charts in ways
 that remove them.
@@ -305,7 +346,7 @@ that remove them.
 - **Kubernetes defaults.** `ClusterIP` services for both charts, no service-account token in the pods, and a
   kubeconfig written with mode `0600` by `media-processing/deploy.sh --install-cluster`.
 
-## 12. Known limitations
+## 13. Known limitations
 
 These are properties of this release that you cannot change through configuration alone. Each has a compensating
 control in [security.md](security.md).
@@ -324,7 +365,7 @@ control in [security.md](security.md).
 | Nothing is deleted automatically | Traces, audits, job rows and artifacts accumulate | Retention policy and scheduled clean-up |
 | Most container images use version tags, and models are not pinned to a revision | A changed upstream image or model is picked up on the next install | Internal mirror; review before re-installing |
 
-## 13. Environment assumptions
+## 14. Environment assumptions
 
 The stack is secure only while these hold. Each is a control **you** provide; [security.md](security.md) explains
 how.
