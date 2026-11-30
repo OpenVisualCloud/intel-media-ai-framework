@@ -272,7 +272,10 @@ def build_server(
             caption=(
                 None
                 if configuration.inference_endpoint is None
-                else CaptionDependencies(endpoint=configuration.inference_endpoint)
+                else CaptionDependencies(
+                    endpoint=configuration.inference_endpoint,
+                    concurrency=configuration.caption_concurrency,
+                )
             ),
             frame_ocr=frame_ocr_dependencies(installed, configuration.inference_threads),
             tracking=tracking_dependencies(installed, configuration, tracking),

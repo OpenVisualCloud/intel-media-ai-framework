@@ -64,6 +64,9 @@
 #                       fails every call, so this is asked for rather than guessed. Check a candidate
 #                       with `make probe-inference` before deploying.
 #   INFERENCE_TRANSCRIBE_MODEL Model id for `transcribe_audio`. Optional beside the two above.
+#   MEDIA_MCP_CAPTION_CONCURRENCY Images of one `caption_image` call sent to the endpoint at once
+#                       (default: 32, as in the IMF compose file; set 1 for an endpoint that serves
+#                       one request at a time).
 #   SKIP_VERIFY         Set to "true" to skip the post-install `tools/list` check.
 #   WORKSPACE_HOST_PATH Host directory backing the workspace hostPath volume (default:
 #                       /tmp/media-ai-framework-media-processing-workspace) — copy video files
@@ -101,6 +104,7 @@ INFERENCE_API_KEY="${INFERENCE_API_KEY:-}"
 INFERENCE_BASE_URL="${INFERENCE_BASE_URL:-}"
 INFERENCE_VISION_MODEL="${INFERENCE_VISION_MODEL:-}"
 INFERENCE_TRANSCRIBE_MODEL="${INFERENCE_TRANSCRIBE_MODEL:-}"
+MEDIA_MCP_CAPTION_CONCURRENCY="${MEDIA_MCP_CAPTION_CONCURRENCY:-32}"
 WORKSPACE_HOST_PATH="${WORKSPACE_HOST_PATH:-/tmp/media-ai-framework-media-processing-workspace}"
 
 # ---------------------------------------------------------------------------
@@ -581,7 +585,7 @@ env:
     value: "${pod_no_proxy}"
 EOF
 
-# Appended rather than embedded, because these three lines are present or absent together and an
+# Appended rather than embedded, because these lines are present or absent together and an
 # unconfigured endpoint must leave no MEDIA_MCP_INFERENCE_* variable behind at all.
 if [[ "${inference_configured}" == "true" ]]; then
   cat >> "${tmp_values}" <<EOF
@@ -589,6 +593,8 @@ if [[ "${inference_configured}" == "true" ]]; then
     value: "${INFERENCE_BASE_URL}"
   - name: MEDIA_MCP_INFERENCE_VISION_MODEL
     value: "${INFERENCE_VISION_MODEL}"
+  - name: MEDIA_MCP_CAPTION_CONCURRENCY
+    value: "${MEDIA_MCP_CAPTION_CONCURRENCY}"
 EOF
   if [[ -n "${INFERENCE_TRANSCRIBE_MODEL}" ]]; then
     cat >> "${tmp_values}" <<EOF

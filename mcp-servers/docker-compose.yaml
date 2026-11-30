@@ -131,6 +131,12 @@ services:
       MEDIA_MCP_TRANSPORT: http
       MEDIA_MCP_HTTP_HOST: 0.0.0.0
       MEDIA_MCP_HTTP_PORT: "8765"
+      # CPU threads for the detection model (role:count[,role:count]).
+      MEDIA_MCP_INFERENCE_THREADS: "${MEDIA_MCP_INFERENCE_THREADS:-object_detection:16}"
+      # Images of one caption_image call in flight at once. The default captioner, the Florence-2 server,
+      # runs one worker process per 4 of its CPUs; 32 keeps up to 16 workers busy, each with its next
+      # image already waiting.
+      MEDIA_MCP_CAPTION_CONCURRENCY: ${MEDIA_MCP_CAPTION_CONCURRENCY:-32}
       # No MEDIA_MCP_HTTP_ALLOWED_HOSTS: the server defaults it to its own hostname above plus the
       # loopback pair, all at the port below. Publishing on a *different* host port is the one case
       # that still needs the list, because the Host header carries that port. No command either: the

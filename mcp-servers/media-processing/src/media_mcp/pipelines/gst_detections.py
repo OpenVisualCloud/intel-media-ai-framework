@@ -9,9 +9,15 @@ Two consequences for what completion means here, and both are the opposite of th
 of stream is ordinary success**, because a still ends after one frame; the frame-searching graph treats
 it as the failure it is there. And **there is no seek**, so the requested-time vocabulary has no meaning
 for an input that is one instant by construction.
+
+**One detection graph per call, not per image.** Every image of a call goes through one `appsrc`
+pipeline, so `gvadetect` loads and compiles the network once per call. Measured on 8 cores of the
+pinned image with the committed detector: the per-image graph spent about 0.33 s of every image
+loading and compiling the model for about 6 ms of inference, so a 32-image call took about 10.5 s;
+one graph for the whole call takes about 0.6 s and returns the same detections.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from time import monotonic_ns
 from typing import Any
@@ -27,6 +33,7 @@ from media_mcp.pipelines.detections import (
     ImageDetectionError,
 )
 from media_mcp.pipelines.gst_graph import (
+    CONSUME_AGAIN,
     READ_THE_BUS,
     Consumption,
     GraphDiagnostics,
@@ -49,7 +56,7 @@ from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
 #: The element set, asserted as lineage in the recipe that reproduces it. `jpegdec` replaces the whole
 #: demux-and-parse head a video graph needs.
 DETECT_ELEMENTS = (
-    "filesrc",
+    "appsrc",
     "jpegdec",
     "videoconvert",
     "capsfilter",
@@ -60,6 +67,14 @@ DETECT_ELEMENTS = (
 CROP_ELEMENTS = ("filesrc", "jpegdec", "videoconvert", "videocrop", "jpegenc", "filesink")
 
 _METADATA_ERROR_MESSAGE = "The inference metadata is unavailable."
+#: The images' synthetic spacing on the graph's timeline. Each image is stamped with its own index
+#: times this, which is how an output is joined back to the image it came from.
+IMAGE_PERIOD_NS = 1_000_000_000
+#: Outputs the sink holds before it blocks the graph. This, not the feed, bounds the decoded frames
+#: held at once: every compressed image of a call (at most `MAX_IMAGES_PER_REQUEST`) is pushed up
+#: front, because `jpegdec` drops a JPEG it cannot decode without a word on the bus, and a feed that
+#: waited for answers would then wait for the deadline instead of the short end of stream.
+MAX_UNREAD_OUTPUTS = 5
 
 #: The profile value meaning "name no pre-processing backend and let the element choose". Held here
 #: rather than inline because it is the one spelling that must *not* reach the element.
@@ -68,7 +83,7 @@ AUTOMATIC_PREPROCESSING = "auto"
 _DETECT_GRAPH = GraphSpec(
     name="image-object-detection",
     elements=(
-        ("source", "filesrc"),
+        ("source", "appsrc"),
         ("decoder", "jpegdec"),
         ("convert", "videoconvert"),
         ("caps", "capsfilter"),
@@ -163,31 +178,51 @@ def _diagnostics(deadline_message: str, *, model_stage: bool) -> GraphDiagnostic
     )
 
 
-class _DetectOneImage:
-    """Pulls the single decoded frame and reads what the detector attached to it."""
+class _DetectImages:
+    """Feeds every image of one call through one detector and reads what it attached to each.
+
+    The images are pushed as whole JPEGs into `appsrc`, each stamped with its index on a synthetic
+    timeline (`IMAGE_PERIOD_NS`), and every output is joined back to its image by that timestamp
+    rather than by arrival order. A frame the graph drops, repeats, or reorders is therefore refused
+    as an unreadable result instead of being reported against the wrong image.
+    """
 
     #: The pull is what waits, so the runner reads the bus without blocking.
     waits_for_output = True
 
     def __init__(
         self,
-        image_path: Path,
+        image_paths: Sequence[Path],
         detector: DetectorSpec,
         video_frame: Callable[[Any], Any],
         inference_threads: InferenceThreads = InferenceThreads(),
+        read_bytes: Callable[[Path], bytes] = Path.read_bytes,
     ) -> None:
-        self._image_path = image_path
+        if not image_paths:
+            raise ValueError("a detection run needs at least one image")
+        self._image_paths = tuple(image_paths)
         self._detector = detector
         self._video_frame = video_frame
         self._inference_threads = inference_threads
+        self._read_bytes = read_bytes
+        self._gst: Any = None
+        self._source: Any = None
         self._sink: Any = None
-        self._buffer: Any = None
-        self.width = 0
-        self.height = 0
-        self.detections: tuple[DetectedObject, ...] = ()
+        self._pushed = 0
+        self._ended = False
+        self._refused = False
+        self._analyses: dict[int, tuple[int, int, tuple[DetectedObject, ...]]] = {}
+
+    @property
+    def analyses(self) -> tuple[tuple[int, int, tuple[DetectedObject, ...]], ...]:
+        """Width, height, and detections of every image, in request order. Complete after `finish`."""
+        return tuple(self._analyses[index] for index in range(len(self._image_paths)))
 
     def configure(self, gst: Any, elements: dict[str, Any]) -> None:
-        elements["source"].set_property("location", str(self._image_path))
+        source = elements["source"]
+        # Whole JPEG images, one per buffer; `jpegdec` parses each itself.
+        source.set_property("caps", gst.Caps.from_string("image/jpeg"))
+        source.set_property("format", gst.Format.TIME)
         # **Load-bearing, and measured.** Without an explicit output format the decoder's I420 reaches
         # `gvadetect` unchanged, and on a width that is not 4-aligned the detector returns an *empty*
         # result rather than an error: 1280x434 found seven vehicles and a 1278x434 crop of the same
@@ -211,8 +246,12 @@ class _DetectOneImage:
         # Without this an image with no detection posts nothing, and "found nothing" becomes
         # indistinguishable from a broken profile.
         elements["metadata"].set_property("add-empty-results", True)
+        # **Not asynchronous, or the graph never starts**, exactly as in `run_frame_ocr`'s recogniser:
+        # nothing reaches the sink until this operation pushes the first image, which it does from
+        # `consume`, and an asynchronous sink would hold the state wait for a pre-roll buffer first.
+        elements["sink"].set_property("async", False)
         elements["sink"].set_property("sync", False)
-        elements["sink"].set_property("max-buffers", 4)
+        elements["sink"].set_property("max-buffers", MAX_UNREAD_OUTPUTS)
         elements["sink"].set_property("drop", False)
 
     def _configure_post_processing(self, detector: Any) -> None:
@@ -240,57 +279,101 @@ class _DetectOneImage:
             detector.set_property("pre-process-backend", self._detector.preprocessing_backend)
 
     def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
+        self._gst = gst
+        self._source = elements["source"]
         self._sink = elements["sink"]
 
     def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
-        """Never: the whole input is one instant."""
+        """Never: every input is one instant."""
         return None
 
     def reset(self) -> None:
         """Unreachable: nothing accumulates, because there is no seek to invalidate it."""
 
     def consume(self, slice_ns: int) -> Consumption:
+        if self._refused:
+            # The bus was read after the refusal and held no error to report in its place.
+            raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", "The image pipeline refused an image.")
+        self._feed()
+        if self._refused:
+            return READ_THE_BUS
         sample = self._sink.emit("try-pull-sample", slice_ns)
         if sample is None:
             return READ_THE_BUS
-        self._buffer = sample.get_buffer()
-        self._read_geometry(sample)
-        return completed_with("eos")
+        self._read(sample)
+        if len(self._analyses) == len(self._image_paths):
+            return completed_with("eos")
+        return CONSUME_AGAIN
 
-    def _read_geometry(self, sample: Any) -> None:
-        """The analysed image's own pixel size, from the negotiated caps rather than from a request."""
+    def _feed(self) -> None:
+        """Push every image, then end the stream, so an image that never comes back ends it short."""
+        count = len(self._image_paths)
+        while self._pushed < count:
+            if not self._push(self._pushed):
+                # Flushing or stopped, usually because an element already posted the real error.
+                self._refused = True
+                return
+            self._pushed += 1
+        if not self._ended:
+            self._source.emit("end-of-stream")
+            self._ended = True
+
+    def _push(self, index: int) -> bool:
+        gst = self._gst
+        try:
+            payload = self._read_bytes(self._image_paths[index])
+        except OSError as error:
+            raise ImageDetectionError("UNSUPPORTED_MEDIA", "The image could not be read.") from error
+        buffer = gst.Buffer.new_wrapped(payload)
+        buffer.pts = index * IMAGE_PERIOD_NS
+        buffer.duration = IMAGE_PERIOD_NS
+        return bool(self._source.emit("push-buffer", buffer) == gst.FlowReturn.OK)
+
+    def _read(self, sample: Any) -> None:
+        """Join one output to its image by timestamp, and read its geometry and detections."""
+        buffer = sample.get_buffer()
+        index, remainder = divmod(int(buffer.pts), IMAGE_PERIOD_NS)
+        if remainder or not 0 <= index < len(self._image_paths) or index in self._analyses:
+            raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", _METADATA_ERROR_MESSAGE)
+        # The analysed image's own pixel size, from the negotiated caps rather than from a request.
         structure = sample.get_caps().get_structure(0)
-        self.width = int(structure.get_value("width"))
-        self.height = int(structure.get_value("height"))
+        width = int(structure.get_value("width"))
+        height = int(structure.get_value("height"))
+        try:
+            frames = parse_frames(self._video_frame(buffer).messages())
+        except (KeyError, RuntimeError, TypeError, ValueError, ValidationError) as error:
+            raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", _METADATA_ERROR_MESSAGE) from error
+        self._analyses[index] = (
+            width,
+            height,
+            tuple(
+                DetectedObject(
+                    label=item.detection.label,
+                    label_id=item.detection.label_id,
+                    confidence=item.detection.confidence,
+                    x_min=item.detection.bounding_box.x_min,
+                    y_min=item.detection.bounding_box.y_min,
+                    x_max=item.detection.bounding_box.x_max,
+                    y_max=item.detection.bounding_box.y_max,
+                )
+                for frame in frames
+                for item in frame.objects
+            ),
+        )
 
     def end_of_stream(self) -> None:
-        """A still that produced no frame at all is an image this runtime cannot decode."""
-        if self._buffer is None:
+        """The stream ended before every image came back: one of them is not decodable here."""
+        if len(self._analyses) != len(self._image_paths):
             raise ImageDetectionError("UNSUPPORTED_MEDIA", "The image produced no decodable frame.")
 
     def finish(self) -> None:
-        """Read the metadata, now that the pipeline has stopped and it is safe to."""
-        try:
-            messages = self._video_frame(self._buffer).messages()
-            frames = parse_frames(messages)
-        except (KeyError, RuntimeError, TypeError, ValueError, ValidationError) as error:
-            raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", _METADATA_ERROR_MESSAGE) from error
-        self.detections = tuple(
-            DetectedObject(
-                label=item.detection.label,
-                label_id=item.detection.label_id,
-                confidence=item.detection.confidence,
-                x_min=item.detection.bounding_box.x_min,
-                y_min=item.detection.bounding_box.y_min,
-                x_max=item.detection.bounding_box.x_max,
-                y_max=item.detection.bounding_box.y_max,
-            )
-            for frame in frames
-            for item in frame.objects
-        )
+        """Every image has an answer, or the run is not a result."""
+        if len(self._analyses) != len(self._image_paths):
+            raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", _METADATA_ERROR_MESSAGE)
 
     def release(self) -> None:
-        self._buffer = None
+        self._gst = None
+        self._source = None
         self._sink = None
 
 
@@ -387,10 +470,20 @@ class GstImageDetector:
         return self._inference_threads
 
     async def detect(self, image_path: Path, detector: DetectorSpec, timeout_seconds: float) -> ImageAnalysis:
+        (analysis,) = await self.detect_many((image_path,), detector, timeout_seconds)
+        return analysis
+
+    async def detect_many(
+        self,
+        image_paths: Sequence[Path],
+        detector: DetectorSpec,
+        timeout_seconds: float,
+    ) -> tuple[ImageAnalysis, ...]:
+        """Every image through one graph, so the model is loaded and compiled once for the set."""
         interruptions: list[ImageDetectionCancelled] = []
         return await run_native(
             self._detect_sync,
-            image_path,
+            tuple(image_paths),
             detector,
             timeout_seconds,
             interruptions=interruptions,
@@ -402,11 +495,11 @@ class GstImageDetector:
 
     def _detect_sync(
         self,
-        image_path: Path,
+        image_paths: tuple[Path, ...],
         detector: DetectorSpec,
         timeout_seconds: float,
         interruptions: list[ImageDetectionCancelled],
-    ) -> ImageAnalysis:
+    ) -> tuple[ImageAnalysis, ...]:
         initialize_gst()
         # Imported here, on the native thread and after initialize_gst(); each gi.require_version must
         # precede the module it versions.
@@ -418,7 +511,7 @@ class GstImageDetector:
         import gstgva
         from gi.repository import Gst
 
-        operation = _DetectOneImage(image_path, detector, gstgva.VideoFrame, self._inference_threads)
+        operation = _DetectImages(image_paths, detector, gstgva.VideoFrame, self._inference_threads)
         outcome = self._detect.run(
             Gst,
             operation,
@@ -426,12 +519,15 @@ class GstImageDetector:
             timeout_seconds=timeout_seconds,
             interruptions=interruptions,
         )
-        return ImageAnalysis(
-            detections=operation.detections,
-            width=operation.width,
-            height=operation.height,
-            bus_outcome=outcome.bus_outcome,
-            pipeline_final_state=outcome.pipeline_final_state,
+        return tuple(
+            ImageAnalysis(
+                detections=detections,
+                width=width,
+                height=height,
+                bus_outcome=outcome.bus_outcome,
+                pipeline_final_state=outcome.pipeline_final_state,
+            )
+            for width, height, detections in operation.analyses
         )
 
     def _crop_sync(

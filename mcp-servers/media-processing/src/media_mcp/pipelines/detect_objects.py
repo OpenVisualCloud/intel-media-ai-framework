@@ -59,6 +59,7 @@ from media_mcp.pipelines.detections import (
     ImageDetectionCancelled,
     ImageDetectionError,
     ImageDetector,
+    detect_images,
 )
 from media_mcp.pipelines.models import (
     ModelProfileError,
@@ -244,9 +245,16 @@ class DetectObjectsService:
 
     async def _analyse(self, run: _Run, execution: ExecutionRef, started_ns: int) -> DetectObjectsResult:
         detector = self._detector_spec(run.profile)
-        analyses = []
-        for image in run.images:
-            analyses.append(await self._detector.detect(image.path, detector, run.remaining_seconds()))
+        # One batch for the whole set where the adapter offers it: the model is then loaded and
+        # compiled once per call rather than once per image, which was nearly all of the time.
+        analyses = list(
+            await detect_images(
+                self._detector,
+                [image.path for image in run.images],
+                detector,
+                run.remaining_seconds,
+            )
+        )
         retained = tuple(self._retained(analysis, run.request.options.min_confidence) for analysis in analyses)
         self._refuse_unreportable(analyses, retained, run.request.options.publish_crops)
         crops = await self._publish_crops(run, retained)

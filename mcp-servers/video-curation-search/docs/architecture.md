@@ -350,7 +350,8 @@ Only text reaches the embedding index, so anything that must be findable ends up
 in `fused_text`. `fuse.py` sections a frame or event chunk's text by what
 produced it, so a caption's prose and a detector's label list stay
 distinguishable rather than concatenated into one undifferentiated blob:
-caption and region-caption descriptions under a `Visible:` label, and
+caption and region-caption descriptions under a `Visible:` label (an identical
+description joined once, though every observation stays in the descriptor), and
 **detected object labels** under an `Objects:` label (deduplicated in
 first-seen order - a frame with several boxes of the same label is one fact,
 and repeating the word would skew both the vector and the full-text rank). A

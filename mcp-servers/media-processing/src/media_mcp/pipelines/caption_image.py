@@ -28,8 +28,9 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import cast
 
-from anyio import current_time, fail_after, to_thread
+from anyio import CancelScope, create_task_group, current_time, fail_after, to_thread
 
 from media_mcp.artifacts.read import ResolvedArtifact, WorkspaceArtifactReader
 from media_mcp.contracts.caption import (
@@ -111,6 +112,8 @@ class CaptionDependencies:
     endpoint: InferenceEndpoint
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient
     artifact_reader: WorkspaceArtifactReader = field(default_factory=WorkspaceArtifactReader)
+    #: Images of one batch in flight to the endpoint at once (`MEDIA_MCP_CAPTION_CONCURRENCY`).
+    concurrency: int = 1
 
 
 @dataclass(frozen=True)
@@ -254,6 +257,13 @@ def _batch_failure(failures: Sequence[StructuredError], image_count: int, *, any
         message=message,
         retryable=all(failure.retryable for failure in failures),
     )
+
+
+def _fails_the_call(reply: VisionResult | BaseException | None) -> bool:
+    """A deadline, or an error that is not the endpoint's answer for this one image."""
+    if isinstance(reply, InferenceFailure):
+        return reply.code == DEADLINE_EXCEEDED
+    return isinstance(reply, BaseException)
 
 
 class CaptionImageService:
@@ -414,7 +424,11 @@ class CaptionImageService:
         )
 
     async def _observations(self, run: _Run) -> tuple[list[FrameObservation], list[VisionResult]]:
-        """One call per image, in submitted order, under one client and one shared budget.
+        """One call per image under one client and one shared budget, results judged in submitted order.
+
+        Up to `concurrency` calls are in flight at once; with the default of 1 they go one after another
+        as before. Every reply is then validated in submitted order, so the budget rule sees the same
+        sequence whatever order the replies arrived in.
 
         The list returned is always the full submitted length: a failed image is appended in place
         rather than skipped, because omitting it would shift every later index and a caller indexing
@@ -423,22 +437,81 @@ class CaptionImageService:
         observations: list[FrameObservation] = []
         answers: list[VisionResult] = []
         described: list[str] = []
+        pairs = list(zip(run.images, run.request.images, strict=True))
         async with self._caption.open_client(self._caption.endpoint) as client:
-            for index, (image, submitted) in enumerate(zip(run.images, run.request.images, strict=True)):
-                try:
-                    answer = await self._describe(client, run, image, submitted)
-                    description = _usable_description(answer.text, described)
-                except InferenceFailure as failure:
-                    if failure.code == DEADLINE_EXCEEDED:
-                        # Ours, not this image's: the budget is gone, so the remaining images cannot be
-                        # called either and no result may claim to describe them.
-                        raise
-                    observations.append(_failed_observation(image, submitted.region, failure))
-                    continue
-                described.append(description)
-                answers.append(answer)
-                observations.append(_observation(index, image, submitted.region, description))
+            replies = await self._replies(client, run, pairs)
+        for index, ((image, submitted), reply) in enumerate(zip(pairs, replies, strict=True)):
+            try:
+                if isinstance(reply, BaseException):
+                    raise reply
+                answer = reply
+                description = _usable_description(answer.text, described)
+            except InferenceFailure as failure:
+                if failure.code == DEADLINE_EXCEEDED:
+                    # Ours, not this image's: the budget is gone, so the remaining images cannot be
+                    # called either and no result may claim to describe them.
+                    raise
+                observations.append(_failed_observation(image, submitted.region, failure))
+                continue
+            described.append(description)
+            answers.append(answer)
+            observations.append(_observation(index, image, submitted.region, description))
         return observations, answers
+
+    async def _replies(
+        self,
+        client: HttpInferenceClient,
+        run: _Run,
+        pairs: list[tuple[ResolvedArtifact, CaptionImageRef]],
+    ) -> list[VisionResult | BaseException]:
+        """Each image's reply or its `InferenceFailure`, in submitted order.
+
+        Images are sent in submitted order, at most `concurrency` at once; at the default of 1 that is
+        one after another. A failure that fails the whole call (a deadline, or an error that is not an
+        `InferenceFailure`) decides it: no later image is sent, and calls still open for later images
+        are cancelled. Calls for earlier images are left to finish, because one of them may fail the
+        call first, and the first such failure **in submitted order** is raised, so the error reported
+        does not depend on which reply arrived first.
+        """
+        replies: list[VisionResult | BaseException | None] = [None] * len(pairs)
+        open_calls: dict[int, CancelScope] = {}
+        decided = len(pairs)
+        pending = iter(enumerate(pairs))
+
+        async def worker() -> None:
+            nonlocal decided
+            for index, (image, submitted) in pending:
+                if index > decided:
+                    return
+                scope = open_calls[index] = CancelScope()
+                with scope:
+                    replies[index] = await self._reply(client, run, image, submitted)
+                del open_calls[index]
+                if index < decided and _fails_the_call(replies[index]):
+                    decided = index
+                    for later, call in open_calls.items():
+                        if later > index:
+                            call.cancel()
+
+        async with create_task_group() as group:
+            for _ in range(min(max(self._caption.concurrency, 1), len(pairs))):
+                group.start_soon(worker)
+        if decided < len(pairs):
+            raise cast(BaseException, replies[decided])
+        # Nothing decided the call, so nothing was cancelled and every image has its reply.
+        return cast(list[VisionResult | BaseException], replies)
+
+    async def _reply(
+        self,
+        client: HttpInferenceClient,
+        run: _Run,
+        image: ResolvedArtifact,
+        submitted: CaptionImageRef,
+    ) -> VisionResult | BaseException:
+        try:
+            return await self._describe(client, run, image, submitted)
+        except Exception as error:  # pylint: disable=broad-exception-caught  # raised in submitted order by `_replies`
+            return error
 
     async def _describe(
         self,

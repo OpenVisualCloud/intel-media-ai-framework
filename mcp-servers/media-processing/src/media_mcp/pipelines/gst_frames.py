@@ -63,6 +63,7 @@ from media_mcp.pipelines.gst_support import (
 from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
 
 MAX_JPEG_BYTES = 2 * 1024 * 1024
+NO_FRAME_DURATIONS = "The video stream does not provide frame durations."
 
 _STATE_WAIT = StateWaitDiagnostics(
     error_type=FrameSamplingError,
@@ -160,6 +161,8 @@ class _FrameCapture:
         self._sink: Any = None
         self._tracker = FrameTimestampTracker()
         self.decoded_frame_count = 0
+        #: Decoded frames a mode's own filter dropped before encoding; still decoded, so still counted.
+        self.dropped_before_encode_count = 0
         self.selected: list[SampledFrameOutput] = []
         self.truncated = False
 
@@ -231,7 +234,7 @@ class _FrameCapture:
         source_pts_ns = int(buffer.pts)
         source_duration_ns = None if buffer.duration == gst.CLOCK_TIME_NONE else int(buffer.duration)
         if source_duration_ns is None or source_duration_ns <= 0:
-            raise FrameSamplingError("UNSUPPORTED_MEDIA", "The video stream does not provide frame durations.")
+            raise FrameSamplingError("UNSUPPORTED_MEDIA", NO_FRAME_DURATIONS)
         if not self._tracker.observe(source_pts_ns, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT)):
             raise FrameSamplingError("UNSUPPORTED_MEDIA", TIMESTAMP_DISCONTINUITY)
         return source_pts_ns, source_duration_ns
@@ -290,6 +293,89 @@ class _IntervalFrameCapture(_FrameCapture):
         super().__init__(source_path, output_paths, selection, output_width, output_height)
         self._targets_ns = selection.targets_ns
         self._target_index = 0
+        # The pre-encode filter's own view: which target the next kept frame must satisfy, and
+        # whether a buffer has passed since the last segment (one always passes, to pre-roll on).
+        self._admit_index = 0
+        self._passed_since_segment = False
+        # A dropped frame never reaches the sink's timing checks, so the filter applies the same
+        # checks to every frame it sees and records the first refusal for the pumping thread to raise.
+        self._filter_tracker = FrameTimestampTracker()
+        self._timing_refused: str | None = None
+
+    def consume(self, slice_ns: int) -> Consumption:
+        self._raise_if_timing_refused()
+        return super().consume(slice_ns)
+
+    def _raise_if_timing_refused(self) -> None:
+        if self._timing_refused is not None:
+            raise FrameSamplingError("UNSUPPORTED_MEDIA", self._timing_refused)
+
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
+        """Drop the frames no target needs before they are scaled and encoded.
+
+        Selection below reads encoded bytes, so without this every decoded frame was scaled and
+        JPEG-encoded and most were thrown away: at 1 fps from a 24 fps source, 23 encodes of 24 were
+        waste (measured on a 1920x800 H.264 source, 181 s: 44 s with every frame encoded, 4 s with
+        the unneeded ones dropped first). The filter sits on `scale`'s sink pad, downstream of the
+        seek gate on `convert`, so a frame is never dropped and counted twice.
+        """
+        super().attach(gst, elements, lifecycle)
+        pad = elements["scale"].get_static_pad("sink")
+        lifecycle.track_probe(
+            pad,
+            pad.add_probe(
+                gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_DOWNSTREAM | gst.PadProbeType.EVENT_FLUSH,
+                self._before_encode,
+            ),
+        )
+
+    def _before_encode(self, _pad: Any, info: Any) -> Any:
+        """Pass a decoded frame only when the sink side could keep it or must see it.
+
+        Runs on the streaming thread, so it decides and counts and never raises. It passes the first
+        buffer after every segment (pre-roll, and the first frame after the seek), any buffer without
+        a timestamp and any at or past the range end (the sink side owns refusing or ignoring those),
+        and the first frame at or after each target, which is exactly what `_select` keeps.
+
+        **It applies the sink's timing rules to every frame it sees**, dropped or not: a repeated or
+        out-of-order timestamp, or a missing duration, on a dropped frame would otherwise go unrefused.
+
+        **The seek's flush restarts it.** Pre-roll decodes from the start of the source before the
+        seek and the flush discards what it decoded, so a target a pre-roll frame satisfied here must
+        be satisfied again by the frame decoded after the seek; without the restart that frame would
+        be dropped and the sink side would keep a later one for the target.
+        """
+        gst = self._gst
+        if not info.type & gst.PadProbeType.BUFFER:
+            event = info.get_event()
+            if event is not None and event.type == gst.EventType.FLUSH_STOP:
+                self._admit_index = 0
+                self._passed_since_segment = False
+                self._filter_tracker = FrameTimestampTracker()
+            elif event is not None and event.type == gst.EventType.SEGMENT:
+                self._passed_since_segment = False
+            return gst.PadProbeReturn.OK
+        buffer = info.get_buffer()
+        if buffer is None or buffer.pts == gst.CLOCK_TIME_NONE:
+            return gst.PadProbeReturn.OK
+        pts_ns = int(buffer.pts)
+        # The sink side would have refused such a frame; record why, and pass it and every later one
+        # so nothing past the break is decided on timing already known to be unusable.
+        if self._timing_refused is None and (buffer.duration == gst.CLOCK_TIME_NONE or int(buffer.duration) <= 0):
+            self._timing_refused = NO_FRAME_DURATIONS
+        if not self._filter_tracker.observe(pts_ns, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT)):
+            self._timing_refused = self._timing_refused or TIMESTAMP_DISCONTINUITY
+        if self._timing_refused is not None:
+            return gst.PadProbeReturn.OK
+        needed = self._admit_index < len(self._targets_ns) and pts_ns >= self._targets_ns[self._admit_index]
+        while self._admit_index < len(self._targets_ns) and pts_ns >= self._targets_ns[self._admit_index]:
+            self._admit_index += 1
+        first = not self._passed_since_segment
+        self._passed_since_segment = True
+        if needed or first or pts_ns >= self._range_end_ns:
+            return gst.PadProbeReturn.OK
+        self.dropped_before_encode_count += 1
+        return gst.PadProbeReturn.DROP
 
     def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
         """Write this frame once per target it satisfied.
@@ -310,6 +396,7 @@ class _IntervalFrameCapture(_FrameCapture):
             self._target_index += 1
 
     def finish(self) -> None:
+        self._raise_if_timing_refused()
         if self._target_index != len(self._targets_ns):
             raise FrameSamplingError(
                 "FRAME_NOT_FOUND",
@@ -543,8 +630,11 @@ class GstFrameSampler(FrameSampler):
         )
         return FrameSampling(
             frames=tuple(capture.selected),
-            # The seek's gate dropped the lead's frames before the appsink could count them.
-            decoded_frame_count=capture.decoded_frame_count + outcome.dropped_before_start_count,
+            # The seek's gate dropped the lead's frames, and interval mode's filter the unneeded ones,
+            # before the appsink could count them.
+            decoded_frame_count=capture.decoded_frame_count
+            + capture.dropped_before_encode_count
+            + outcome.dropped_before_start_count,
             bus_outcome=outcome.bus_outcome,
             pipeline_final_state=outcome.pipeline_final_state,
             gstreamer_version=outcome.gstreamer_version,

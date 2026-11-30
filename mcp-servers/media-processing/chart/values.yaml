@@ -155,6 +155,11 @@ env:
     value: "127.0.0.1:8765,localhost:8765"
   - name: MEDIA_MCP_SOURCE_STAGING_ROOT
     value: "/staging"
+  # Images of one caption_image call sent to the vision endpoint at once; the server's own default is 1.
+  # 32 as in the IMF compose file, which media-curation's default of 64 images per call is sized for.
+  # Unused until an endpoint is configured, and 1 is the value for one that serves a request at a time.
+  - name: MEDIA_MCP_CAPTION_CONCURRENCY
+    value: "32"
   - name: http_proxy
     value: ""
   - name: https_proxy

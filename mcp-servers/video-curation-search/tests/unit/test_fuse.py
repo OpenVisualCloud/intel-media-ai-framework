@@ -586,6 +586,23 @@ def test_a_region_observation_becomes_a_region_caption_after_the_whole_image_one
     )
 
 
+def test_a_region_caption_identical_to_the_whole_image_one_is_fused_once():
+    box = {"x_min": 0.1, "y_min": 0.2, "x_max": 0.4, "y_max": 0.6}
+    text = "A man in a red jacket stands beside a parked van."
+    bundle = _frame_bundle(
+        frame_caption=caption_result(
+            observation(_FRAME_IMAGE, text, 0),
+            observation(_FRAME_IMAGE, text, 1, region=box),
+            observation(_FRAME_IMAGE, text, 2, region=box),
+        )
+    )
+
+    result = fuse_chunk(bundle)
+
+    assert result["fused_caption"] == f"Visible: {text}"
+    assert len(result["descriptor"]["captions"]) == 3  # every observation is still recorded
+
+
 def test_every_caption_carries_the_lineage_of_the_call_that_produced_it():
     (record,) = fuse_chunk(_frame_bundle())["descriptor"]["captions"]
 

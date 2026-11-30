@@ -8,6 +8,7 @@ The normalized box is the public shape's, not a pixel centre-form like the event
 detector reads the same `gvametaconvert` JSON in both cases and only one of the two needs converting.
 """
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -104,3 +105,40 @@ class ImageDetector(Protocol):
     async def crop(self, request: CropRequest, timeout_seconds: float) -> None:
         """Write one JPEG crop. Called only when a request asked for crops."""
         ...
+
+
+class BatchImageDetector(ImageDetector, Protocol):
+    """A detector that analyses a whole set at once, loading its model once for the set.
+
+    Optional on purpose: a detector offering only `detect` is still served, one image at a time, so
+    the batch path is a property of the adapter rather than something every double must restate.
+    """
+
+    async def detect_many(
+        self,
+        image_paths: Sequence[Path],
+        detector: DetectorSpec,
+        timeout_seconds: float,
+    ) -> tuple[ImageAnalysis, ...]:
+        """One analysis per path, in the order given."""
+        ...
+
+
+async def detect_images(
+    image_detector: ImageDetector,
+    image_paths: Sequence[Path],
+    detector: DetectorSpec,
+    remaining_seconds: Callable[[], float],
+) -> tuple[ImageAnalysis, ...]:
+    """Every image's analysis, in order: in one batch where the detector offers one.
+
+    The budget is read once for a batch and before each image otherwise, so either way no image is
+    started with more time than the call has left.
+    """
+    detect_many = getattr(image_detector, "detect_many", None)
+    if detect_many is None:
+        return tuple([await image_detector.detect(path, detector, remaining_seconds()) for path in image_paths])
+    analyses = tuple(await detect_many(tuple(image_paths), detector, remaining_seconds()))
+    if len(analyses) != len(image_paths):
+        raise ImageDetectionError("MODEL_PROFILE_UNAVAILABLE", "The inference metadata is unavailable.")
+    return analyses

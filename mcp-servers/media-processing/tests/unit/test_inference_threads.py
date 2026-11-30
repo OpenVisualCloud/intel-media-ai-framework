@@ -22,7 +22,7 @@ from media_mcp.composition import detection_dependencies, installed_profiles
 from media_mcp.configuration import ServerConfiguration
 from media_mcp.pipelines.detections import DetectorSpec
 from media_mcp.pipelines.events import AnalysisProfile
-from media_mcp.pipelines.gst_detections import GstImageDetector, _DetectOneImage
+from media_mcp.pipelines.gst_detections import GstImageDetector, _DetectImages
 from media_mcp.pipelines.gst_events import GstVideoEventAnalyzer, _EventFrameAnalysis
 from media_mcp.pipelines.gst_support import (
     INFERENCE_ROLES,
@@ -45,13 +45,13 @@ class _RecordingElement:
         self.properties[name] = value
 
 
-_FAKE_GST = SimpleNamespace(Caps=SimpleNamespace(from_string=lambda text: text))
+_FAKE_GST = SimpleNamespace(Caps=SimpleNamespace(from_string=lambda text: text), Format=SimpleNamespace(TIME="time"))
 
 
 def _configured_image_detector(threads: InferenceThreads) -> _RecordingElement:
     elements = {name: _RecordingElement() for name in ("source", "caps", "detect", "metadata", "sink")}
-    _DetectOneImage(
-        Path("/images/frame-1.jpg"),
+    _DetectImages(
+        (Path("/images/frame-1.jpg"),),
         DetectorSpec(
             network_path=Path("/models/detector.xml"),
             model_proc_path=None,

@@ -1055,3 +1055,47 @@ async def test_a_callers_own_cancel_during_native_work_stays_a_cancellation(tmp_
     assert cancelled, "the caller's cancellation must propagate, not become a failure"
     replay = await service.detect(_request(context, [image], key="cancelled"))
     assert replay.status == "cancelled" and replay.error is not None and replay.error.code is None
+
+
+@pytest.mark.anyio
+async def test_a_batch_capable_detector_analyses_the_whole_set_in_one_request(tmp_path) -> None:
+    """One model load per call: the adapter is handed every image at once, in request order, and
+    each answer lands on its own image."""
+
+    class BatchingDetector(StubImageDetector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.batches: list[tuple[Path, ...]] = []
+
+        async def detect_many(self, image_paths, detector, timeout_seconds):
+            self.batches.append(tuple(image_paths))
+            return tuple(
+                ImageAnalysis(
+                    detections=(DetectedObject("rim", 1, 0.9 - index / 10, 0.1, 0.1, 0.2, 0.2),),
+                    width=100 + index,
+                    height=50,
+                    bus_outcome="eos",
+                    pipeline_final_state="NULL",
+                )
+                for index in range(len(image_paths))
+            )
+
+    context = _context(tmp_path)
+    store = WorkspaceArtifactStore()
+    images = [
+        await _publish_frame(store, context, name=f"frame{index}", payload=b"\xff\xd8\xff-%d" % index)
+        for index in range(3)
+    ]
+    detector = BatchingDetector()
+
+    result = await _service(context, StubProfileResolver(tmp_path), detector).detect(
+        _request(context, images, key="batch")
+    )
+
+    assert result.status == "ok", result.error
+    assert len(detector.batches) == 1
+    assert len(detector.batches[0]) == 3
+    assert detector.detect_calls == []
+    assert result.data is not None
+    assert [image.width for image in result.data.images] == [100, 101, 102]
+    assert [image.artifact_uri for image in result.data.images] == [image.artifact_uri for image in images]

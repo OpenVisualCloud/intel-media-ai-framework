@@ -51,6 +51,7 @@ MAX_SOURCE_BYTES = "MEDIA_MCP_MAX_SOURCE_BYTES"
 MODEL_CACHE_ROOT = "MEDIA_MCP_MODEL_CACHE_ROOT"
 OPERATOR_PROFILE_ROOT = "MEDIA_MCP_OPERATOR_PROFILE_ROOT"
 MEDIA_CAPACITY = "MEDIA_MCP_MEDIA_CAPACITY"
+CAPTION_CONCURRENCY = "MEDIA_MCP_CAPTION_CONCURRENCY"
 IDEMPOTENCY_RETENTION_SECONDS = "MEDIA_MCP_IDEMPOTENCY_RETENTION_SECONDS"
 IDEMPOTENCY_MAX_RECORDS = "MEDIA_MCP_IDEMPOTENCY_MAX_RECORDS"
 INFERENCE_THREADS = "MEDIA_MCP_INFERENCE_THREADS"
@@ -123,6 +124,9 @@ class ServerConfiguration:
     # How many media operations run at once on this server. One per deployment rather than per
     # tool, because every pipeline-starting tool admits through the same gate.
     media_capacity: int
+    # How many images of one caption_image call are in flight to the vision endpoint at once. 1, the
+    # default, sends them one after another; more lets a batching or replicated endpoint work in parallel.
+    caption_concurrency: int
     # How long a terminal result replays after its last use, and how many are kept at once.
     idempotency_retention_seconds: float
     idempotency_max_records: int
@@ -154,6 +158,7 @@ class ServerConfiguration:
                 environment, model_cache_root=model_cache_root, workspace_root=workspace_root
             ),
             media_capacity=_positive_integer(environment, MEDIA_CAPACITY) or DEFAULT_MEDIA_CAPACITY,
+            caption_concurrency=_positive_integer(environment, CAPTION_CONCURRENCY) or 1,
             idempotency_retention_seconds=_positive_number(environment, IDEMPOTENCY_RETENTION_SECONDS)
             or DEFAULT_RETENTION_SECONDS,
             idempotency_max_records=_positive_integer(environment, IDEMPOTENCY_MAX_RECORDS)

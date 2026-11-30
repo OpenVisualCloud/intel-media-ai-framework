@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from media_mcp.pipelines.detections import DetectorSpec
-from media_mcp.pipelines.gst_detections import _DetectOneImage
+from media_mcp.pipelines.gst_detections import _DetectImages
 
 _ELEMENT_NAMES = ("source", "caps", "detect", "metadata", "sink")
 
@@ -46,8 +46,14 @@ def _spec(*, preprocessing_backend: str = "auto", model_proc_path: Path | None =
 def _configured_detector(spec: DetectorSpec) -> _RecordingElement:
     """The `gvadetect` element after `configure`, with a fake toolkit handle for the caps string."""
     elements = {name: _RecordingElement() for name in _ELEMENT_NAMES}
-    operation = _DetectOneImage(Path("/images/frame-1.jpg"), spec, video_frame=lambda _buffer: None)
-    operation.configure(SimpleNamespace(Caps=SimpleNamespace(from_string=lambda text: text)), elements)
+    operation = _DetectImages((Path("/images/frame-1.jpg"),), spec, video_frame=lambda _buffer: None)
+    operation.configure(
+        SimpleNamespace(
+            Caps=SimpleNamespace(from_string=lambda text: text),
+            Format=SimpleNamespace(TIME="time"),
+        ),
+        elements,
+    )
     return elements["detect"]
 
 

@@ -403,6 +403,63 @@ async def test_detection_survives_a_width_that_is_not_stride_aligned(tmp_path) -
     assert expected["required_label"] in {detection.label for detection in image.detections}
 
 
+def _images_request(context, images, key: str) -> DetectObjectsRequest:
+    """A request over several published images (`(uri, sha256)` pairs), in that order."""
+    return DetectObjectsRequest.model_validate(
+        {
+            "workspace_id": context.workspace_handle.workspace_id,
+            "idempotency_key": key,
+            "images": [{"artifact_uri": uri, "expected_sha256": digest} for uri, digest in images],
+            "options": {"detection_profile_id": PROFILE_ID, "detection_profile_version": 1},
+            "execution": {"timeout_seconds": 120},
+        }
+    )
+
+
+def _answer(image) -> tuple:
+    """What one image's analysis says, without the per-call detection identifiers."""
+    return (
+        image.width,
+        image.height,
+        [detection.model_dump(exclude={"detection_id", "crop_artifact_id"}) for detection in image.detections],
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_one_call_over_images_of_different_sizes_answers_each_as_a_call_of_its_own(tmp_path) -> None:
+    """One graph serves the whole call, so its caps renegotiate whenever the image size changes.
+
+    `detect_objects` is public, and a caller may mix a sampled frame with crops of it. Each image of a
+    mixed call must come back with its own pixel size and exactly the detections a call over that image
+    alone returns; the order goes large, small, smaller-or-other, large, so the size changes both ways.
+    """
+    _, context, digest = _workspace(tmp_path)
+    frame = await _publish_one_frame(context, digest)
+    service = _detect_service(context)
+    cropped = await service.detect(_request(context, frame, key="mixed-crops", publish_crops=True))
+    assert cropped.status == "ok", cropped.error
+    assert len(cropped.artifacts) >= 2, "the fixture yields several crops"
+    images = [(frame.artifact.uri, frame.artifact.sha256)]
+    images += [(artifact.uri, artifact.sha256) for artifact in cropped.artifacts[:2]]
+    images.append(images[0])
+
+    alone = []
+    for index, image in enumerate(images[:3]):
+        result = await service.detect(_images_request(context, [image], key=f"alone-{index}"))
+        assert result.status == "ok", result.error
+        assert result.data is not None
+        alone.append(_answer(result.data.images[0]))
+    mixed = await service.detect(_images_request(context, images, key="mixed"))
+
+    assert len({(width, height) for width, height, _ in alone}) == 3, f"three sizes are needed, got {alone}"
+    assert mixed.status == "ok", mixed.error
+    assert mixed.data is not None
+    assert [image.artifact_uri for image in mixed.data.images] == [uri for uri, _ in images]
+    assert [_answer(image) for image in mixed.data.images] == [*alone, alone[0]]
+    assert alone[0][2], "the frame's own detections are what the comparison stands on"
+
+
 def test_the_recorded_expectation_agrees_with_the_committed_profile() -> None:
     """The premise every assertion above rests on, checked rather than asserted in a comment.
 

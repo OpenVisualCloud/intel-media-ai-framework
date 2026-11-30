@@ -13,6 +13,7 @@ anything a caller says.
 
 # pylint: disable=duplicate-code  # the workspace/source test helpers deliberately mirror the sibling protocol test's
 
+import base64
 import json
 from pathlib import PurePosixPath
 
@@ -750,3 +751,212 @@ async def test_maps_endpoint_timeout_cancellation_and_errors(tmp_path) -> None:
     assert replayed.error is not None
     assert replayed.error.code is None
     assert replayed.data is None
+
+
+class _ConcurrentGateway(_Gateway):
+    """Answers each image with a caption naming that image, later images first, and counts how many
+    calls were in flight at once — so a test can see both the bound and that order was restored."""
+
+    def __init__(self, *, concurrency: int, failing: set[str] | None = None, description: str | None = None) -> None:
+        super().__init__()
+        self.concurrency = concurrency
+        self.failing = failing or set()
+        self.description = description
+        self.in_flight = 0
+        self.max_in_flight = 0
+
+    def dependencies(self) -> CaptionDependencies:
+        return CaptionDependencies(endpoint=self.endpoint, open_client=self.open_client, concurrency=self.concurrency)
+
+    def open_client(self, endpoint: InferenceEndpoint) -> HttpInferenceClient:
+        self.clients_opened += 1
+
+        async def answer(request: httpx2.Request) -> httpx2.Response:
+            self.requests.append(request)
+            url = json.loads(request.content)["messages"][0]["content"][1]["image_url"]["url"]
+            name = base64.b64decode(url.partition(",")[2]).removeprefix(JPEG_BYTES).decode()
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            # Later frames answer sooner, so replies arrive in the reverse of the submitted order.
+            await anyio.sleep(0.01 * (10 - int(name[-2:])))
+            self.in_flight -= 1
+            if name in self.failing:
+                return httpx2.Response(429, headers={"retry-after": "30"}, json={"error": "busy"})
+            return httpx2.Response(200, json=_reply(self.description or f"The frame {name}."))
+
+        return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(answer))
+
+
+def _frame_name(request: httpx2.Request) -> str:
+    url = json.loads(request.content)["messages"][0]["content"][1]["image_url"]["url"]
+    return base64.b64decode(url.partition(",")[2]).removeprefix(JPEG_BYTES).decode()
+
+
+class _ScriptedGateway(_Gateway):
+    """Answers each frame as scripted: after a delay, with a caption, an expired read, or an error
+    that is not the endpoint's; a frame with no script never answers. Records which frames were sent
+    and which calls were still open when the batch ended."""
+
+    def __init__(self, *, concurrency: int, script: dict[str, tuple[float, str]]) -> None:
+        super().__init__()
+        self.concurrency = concurrency
+        self.script = script
+        self.sent: list[str] = []
+        self.abandoned: list[str] = []
+
+    def dependencies(self) -> CaptionDependencies:
+        return CaptionDependencies(endpoint=self.endpoint, open_client=self.open_client, concurrency=self.concurrency)
+
+    def open_client(self, endpoint: InferenceEndpoint) -> HttpInferenceClient:
+        self.clients_opened += 1
+
+        async def answer(request: httpx2.Request) -> httpx2.Response:
+            name = _frame_name(request)
+            self.sent.append(name)
+            delay, outcome = self.script.get(name, (float("inf"), "never"))
+            try:
+                await anyio.sleep(delay)
+            except anyio.get_cancelled_exc_class():
+                self.abandoned.append(name)
+                raise
+            if outcome == "timeout":
+                raise httpx2.ReadTimeout("the read timed out", request=request)
+            if outcome == "broken":
+                raise ConnectionResetError("the connection broke")
+            return httpx2.Response(200, json=_reply(f"The frame {name}."))
+
+        return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(answer))
+
+
+async def _frames(context, count: int) -> list[CaptionImageRef]:
+    store = WorkspaceArtifactStore()
+    return [
+        await _publish_frame(
+            store, context, name=f"af_frame_00{index:02d}", start_ns=FIRST_FRAME_NS + index * FRAME_DURATION_NS
+        )
+        for index in range(count)
+    ]
+
+
+@pytest.mark.anyio
+async def test_the_default_sends_one_image_at_a_time(tmp_path) -> None:
+    context = _context(tmp_path)
+    gateway = _ConcurrentGateway(concurrency=1)
+
+    result = await _service(context, gateway).caption(_request(context, *await _frames(context, 4)))
+
+    assert result.status == "ok"
+    assert gateway.max_in_flight == 1
+    assert CaptionDependencies(endpoint=_endpoint()).concurrency == 1
+
+
+@pytest.mark.anyio
+async def test_concurrent_calls_stay_bounded_and_keep_the_submitted_order(tmp_path) -> None:
+    """MEDIA_MCP_CAPTION_CONCURRENCY lets a batching or replicated endpoint work in parallel; the
+    result must not change: every description stays with its own frame, in the order submitted."""
+    context = _context(tmp_path)
+    gateway = _ConcurrentGateway(concurrency=4)
+
+    result = await _service(context, gateway).caption(_request(context, *await _frames(context, 8)))
+
+    assert result.status == "ok"
+    assert result.data is not None
+    assert gateway.max_in_flight == 4
+    assert gateway.clients_opened == 1, "one client per batch, shared by its concurrent calls"
+    assert [o.description for o in result.data.observations] == [
+        f"The frame af_frame_00{index:02d}." for index in range(8)
+    ]
+    assert [o.frame_artifact.artifact_id for o in result.data.observations] == [
+        f"af_frame_00{index:02d}" for index in range(8)
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_failed_image_keeps_its_place_when_calls_run_concurrently(tmp_path) -> None:
+    context = _context(tmp_path)
+    gateway = _ConcurrentGateway(concurrency=3, failing={"af_frame_0002"})
+
+    result = await _service(context, gateway).caption(_request(context, *await _frames(context, 5)))
+
+    assert result.status == "partial"
+    assert result.data is not None
+    assert [o.status for o in result.data.observations] == ["ok", "ok", "error", "ok", "ok"]
+    assert result.data.observations[2].frame_artifact.artifact_id == "af_frame_0002"
+    assert result.data.observations[2].error is not None
+    assert result.data.observations[2].error.code == "EXTERNAL_RATE_LIMITED"
+    assert result.data.observations[3].description == "The frame af_frame_0003."
+
+
+@pytest.mark.anyio
+async def test_a_failure_that_fails_the_batch_stops_sending_and_abandons_later_calls(tmp_path) -> None:
+    """Once one image's failure decides the call, the images after it are useless: none not yet sent
+    is sent, and calls already open for later images are cancelled rather than awaited. Images before
+    it still finish, because one of them could fail the call first in submitted order."""
+    context = _context(tmp_path)
+    # Frame 2's read expires at once; 0 and 1 answer shortly after; 3 never answers.
+    gateway = _ScriptedGateway(
+        concurrency=4,
+        script={
+            "af_frame_0000": (0.05, "ok"),
+            "af_frame_0001": (0.05, "ok"),
+            "af_frame_0002": (0.0, "timeout"),
+        },
+    )
+
+    # A deadlock breaker: a batch that waited for frame 3 would never end.
+    with anyio.fail_after(10):
+        result = await _service(context, gateway).caption(_request(context, *await _frames(context, 8)))
+
+    assert result.status == "error"
+    assert result.error is not None
+    assert result.error.code == "DEADLINE_EXCEEDED"
+    assert sorted(gateway.sent) == [f"af_frame_000{index}" for index in range(4)], "nothing after it was sent"
+    assert gateway.abandoned == ["af_frame_0003"]
+
+
+@pytest.mark.parametrize("concurrency", [1, 4])
+@pytest.mark.anyio
+async def test_the_failure_reported_is_the_first_in_submitted_order_not_the_first_to_arrive(
+    tmp_path, concurrency: int
+) -> None:
+    """Frame 3's connection breaks at once and frame 1's read expires later. The batch reports frame
+    1's deadline, as it would one image at a time, whatever order the two failures arrived in."""
+    context = _context(tmp_path)
+    gateway = _ScriptedGateway(
+        concurrency=concurrency,
+        script={
+            "af_frame_0000": (0.05, "ok"),
+            "af_frame_0001": (0.1, "timeout"),
+            "af_frame_0002": (0.05, "ok"),
+            "af_frame_0003": (0.0, "broken"),
+            "af_frame_0004": (0.0, "ok"),
+            "af_frame_0005": (0.0, "ok"),
+        },
+    )
+
+    with anyio.fail_after(10):
+        result = await _service(context, gateway).caption(_request(context, *await _frames(context, 6)))
+
+    assert result.status == "error"
+    assert result.error is not None
+    assert result.error.code == "DEADLINE_EXCEEDED"
+    assert "af_frame_0004" not in gateway.sent and "af_frame_0005" not in gateway.sent
+
+
+@pytest.mark.anyio
+async def test_the_budget_refuses_the_same_images_whatever_order_the_replies_arrive_in(tmp_path) -> None:
+    """The aggregate budget is judged in submitted order. Ten budget-filling replies, all in flight
+    at once and arriving last image first: the last two are refused, exactly as one at a time."""
+    context = _context(tmp_path)
+    statuses = {}
+    for concurrency in (1, 10):
+        gateway = _ConcurrentGateway(concurrency=concurrency, description=_BUDGET_FILLING_DESCRIPTION)
+        result = await _service(context, gateway).caption(
+            _request(context, *await _frames(context, 10), key=f"budget-{concurrency}")
+        )
+        assert result.data is not None
+        assert gateway.max_in_flight == concurrency
+        statuses[concurrency] = [entry.status for entry in result.data.observations]
+
+    expected = ["ok"] * _DESCRIPTIONS_WITHIN_BUDGET + ["error"] * (10 - _DESCRIPTIONS_WITHIN_BUDGET)
+    assert statuses == {1: expected, 10: expected}

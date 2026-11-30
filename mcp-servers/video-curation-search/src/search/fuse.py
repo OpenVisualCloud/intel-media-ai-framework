@@ -282,7 +282,9 @@ def _fuse_frame_chunk(bundle: dict, chunk_id: str) -> dict:
     if caption_failure is not None:
         raise caption_failure
 
-    visible_parts = [record["description"] for record in captions]
+    # A model that cannot caption a region differently (it answers the whole image) would otherwise
+    # put the same sentences into the index, the reranker and every result up to nine times.
+    visible_parts = list(dict.fromkeys(record["description"] for record in captions))
     object_labels = _detection_labels(detections)
     fused_caption = _labelled_sections(
         ("Visible", " ".join(visible_parts) if visible_parts else None),
@@ -354,7 +356,7 @@ def _fuse_event_chunk(bundle: dict, chunk_id: str) -> dict:
     event_type = event["event_type"]
     label = event_type.replace(".", " ").replace("_", " ")
     visible_parts = [f"Detected event: {label} (confidence {event['confidence']:.2f})."]
-    visible_parts.extend(record["description"] for record in captions)
+    visible_parts.extend(dict.fromkeys(record["description"] for record in captions))
     object_labels = _detection_labels(detections)
     fused_caption = _labelled_sections(
         ("Visible", " ".join(visible_parts)),

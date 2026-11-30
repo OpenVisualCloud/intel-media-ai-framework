@@ -72,6 +72,7 @@ NON_FAILURE_CODE_LITERALS: dict[str, str] = {
     "MEDIA_MCP_TENANT_ID": "environment variable naming the configured tenant",
     "MEDIA_MCP_MAX_SOURCE_BYTES": "environment variable overriding the source ceiling",
     "MEDIA_MCP_MEDIA_CAPACITY": "environment variable sizing the shared media capacity gate",
+    "MEDIA_MCP_CAPTION_CONCURRENCY": "environment variable bounding caption_image calls in flight per batch",
     "MEDIA_MCP_INFERENCE_THREADS": "environment variable naming per-role inference thread counts",
     "MEDIA_MCP_TRACKING_FEATURE_INTERVAL": (
         "environment variable setting how often track_objects measures colour and re-detects corners"
