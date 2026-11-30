@@ -109,10 +109,10 @@ index 2d299a7..7d8e44b 100755
      done
  }
 diff --git a/docker/model-configs.yaml b/docker/model-configs.yaml
-index 578798c..27e404b 100644
+index 578798c..33ec492 100644
 --- a/docker/model-configs.yaml
 +++ b/docker/model-configs.yaml
-@@ -467,6 +467,47 @@ models:
+@@ -467,6 +467,53 @@ models:
      resources:
        memory: "128g"
        shm_size: "16g"
@@ -141,7 +141,7 @@ index 578798c..27e404b 100644
 +      - "mp"
 +      - "--trust-remote-code"
 +      - "--enable_chunked_prefill"
-+      - "--enforce-eager"
++      # Intel Media AI Framework: no --enforce-eager: torch.compile builds the model once at start (about 1.5 min).
 +      - "--max-num-batched-tokens"
 +      - "2048"
 +      - "--max-num-seqs"
@@ -150,17 +150,23 @@ index 578798c..27e404b 100644
 +      - "--enable-auto-tool-choice"
 +      - "--tool-call-parser"
 +      - "qwen3_xml"
-+      - "--chat-template"
-+      - "/vllm-workspace/examples/tool_chat_template_qwen3coder.jinja"
-+    volumes:
-+      - "../core/helm-charts/vllm/files:/vllm-workspace/examples:ro"
++      - "--reasoning-parser"
++      - "qwen3"
++      # Intel Media AI Framework: the checkpoint's own multi-token-prediction layer drafts 3 tokens a step (no extra
++      # model to download); a drafted token is kept only when the model itself would have chosen it.
++      - "--speculative-config"
++      - '{\"method\":\"qwen3_5_mtp\",\"num_speculative_tokens\":3}'
++      # Intel Media AI Framework: answers without a thinking section unless a request asks for one. With thinking
++      # on, a reply that ended inside it was filed as reasoning, which Langflow drops: the agent answered "".
++      - "--default-chat-template-kwargs"
++      - '{\"enable_thinking\":false}'
 +    resources:
 +      memory: "80g"
 +      shm_size: "16g"
    "Qwen/Qwen3-Coder-30B-A3B-Instruct-Specdec":
      served_name: "qwen3-coder-30b-a3b-instruct-specdec"
      environment:
-@@ -595,10 +636,34 @@ models:
+@@ -595,10 +642,34 @@ models:
      resources:
        memory: "128g"
        shm_size: "4g"
@@ -195,7 +201,7 @@ index 578798c..27e404b 100644
        XDG_CACHE_HOME: "/tmp/.cache"
        TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
        HF_HUB_DISABLE_XET: "1"
-@@ -609,13 +674,18 @@ models:
+@@ -609,13 +680,18 @@ models:
      command_args:
        - "--dtype"
        - "bfloat16"
@@ -215,7 +221,7 @@ index 578798c..27e404b 100644
        VLLM_CPU_KVCACHE_SPACE: "10"
        VLLM_RPC_TIMEOUT: "100000"
        VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
-@@ -637,6 +707,142 @@ models:
+@@ -637,6 +713,152 @@ models:
      resources:
        memory: "128g"
        shm_size: "8g"
@@ -285,11 +291,15 @@ index 578798c..27e404b 100644
 +      memory: "64g"
 +      shm_size: "8g"
 +  # Intel Media AI Framework: Qwen3-30B-A3B-Instruct-2507's settings, with the model's own chat template and the hermes tool parser.
++  # Qwen3-30B-A3B thinks by default: vLLM's qwen3 reasoning parser and thinking off by default, as for Qwen3.5-9B, keep
++  # its reasoning out of the answer; a request can still ask for thinking.
 +  "Qwen/Qwen3-30B-A3B":
 +    served_name: "qwen3-30b-a3b"
 +    environment:
 +      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_LLM@"  # Intel Media AI Framework (installation.sh)
-+      VLLM_CPU_KVCACHE_SPACE: "40"
++      # Intel Media AI Framework: 16 GB of KV cache (about 170k tokens), not 40: a bound engine keeps its memory on
++      # its NUMA node, which must also hold the 61 GB of weights and the other engines on that node.
++      VLLM_CPU_KVCACHE_SPACE: "16"
 +      VLLM_RPC_TIMEOUT: "100000"
 +      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
 +      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
@@ -315,6 +325,10 @@ index 578798c..27e404b 100644
 +      - "--enable-auto-tool-choice"
 +      - "--tool-call-parser"
 +      - "hermes"
++      - "--reasoning-parser"
++      - "qwen3"
++      - "--default-chat-template-kwargs"
++      - '{\"enable_thinking\":false}'
 +    resources:
 +      memory: "128g"
 +      shm_size: "16g"
@@ -323,7 +337,9 @@ index 578798c..27e404b 100644
 +    served_name: "qwen3-vl-30b-a3b-instruct"
 +    environment:
 +      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_VLM@"  # Intel Media AI Framework (installation.sh)
-+      VLLM_CPU_KVCACHE_SPACE: "40"
++      # Intel Media AI Framework: 16 GB of KV cache (about 170k tokens), not 40: a bound engine keeps its memory on
++      # its NUMA node, which must also hold the 61 GB of weights and the other engines on that node.
++      VLLM_CPU_KVCACHE_SPACE: "16"
 +      VLLM_RPC_TIMEOUT: "100000"
 +      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
 +      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
