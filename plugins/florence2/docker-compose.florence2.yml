@@ -21,6 +21,9 @@ services:
     hostname: agentic-florence2-base
     environment:
       MODEL_ID: florence-community/Florence-2-base
+      # Intel Media AI Framework: installation.sh puts in the VLM's CPUs (plugins/engine-cpus.sh), or drops the line.
+      # The server runs a worker per 4 of them, at most one per 2 GB of the memory limit or of half the memory the host has free at start (plugins/florence2/pool.py).
+      FLORENCE_CPUS: "@IMF_CPUS_VLM@"
       HF_TOKEN: ${HF_TOKEN}
       HTTP_PROXY: ${HTTP_PROXY}
       HTTPS_PROXY: ${HTTPS_PROXY}
@@ -36,7 +39,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 8g
+          memory: 32g
     restart: unless-stopped
     networks:
       - agentic-net

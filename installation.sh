@@ -398,8 +398,14 @@ else
 fi
 ! grep -q '@IMF_CPUS_' "$TK/docker/model-configs.yaml" || die "engine CPU placeholders left in model-configs.yaml: $binding"
 mkdir -p "$TK/docker/florence2"
-cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,metrics.py,requirements.txt} "$TK/docker/florence2/"
+cp "$ROOT"/plugins/florence2/{Dockerfile,app.py,metrics.py,pool.py,requirements.txt} "$TK/docker/florence2/"
 cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
+# Florence-2 runs on the VLM's CPUs, or wherever Docker puts it when the engines keep vLLM's automatic binding.
+if vlm_cpus=$(sed -n 's/^VLM //p' <<<"$binding") && [[ -n $vlm_cpus ]]; then
+  sed -i "s|\"@IMF_CPUS_VLM@\"|\"$vlm_cpus\"|" "$TK/docker/docker-compose.florence2.yml"
+else
+  sed -i '/FLORENCE_CPUS: "@IMF_CPUS_VLM@"/d' "$TK/docker/docker-compose.florence2.yml"
+fi
 
 if ! cfg_written; then
   install -m 600 /dev/null "$TK/docker/config.cfg"

@@ -9,18 +9,27 @@ for LiteLLM's openai/ provider to route to it.
 from __future__ import annotations
 
 import base64
+import concurrent.futures
+import contextlib
+import hashlib
 import io
+import multiprocessing
 import os
+import threading
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Awaitable, Callable
+from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
 import requests
 import torch
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from metrics import CONTENT_TYPE, Metrics
 from PIL import Image
+from pool import announce_loaded, memory_available, memory_workers, parse_cpulist, wait_until_loaded, worker_cpus
 from pydantic import BaseModel
 from transformers import AutoProcessor, Florence2ForConditionalGeneration
 
@@ -32,11 +41,72 @@ MODEL_ID = os.environ.get("MODEL_ID", "florence-community/Florence-2-base")
 DEFAULT_TASK = os.environ.get("DEFAULT_TASK", "<MORE_DETAILED_CAPTION>")
 MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "1024"))
 
-app = FastAPI()
 METRICS = Metrics(MODEL_ID, handlers={"/v1/chat/completions"})
+# Intel Media AI Framework: worker processes, each with its own model on its own slice of the CPUs (pool.py).
+# Generations running at once in one process contend for the same threads and multiply the memory: 32 captions
+# in flight went over the memory limit. This process only routes requests to them.
+WORKER: dict[str, Any] = {}  # in a worker process: its "processor" and "model"
+POOL: dict[str, concurrent.futures.ProcessPoolExecutor] = {}  # in the server: the workers
 
-processor = AutoProcessor.from_pretrained(MODEL_ID)
-model = Florence2ForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.float32).eval()
+
+LOAD_TIMEOUT = 1800  # seconds for every worker to load its model, the first start downloading it
+
+
+def _load(slices: Any, pin: bool, barrier: Any) -> None:
+    """A worker's initializer: its CPUs (pinned to them when FLORENCE_CPUS gave them), then its model."""
+    cpus = slices.get()
+    if pin:
+        os.sched_setaffinity(0, cpus)
+    torch.set_num_threads(len(cpus))
+    WORKER["processor"] = AutoProcessor.from_pretrained(MODEL_ID)
+    WORKER["model"] = Florence2ForConditionalGeneration.from_pretrained(MODEL_ID, dtype=torch.float32).eval()
+    announce_loaded(barrier)
+
+
+def _memory_limit() -> str | None:
+    try:
+        with open("/sys/fs/cgroup/memory.max", encoding="ascii") as limit:
+            return limit.read()
+    except OSError:
+        return None
+
+
+def _memory_info() -> str | None:
+    try:
+        with open("/proc/meminfo", encoding="ascii") as info:
+            return info.read()
+    except OSError:
+        return None
+
+
+def _start_pool() -> concurrent.futures.ProcessPoolExecutor:
+    """Start every worker and load its model before the server answers /health."""
+    # FLORENCE_CPUS: the VLM's CPUs from installation.sh (Docker's cpuset is not available everywhere, e.g. rootless).
+    given = parse_cpulist(os.environ.get("FLORENCE_CPUS", ""))
+    cpu_slices = worker_cpus(
+        given or os.sched_getaffinity(0), memory_workers(_memory_limit(), memory_available(_memory_info()))
+    )
+    spawn = multiprocessing.get_context("spawn")
+    slices, barrier = spawn.Queue(), spawn.Barrier(len(cpu_slices))
+    for cpus in cpu_slices:
+        slices.put(cpus)
+    pool = concurrent.futures.ProcessPoolExecutor(
+        len(cpu_slices), mp_context=spawn, initializer=_load, initargs=(slices, bool(given), barrier)
+    )
+    wait_until_loaded(pool, len(cpu_slices), LOAD_TIMEOUT)
+    return pool
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Started once this module is imported: started during the import, the pool would deadlock on it, as sending
+    # work to a worker imports this module by name. Workers import it too, and never start one.
+    POOL["pool"] = _start_pool()
+    yield
+    POOL.pop("pool").shutdown(cancel_futures=True)
+
+
+app = FastAPI(lifespan=_lifespan)
 
 
 class ChatMessage(BaseModel):
@@ -84,12 +154,16 @@ def _extract_image_and_task(messages: list[ChatMessage]) -> tuple[Image.Image | 
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health() -> Response:
+    pool = POOL.get("pool")
+    # A worker that died (out of memory) breaks the pool; the next request would stop the server, so say so now.
+    if pool is None or getattr(pool, "_broken", False):
+        return JSONResponse({"status": "unavailable"}, status_code=503)
+    return JSONResponse({"status": "ok"})
 
 
 @app.get("/metrics")
-def prometheus_metrics() -> Response:
+async def prometheus_metrics() -> Response:
     return Response(METRICS.render(), media_type=CONTENT_TYPE)
 
 
@@ -123,6 +197,43 @@ def _answer(request: ChatCompletionRequest) -> tuple[str, int, int]:
         # 200, not 400: LiteLLM's health check and "Test connection" send text only.
         return NO_IMAGE_REPLY, 0, 0
 
+    try:
+        future, fresh = _once(image, task)
+        caption, prompt_tokens, generation_tokens = future.result()
+    except BrokenProcessPool:
+        # A worker died (out of memory): no later request could be served, so stop and let Docker restart us.
+        os._exit(1)
+    # An answer taken from an identical request read and generated no tokens of its own.
+    return (caption, prompt_tokens, generation_tokens) if fresh else (caption, 0, 0)
+
+
+# Identical requests are answered once: the same image with the same task gives the same caption (beam search, no
+# sampling). A region caption is one: Florence-2 has no region prompt, so it captions the whole frame again.
+RECENT: OrderedDict[tuple[str, str], concurrent.futures.Future[tuple[str, int, int]]] = OrderedDict()
+RECENT_MAX = 1024
+RECENT_LOCK = threading.Lock()
+
+
+def _once(image: Image.Image, task: str) -> tuple[concurrent.futures.Future[tuple[str, int, int]], bool]:
+    """The caption of (image, task): one already asked for (done or running), or a new one from a worker
+    (then True)."""
+    key = (hashlib.sha256(image.tobytes()).hexdigest() + f"{image.mode}{image.size}", task)
+    with RECENT_LOCK:
+        if (found := RECENT.get(key)) is not None and not (
+            found.done() and (found.cancelled() or found.exception() is not None)
+        ):
+            RECENT.move_to_end(key)
+            return found, False
+        RECENT.pop(key, None)  # a failed one is asked for again, as the newest
+        RECENT[key] = future = POOL["pool"].submit(_caption, image, task)
+        while len(RECENT) > RECENT_MAX:
+            RECENT.popitem(last=False)
+    return future, True
+
+
+def _caption(image: Image.Image, task: str) -> tuple[str, int, int]:
+    """In a worker process, with its model: the caption, its text prompt tokens and its generated tokens."""
+    processor, model = WORKER["processor"], WORKER["model"]
     inputs = processor(text=task, images=image, return_tensors="pt")
     with torch.no_grad():
         # transformers 5's GenerativePreTrainedModel protocol rejects its own Florence-2 class; it runs fine.

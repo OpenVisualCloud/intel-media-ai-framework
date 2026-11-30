@@ -70,6 +70,9 @@ splits only the CPUs it may run on itself. `IMF_CPUS=auto` turns the binding off
 `enterprise-agent-toolkit/docker/config.cfg` for later runs; `IMF_CPUS=` clears it. A set too small to split is
 shared by all the engines.
 
+Florence-2, the default VLM, captions on worker processes, one per 4 of the VLM's CPUs and at most one per 2 GB
+of its 32 GB memory limit (`plugins/florence2/pool.py`); the installer gives it those CPUs as `FLORENCE_CPUS`.
+
 ## What to expect
 
 - **Progress:** the script runs 13 numbered steps and prints a `✔` line as each check passes. It

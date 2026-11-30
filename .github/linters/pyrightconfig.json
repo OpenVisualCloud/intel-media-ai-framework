@@ -53,7 +53,7 @@
       ]
     },
     {
-      // app.py imports metrics.py from its own folder (the image's /app), and so do the tests.
+      // app.py imports metrics.py and pool.py from its own folder (the image's /app), and so do the tests.
       "root": "../../plugins/florence2",
       "extraPaths": ["../../plugins/florence2", "../../.tools/envs/florence2/lib/python3.12/site-packages"]
     }

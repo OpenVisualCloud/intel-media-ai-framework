@@ -138,7 +138,8 @@ if [ "$mode" = tests ]; then
   # The installer's kept options and the compose file the patched toolkit generates from them (bash, git, yq).
   log "installer: plugins/tests/test-installer-options.sh"
   PATH="$BIN_DIR:$PATH" bash plugins/tests/test-installer-options.sh || status=1
-  # Florence-2's /metrics text (standard library only; the server's model is not loaded).
+  # Florence-2's /metrics text, and how its server splits the CPUs and memory among its worker processes
+  # (standard library only; the server's model is not loaded).
   log "florence2: unittest"
   python3 -I -m unittest discover -s plugins/florence2/tests -t plugins/florence2 || status=1
   # The installer's per-engine CPU sets, from recorded and synthetic CPU topologies (bash and awk only).
