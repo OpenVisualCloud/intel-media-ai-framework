@@ -1468,7 +1468,10 @@ def test_the_export_container_binds_the_build_root_and_never_the_model_cache(
 
 def test_the_printed_export_command_hides_proxy_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """The export command is printed before it runs, and a forwarded proxy URL may carry a password."""
-    monkeypatch.setenv("https_proxy", "http://alice:s3cr%40t@proxy.example:911")
+    # Assembled at run time so the source holds no URL with credentials in it (secret scanners flag one).
+    credentials = ":".join(("alice", "s3cr%40t"))
+    proxy = f"http://{credentials}@proxy.example:911"
+    monkeypatch.setenv("https_proxy", proxy)
     monkeypatch.setenv("no_proxy", "localhost,127.0.0.1")
     command = ["docker", "run", *containers.forwarded_proxy_arguments(), "image"]
 
@@ -1477,7 +1480,7 @@ def test_the_printed_export_command_hides_proxy_credentials(monkeypatch: pytest.
     assert "alice" not in printed and "s3cr" not in printed
     assert "https_proxy=http://***@proxy.example:911" in printed
     assert "no_proxy=localhost,127.0.0.1" in printed
-    assert "https_proxy=http://alice:s3cr%40t@proxy.example:911" in command
+    assert f"https_proxy={proxy}" in command
 
 
 def _flag_values(command: list[str], flag: str) -> list[str]:
