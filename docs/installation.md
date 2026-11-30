@@ -57,21 +57,114 @@ temperature 0 (vLLM's `--override-generation-config`), for repeatable answers. T
 `IMF_CALL_LOG=1` is kept the same way: it sets `CURATION_CALL_LOG=1` in `mcp-servers/.env`, so
 media-curation logs one JSON line per upstream call (see `mcp-servers/media-curation/README.md`).
 
-The models run on their own CPUs. The reasoning model gets the physical cores of the highest-numbered NUMA node. On
-a host with a second node, the VLM gets the physical cores of that node, and Whisper, the embedder and the reranker
-share the second threads of the reasoning model's cores (1/2, 1/4 and 1/4). On one node, the VLM, Whisper, the
-embedder and the reranker share those second threads (3/4, 1/8, 1/16 and 1/16). The script works the CPUs out
-from `lscpu` on each run and prints them; without SMT, with fewer than 16 second threads in the node, or when
-`lscpu` cannot tell, the engines keep vLLM's automatic binding.
+Each kind of model gets its own CPUs, worked out from the host on every run. On a host used only for the Media AI
+Framework there is nothing to set; to run it on part of a host, see [Choosing the CPUs](#choosing-the-cpus).
 
-When only part of the host is for the Media AI Framework, give the CPUs it may use: `IMF_CPUS=0-63,128-191
-./installation.sh`, or start the script under `taskset -c` or in a cgroup with a cpuset; without `IMF_CPUS` it
-splits only the CPUs it may run on itself. `IMF_CPUS=auto` turns the binding off. The choice is kept in
-`enterprise-agent-toolkit/docker/config.cfg` for later runs; `IMF_CPUS=` clears it. A set too small to split is
-shared by all the engines.
+## Choosing the CPUs
 
-Florence-2, the default VLM, captions on worker processes, one per 4 of the VLM's CPUs and at most one per 2 GB
-of its 32 GB memory limit (`plugins/florence2/pool.py`); the installer gives it those CPUs as `FLORENCE_CPUS`.
+By default the script uses every CPU of the host and gives each model engine its own share. Read this section when
+only part of the host is for the Media AI Framework, or to check where the models run.
+
+### 1. Look at the host
+
+```bash
+lscpu | grep -E '^(Socket|Core|Thread|NUMA node)'
+```
+
+On a two-socket host with 64 cores per socket, it prints:
+
+```text
+Thread(s) per core:  2
+Core(s) per socket:  64
+Socket(s):           2
+NUMA node(s):        2
+NUMA node0 CPU(s):   0-63,128-191
+NUMA node1 CPU(s):   64-127,192-255
+```
+
+Here each NUMA node is one socket with its own memory; some hosts split a socket into several nodes. With two
+threads per core, CPU `n` and CPU `n+128` here are the two threads of one core.
+
+### 2. Pick the CPUs
+
+- **Give it the CPUs no other work uses.** If other jobs on the host are pinned to CPUs, leave those out: even
+  three busy threads of another job on the reasoning model's cores made it 4 times slower in our tests.
+- **Give whole cores:** both threads of each core, for example `0-31` together with `128-159`.
+- **Prefer a whole NUMA node, or more.** The reasoning model's speed is set by the memory bandwidth of its node,
+  and the other models then fit beside it.
+- **More cores make curation faster;** the reasoning model needs one node.
+
+How much each size gives, measured on a host with two Intel Xeon 6767P (64 cores per socket) curating the
+90-second test video with the benchmarks in `tests/scenarios/bench/`. The whole-host row is the median of 7 runs, the
+others are one run each. Other CPUs give other numbers:
+
+| CPUs for the Media AI Framework | Video fully searchable | First searchable | Reasoning model | Short answers |
+|---|---|---|---|---|
+| The whole host: 2 sockets, 128 cores | 43 s | 3 s | 43 tokens/s | 7-16 s |
+| One socket: 64 cores, `0-63,128-191` | 48 s | 15 s | 43 tokens/s | 7-16 s |
+| Half a socket: 32 cores, `0-31,128-159` | 66 s | 20 s | 38 tokens/s | 10-23 s |
+| A quarter of a socket: 16 cores, `0-15,128-143` | 103 s | 25 s | 27 tokens/s | 12-26 s |
+
+- **For the full performance, give it the whole host:** run the script without `IMF_CPUS`. A second socket mainly
+  speeds up curation and search; the reasoning model already runs at its full speed on one socket.
+- **One socket is the best share of a shared host:** curation takes about 10 % longer, and answers are as fast.
+- **Below one socket, everything slows down.** Against the whole host, half a socket answers about 1.4 times slower
+  and curates 1.5 times slower; a quarter answers about 1.7 times slower and curates 2.4 times slower.
+- **16 cores with their second threads is the smallest set the script splits;** below that, or with first threads
+  only (such as `0-63` here), every engine shares the whole set, and the script warns.
+
+### 3. Install with them
+
+```bash
+IMF_CPUS=0-63,128-191 ./installation.sh      # one socket of the host above
+```
+
+- Only `IMF_CPUS` is saved, in `enterprise-agent-toolkit/docker/config.cfg`, so later runs keep it.
+  `IMF_CPUS= ./installation.sh` (empty) clears it, and `IMF_CPUS=auto` turns the placement off, leaving vLLM's own.
+- Without `IMF_CPUS`, the script splits the CPUs it may run on itself. So starting it under
+  `taskset -c 0-63,128-191`, or in a cgroup with a cpuset, places the engines the same way, but for that run only:
+  nothing is saved, and a later run from an unrestricted shell spreads the engines over the whole host again.
+- An `IMF_CPUS` that is not a list of this host's online CPUs stops the script with the reason, before anything is
+  saved. So does any `IMF_CPUS` other than `auto` when `lscpu` is missing, as the script cannot check it.
+- A re-run with other CPUs recreates exactly the engines whose CPUs changed.
+
+### 4. Check the placement
+
+The script prints the CPUs of each engine, for example on the whole host above:
+
+```text
+✔ engine CPUs: LLM=64-127 VLM=0-63 ASR=192-223 EMB=224-239 RR=240-255
+```
+
+- `LLM` is the reasoning model and `VLM` the vision model (Florence-2 by default).
+- `ASR` is Whisper, `EMB` the embedder and `RR` the reranker.
+
+### How the CPUs are shared
+
+- **The reasoning model** gets the first thread of each core of one NUMA node: the node with the most cores in the
+  set, and of equal ones the highest-numbered.
+- **When the other nodes in the set have enough cores,** as many as 3/4 of the reasoning model's second threads, the
+  vision model gets the first threads of all of them. Whisper, the embedder and the reranker share the second
+  threads of the reasoning model's cores: 1/2, 1/4 and 1/4. With sub-NUMA clustering a socket has several nodes; the
+  reasoning model keeps one, as vLLM keeps its memory on one node.
+- **Otherwise,** the vision model, Whisper, the embedder and the reranker share the second threads of the reasoning
+  model's node: 3/4, 1/8, 1/16 and 1/16. The vision model also gets the first threads of the other nodes' cores
+  in the set: with `IMF_CPUS=0-95,128-223` on the host above, `VLM 64-95,128-175`.
+- **The CPUs no engine gets are left to the rest of the stack:** the second threads of the other nodes (128-191 on
+  the whole host above), and the CPUs outside the set.
+- **Two models picked in one category share its CPUs:** both reasoning models, both embedders, or Florence-2 and
+  Qwen3-VL.
+- **Florence-2 captions on one worker process per 4 of its CPUs,** at most one per 2 GB of its 32 GB memory limit,
+  so at most 15 (`plugins/florence2/pool.py`). The script gives it its CPUs as `FLORENCE_CPUS`.
+- **When the set cannot be split,** because the reasoning model's node has fewer than 16 second threads in it (no
+  second threads, or too few cores), the script warns, and:
+  - with `IMF_CPUS` or `taskset` leaving CPUs out, every engine shares the whole set;
+  - on the whole host, the engines keep vLLM's own binding, on every CPU. So they do when `lscpu` is missing and
+    `IMF_CPUS` is not set.
+
+The setting places the model engines only, which do nearly all the work. The MCP servers, Langflow, the databases
+and the UIs use little CPU and may run on any CPU: rootless Docker ignores CPU limits on containers. The setting
+does not limit memory: plan about 40 GB for the reasoning model and up to 32 GB for Florence-2.
 
 ## What to expect
 
