@@ -3,6 +3,7 @@ gap table), compare's manifest diff, Δ% and flags, and the exit codes."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import xml.etree.ElementTree as ET  # nosec B405 - parses SVG this test wrote
 from pathlib import Path
@@ -31,7 +32,7 @@ def _record(seq: int, name: str, case: str, perf: str, **kw: Any) -> Record:
     return Record(**{**base, "data": {}, **kw})
 
 
-def _folder(tmp: Path, commit: str, perf: str, usage: int) -> Path:
+def _folder(tmp: Path, commit: str, perf: str, usage: int, wait_ns: int | None = None) -> Path:
     run = fakes.make_run(tmp / commit, {"call-log": True})
     calls = [{"job": "j", "stage": s, "tool": t, "start_s": a, "end_s": b, "status": st} for s, t, a, b, st in
              (("caption", "caption_image", 12.0, 14.0, "ok"), ("index", "index_chunk", 14.0, 15.0, "ok"),
@@ -48,6 +49,11 @@ def _folder(tmp: Path, commit: str, perf: str, usage: int) -> Path:
               (_record(2, "ask.T2.1", "ask", perf, data=turn), {})]  # fmt: skip
     for record, totals in blocks:
         run.append(record, _reading(10.0 * record.seq, 0), _reading(10.0 * record.seq + 10, usage), totals)
+    if wait_ns is not None:  # an LLM block whose engine thread ran 1 s and waited ``wait_ns`` for a CPU
+        decode = _record(3, "llm.decode", "llm", perf, engines={"llm": "counted"}, counts={"llm": {"requests": 0}})
+        r0 = dataclasses.replace(_reading(30.0, 0), threads={"vllm-llm": ((7, 10**9, 0),)})
+        r1 = dataclasses.replace(_reading(40.0, usage), threads={"vllm-llm": ((7, 2 * 10**9, wait_ns),)})
+        run.append(decode, r0, r1, {})
     run.facts = type(run.facts)(16, STACK, {"llm": "vllm-llm"}, ("vllm-llm",))
     manifest = {"run": commit, "checkout": {"commit": commit * 5, "dirty": False}, "bench_sha256": "b" * 12,
                 "perf": "perf" if perf == "ok" else perf, "tenant": "local", "features": {"call-log": True},
@@ -68,6 +74,12 @@ def test_the_report_has_the_head_blocks_tables_and_both_figures(tmp_path: Path) 
         root = ET.parse(folder / "figures" / svg).getroot()  # nosec B314 - the test's own output
         assert root.tag.endswith("svg")
     assert "faded: failed" in (folder / "figures" / "curation-timeline.svg").read_text(encoding="utf-8")
+
+
+def test_the_report_shows_the_measured_engines_cpu_wait_and_the_w4_reason(tmp_path: Path) -> None:
+    text = report(_folder(tmp_path, "aaaaaaa", "ok", 5_000_000, wait_ns=18 * 10**6)).read_text(encoding="utf-8")
+    assert "| cpu_wait | llm.decode | vllm-llm | *0.0180 fraction (invalid)* |" in text
+    assert "W4: vllm-llm's threads waited for a CPU 0.0180 of their run time" in text
 
 
 def test_compare_shows_the_manifest_diff_the_change_and_the_flags(tmp_path: Path) -> None:

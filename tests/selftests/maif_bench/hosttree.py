@@ -137,6 +137,10 @@ class FakeHost:
         _write(d / "task" / str(pid) / "status", f"Name:\t{comm}\nCpus_allowed_list:\t{allowed}")
         self._procs(cgroup, add=pid)
 
+    def thread(self, pid: int, tid: int, run_ns: int, wait_ns: int) -> None:
+        """Thread ``tid`` of ``pid`` with its schedstat: ns on a CPU, ns runnable but waiting for one."""
+        _write(self.roots.proc / str(pid) / "task" / str(tid) / "schedstat", f"{run_ns} {wait_ns} 7")
+
     def run(self, pid: int, ticks: int, *, usage: bool = True) -> None:
         """``pid`` uses ``ticks`` of CPU: its stat, /proc/stat and (``usage``) its cgroup's usage advance."""
         p = self.pids[pid]

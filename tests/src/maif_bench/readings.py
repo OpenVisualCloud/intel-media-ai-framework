@@ -109,6 +109,22 @@ def _stat(roots: Roots, pid: int) -> tuple[str, list[int]] | None:
     return head.partition("(")[2], [int(f[i]) for i in (1, 11, 12, 13, 14, 19)]
 
 
+def schedstat(roots: Roots, path: str) -> tuple[tuple[int, int, int], ...]:
+    """(tid, run_ns, wait_ns) of every thread of every process in cgroup ``path`` and below: a container's main
+    process and the worker processes it started (vLLM's EngineCore and its workers)."""
+    out = []
+    for pid in _procs(roots, path):
+        try:
+            tids = os.listdir(roots.proc / str(pid) / "task")
+        except OSError:
+            continue  # exited since cgroup.procs was read
+        for tid in (t for t in tids if t.isdigit()):
+            f = (_small(roots.proc / str(pid) / "task" / tid / "schedstat") or "").split()
+            if len(f) == 3:
+                out.append((int(tid), int(f[0]), int(f[1])))
+    return tuple(out)
+
+
 def daemon_cgroups(roots: Roots, comms: Mapping[int, str]) -> set[str]:
     """Candidate daemon cgroups: those of dockerd/rootlesskit processes, and containerd.service."""
     found = {cgroup_of(read(roots.proc / str(pid) / "cgroup")) for pid, comm in comms.items() if comm in DAEMON_COMMS}
@@ -197,10 +213,12 @@ def total(engine: Engine | None, names: tuple[str, ...] | str) -> float | None:
 
 
 def read_edge(
-    roots: Roots, stack: Mapping[str, str], engines: Callable[[], tuple[Engine, ...]] | None, root_pid: int
-) -> Reading:
-    """One reading: the pid scan with the harness set, then the cgroups and /proc/stat back to back, then the
-    engines (``stack``: container -> cgroup path; ``engines`` None: scraped later, after quiet)."""
+    roots: Roots, stack: Mapping[str, str], engines: Callable[[], tuple[Engine, ...]] | None, root_pid: int,
+    threads: tuple[str, ...] = (),
+) -> Reading:  # fmt: skip
+    """One reading: the pid scan with the harness set, then the cgroups and /proc/stat back to back, the
+    ``threads`` containers' thread schedstat, then the engines (``stack``: container -> cgroup path; ``engines``
+    None: scraped later, after quiet)."""
     mono, wall = time.monotonic(), time.time()
     pids, harness, daemons = scan(roots, stack, root_pid)
     cgroups = [c for name, path in stack.items() if (c := cgroup_reading(roots, path, name, "stack"))]
@@ -208,10 +226,12 @@ def read_edge(
         c for path in sorted(daemons - set(stack.values())) if (c := cgroup_reading(roots, path, path, "daemon"))
     ]
     busy = busy_ticks(roots)
+    sched = {name: schedstat(roots, stack[name]) for name in threads if name in stack}
     found = engines() if engines else ()
     return Reading(
-        mono, time.monotonic() - mono, wall, os.sysconf("SC_CLK_TCK"), busy, tuple(cgroups), pids, harness, found
-    )
+        mono, time.monotonic() - mono, wall, os.sysconf("SC_CLK_TCK"), busy, tuple(cgroups), pids, harness, found,
+        sched,
+    )  # fmt: skip
 
 
 def compact(r0: Reading, r1: Reading) -> tuple[Reading, Reading]:

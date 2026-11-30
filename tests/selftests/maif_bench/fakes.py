@@ -224,7 +224,8 @@ class FakeRun(results.Run):
 
     fakes: Any = None
 
-    def reading(self) -> Reading:
+    def reading(self, threads: tuple[str, ...] = ()) -> Reading:
+        del threads
         return Reading(time.monotonic(), 0.0, time.time(), 100, 0, (), (), (), ())
 
     def scrape(self) -> tuple[Engine, ...]:

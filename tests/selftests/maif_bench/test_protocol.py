@@ -67,9 +67,11 @@ class FakeRun:
     real_perf: tuple[str, ...] = ()
     facts: RunFacts = RunFacts(16, {}, {"llm": "vllm-llm"}, ("vllm-llm",))
     appended: list[tuple[Record, Reading, Reading]] = field(default_factory=list)
+    threads: list[tuple[str, ...]] = field(default_factory=list)
 
-    def reading(self) -> Reading:
+    def reading(self, threads: tuple[str, ...] = ()) -> Reading:
         self.log.append("reading")
+        self.threads.append(threads)
         return Reading(time.monotonic(), 0.0, time.time(), 100, 0, (), (), (), ())
 
     def scrape(self) -> tuple[Engine, ...]:
@@ -127,6 +129,7 @@ def test_the_protocol_runs_its_steps_in_order() -> None:
                                     "generation_tokens": 4}  # fmt: skip
     assert record.busy == [(1.0, 2.0)] and record.units == 4 and record.perf == "ok"
     assert record.data["validity"]["status"] == "valid" and m.record is not None and m.record.seq == 0
+    assert run.threads == [("vllm-llm",), ("vllm-llm",)]  # both edges read the counted engine's threads (W4)
 
 
 def test_a_raising_body_is_recorded_as_failed_and_re_raised() -> None:

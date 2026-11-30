@@ -14,7 +14,7 @@ import httpx
 from hosttree import SESSION, FakeHost, container_id, scope
 
 from maif_bench import host as hostmod
-from maif_bench import readings, stack
+from maif_bench import readings, records, stack
 
 
 def test_a_cgroup_reading_has_cpu_memory_numa_and_its_inode(tmp_path: Path) -> None:
@@ -54,6 +54,22 @@ def test_owners_are_the_deepest_stack_or_daemon_cgroup(tmp_path: Path) -> None:
     assert owners[5000] == f"docker/{container_id('a')}" and owners[310] == "docker"
     assert owners[320] == "system.slice/containerd.service"
     assert {c.path for c in r.cgroups if c.role == "daemon"} == {"docker", "system.slice/containerd.service"}
+
+
+def test_a_reading_holds_the_schedstat_of_every_thread_of_the_named_containers_processes(tmp_path: Path) -> None:
+    host = FakeHost(tmp_path)
+    for name in ("a", "b"):
+        host.cgroup(scope(name))
+    host.cgroup(scope("a") + "/inner")
+    host.proc(5000, "python", scope("a"))
+    host.proc(5001, "worker", scope("a") + "/inner", ppid=5000)
+    host.proc(6000, "other", scope("b"))
+    for pid, tid, run, wait in ((5000, 5000, 70, 1), (5000, 5002, 80, 2), (5001, 5001, 90, 3), (6000, 6000, 9, 9)):
+        host.thread(pid, tid, run, wait)
+    r = readings.read_edge(host.roots, {"a": scope("a"), "b": scope("b")}, None, 1, ("a",))
+    assert list(r.threads) == ["a"] and sorted(r.threads["a"]) == [(5000, 70, 1), (5001, 90, 3), (5002, 80, 2)]
+    assert records.reading_from(records.to_json(r)).threads == r.threads  # tuples again, as cpu_wait reads them
+    assert not readings.read_edge(host.roots, {"a": scope("a")}, None, 1).threads  # no counted engine: none read
 
 
 def test_compaction_keeps_tree_pids_and_moved_pids_only(tmp_path: Path) -> None:

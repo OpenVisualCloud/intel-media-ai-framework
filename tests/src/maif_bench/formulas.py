@@ -40,9 +40,9 @@ Headline: e1_fully_searchable s, e1_first_searchable s, e1_core_s_per_video_s co
 Time E1: e1_stage_time s
 Time E2: e2_turn_time s
 Engines: llm_ttft s, llm_tpot s/token, llm_prefill_tps tokens/s, llm_decode_tps tokens/s, llm_ttft_engine s,
-  llm_tpot_engine s/token, llm_check %, vision_s_per_image s/image, asr_audio_s_per_s audio-s/s, asr_wer %,
-  engine_p50 s, search_s s
-Cores: cores_used cores, cores_working cores, memory_gib GiB
+  llm_tpot_engine s/token, llm_check %, vision_s_per_image s/image (not the checklist block), asr_audio_s_per_s
+  audio-s/s, asr_wer %, engine_p50 s, search_s s
+Cores: cores_used cores, cores_working cores, memory_gib GiB, cpu_wait fraction
 DRAM: dram_gbps GB/s, dram_bytes_per_unit B/unit, cross_socket_gbps GB/s
 Cache: llc_misses_per_unit misses/unit, mpki MPKI
 Validity: foreign_cores cores, harness_cores cores, daemon_cores cores
@@ -221,7 +221,7 @@ def _engines(out: _Out, record: Record, r0: Reading, r1: Reading) -> None:
                 "the engine reports no TTFT histogram")  # fmt: skip
         out.add("llm_tpot_engine", record, subject, _ratio(r0, r1, subject, "itl-sum", "itl-count"),
                 "no decode, or the engine reports no inter-token histogram")  # fmt: skip
-    elif record.case == "vision":
+    elif record.case == "vision" and record.name == "vision":  # not the checklist: it replays the same 30 frames
         out.add("vision_s_per_image", record, subject, dt / work if work > 0 else None, "no image delivered")
     elif record.case == "asr":
         out.add("asr_audio_s_per_s", record, subject, work / dt if dt > 0 and work > 0 else None, "no audio")
@@ -271,6 +271,8 @@ def _cores(out: _Out, record: Record, r0: Reading, r1: Reading) -> None:
         nodes, pages = _nodes(out.run, cg.name), [a + f for a, f in zip(cg.numa_anon, cg.numa_file)]
         local = sum(p for n, p in enumerate(pages) if n in nodes)
         out.add("numa_local_share", record, cg.name, local / sum(pages) if sum(pages) else None, "no memory.numa_stat")
+    for name in checks.counted(record.engines, out.run.facts):  # W4's value: Σ Δwait / Σ Δrun of its threads
+        out.add("cpu_wait", record, name, checks.cpu_wait(r0, r1, name), "no thread schedstat at both edges")
     if (w1 := out.run.validity[record.seq].w1) is not None:
         for name, value in (("foreign_cores", w1.foreign), ("harness_cores", w1.harness_cores),
                             ("daemon_cores", w1.daemon_cores)):  # fmt: skip

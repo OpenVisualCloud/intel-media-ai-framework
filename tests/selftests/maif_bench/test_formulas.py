@@ -5,6 +5,7 @@ NUMA share), absent never 0, the folder round trip, and a formula for every case
 from __future__ import annotations
 
 import ast
+import dataclasses
 import math
 from pathlib import Path
 from typing import Any
@@ -197,6 +198,19 @@ def test_a_cgroup_missing_at_an_edge_is_absent_never_zero() -> None:
     assert not math.isnan(_get(formulas.metrics(_run(_curate())), "e1_fully_searchable").value)
 
 
+def test_cpu_wait_is_the_counted_engines_threads_run_delay_over_run_time_and_absent_without_them() -> None:
+    r0 = dataclasses.replace(_reading(0.0), threads={"vllm-llm": ((1, 1000, 1), (2, 1000, 1))})
+    r1 = dataclasses.replace(_reading(10.0), threads={"vllm-llm": ((1, 3000, 11), (2, 3000, 1), (3, 50, 40))})
+    record = _record(0, "idle", "idle", engines={"llm": "counted"})
+    found = _get(formulas.metrics(_run((record, r0, r1, {}))), "cpu_wait", "vllm-llm")
+    assert found.value == pytest.approx(10 / 4000)  # thread 3 started inside the block: not at both edges
+    assert (found.unit, formulas.CATALOGUE["cpu_wait"][1]) == ("fraction", "Cores")
+    absent = _get(formulas.metrics(_run((record, _reading(0.0), _reading(10.0), {}))), "cpu_wait", "vllm-llm")
+    assert absent.value is None and "schedstat" in absent.why
+    product = _record(0, "idle", "idle", engines={"llm": "product"})
+    assert not [m for m in formulas.metrics(_run((product, r0, r1, {}))) if m.name == "cpu_wait"]
+
+
 def test_every_case_the_scenarios_measure_has_a_formula() -> None:
     cases = set()
     for path in (Path(__file__).resolve().parents[2] / "scenarios" / "bench").glob("test_*.py"):
@@ -217,3 +231,13 @@ def test_the_cross_check_skips_time_per_token_when_the_llm_decodes_speculatively
     check = _get(formulas.metrics(run), "llm_check")
     assert check.value == pytest.approx(100 * 0.01 / 0.51)  # time to first token only
     assert check.why and "speculative" in check.why
+
+
+def test_only_the_nonce_vision_block_reports_an_engine_speed_the_checklist_replays_cached_frames() -> None:
+    def block(seq: int, name: str) -> tuple[Record, Reading, Reading, dict[str, PerfTotals]]:
+        return (_record(seq, name, "vision", engines={"vision": "counted"}, units=8.0, unit="image"),
+                _reading(0.0), _reading(10.0), {})  # fmt: skip
+
+    items = formulas.metrics(_run(block(0, "vision"), block(1, "vision.checklist")))
+    speeds = [m for m in items if m.name == "vision_s_per_image"]
+    assert [(m.block, m.value) for m in speeds] == [("vision", 1.25)]

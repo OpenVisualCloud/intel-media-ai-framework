@@ -75,6 +75,8 @@ class Reading:
     pids: tuple[Pid, ...]
     harness: tuple[int, ...]
     engines: tuple[Engine, ...]
+    #: The counted engines' threads: container -> (tid, run_ns, wait_ns) of /proc/<pid>/task/<tid>/schedstat (W4).
+    threads: dict[str, tuple[tuple[int, int, int], ...]] = dataclasses.field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -156,6 +158,7 @@ def reading_from(d: dict[str, Any]) -> Reading:
         cgroups=tuple(Cgroup(**c) for c in d["cgroups"]),
         pids=tuple(Pid(**p) for p in d["pids"]),
         engines=tuple(Engine(**e) for e in d["engines"]),
+        threads={k: tuple(tuple(t) for t in v) for k, v in d.get("threads", {}).items()},
     )
 
 

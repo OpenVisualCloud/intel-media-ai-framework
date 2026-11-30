@@ -47,10 +47,12 @@ FACTS = RunFacts(online_cpus=16, stack=STACK, engines={"llm": "vllm-llm"}, metri
 
 
 def _edges(host: FakeHost, between, stack=None, engines=((), ())) -> tuple[Reading, Reading]:  # noqa: ANN001
-    stack = stack or STACK
-    r0 = dataclasses.replace(read_edge(host.roots, stack, None, HARNESS), mono_s=0.0, read_s=0.01, ticks_per_s=TICKS)
+    stack, threads = stack or STACK, ("vllm-llm",)
+    r0 = read_edge(host.roots, stack, None, HARNESS, threads)
+    r0 = dataclasses.replace(r0, mono_s=0.0, read_s=0.01, ticks_per_s=TICKS)
     between()
-    r1 = dataclasses.replace(read_edge(host.roots, stack, None, HARNESS), mono_s=SPAN_S, read_s=0.01, ticks_per_s=TICKS)
+    r1 = read_edge(host.roots, stack, None, HARNESS, threads)
+    r1 = dataclasses.replace(r1, mono_s=SPAN_S, read_s=0.01, ticks_per_s=TICKS)
     return dataclasses.replace(r0, engines=engines[0]), dataclasses.replace(r1, engines=engines[1])
 
 
@@ -213,6 +215,52 @@ def test_w2_quiet_that_timed_out_names_the_busy_engine() -> None:
     assert found.status == "invalid" and any("vllm-llm" in r for r in found.reasons)
 
 
+# ------------------------------------------------------------------------------------------------ W4
+
+LLM, WORKER = 4008, 4100  # the engine's main process and a worker process it started (vLLM's EngineCore)
+THREADS = ((LLM, LLM), (WORKER, WORKER), (WORKER, WORKER + 1))  # (pid, tid)
+
+
+def _w4(host: FakeHost, wait_ns: int, record: Record | None = None) -> tuple[checks.Validity, Reading, Reading]:
+    """The engine's three threads each run 1 s in the block; the worker's second thread waits ``wait_ns``."""
+    host.proc(WORKER, "VLLM::EngineCor", scope("vllm-llm"), ppid=LLM)
+    for pid, tid in THREADS:
+        host.thread(pid, tid, 5 * 10**9, 10**7)
+
+    def work() -> None:
+        for pid, tid in THREADS:
+            host.thread(pid, tid, 6 * 10**9, 10**7 + (wait_ns if tid == WORKER + 1 else 0))
+
+    engines = ((_engine({}),), (_engine({"length": 1}, tokens=(10, 1)),))
+    r0, r1 = _edges(host, work, engines=engines)
+    return checks.validate(record or _counted(1), r0, r1, FACTS), r0, r1
+
+
+def test_w4_the_measured_engines_threads_waiting_for_cpu_make_the_block_invalid(host: FakeHost) -> None:
+    found, _, _ = _w4(host, 54 * 10**6)  # 0.054 s of 3 s: a foreign task on the engine's CPUs (calibrated 0.018)
+    assert found.status == "invalid"
+    reason = next(r for r in found.reasons if r.startswith("W4:"))
+    assert "vllm-llm" in reason and "0.0180" in reason and "bound 0.005" in reason
+    assert "waits on, or runs on, the engine's CPUs" in reason and "run again" in reason
+
+
+def test_w4_run_delay_within_the_bound_is_valid_and_a_product_engine_is_not_checked(host: FakeHost) -> None:
+    found, _, _ = _w4(host, 6 * 10**6)  # 0.002: an A/A run
+    assert found.status == "valid" and not any(r.startswith("W4") for r in found.reasons)
+    product, _, _ = _w4(host, 54 * 10**6, _record(case="search", engines={"llm": "product"}))
+    assert not any(r.startswith("W4") for r in product.reasons)
+
+
+def test_w4_threads_that_cannot_be_read_are_absent_with_no_verdict(host: FakeHost) -> None:
+    with (host.roots.cgroup / scope("vllm-llm") / "cgroup.procs").open("a", encoding="utf-8") as procs:
+        procs.write("4999\n")  # a pid that exited between cgroup.procs and /proc
+    r0, r1 = _edges(host, lambda: None, engines=((_engine({}),), (_engine({"length": 1}, tokens=(10, 1)),)))
+    assert r0.threads == {"vllm-llm": ()} and checks.cpu_wait(r0, r1, "vllm-llm") is None
+    found = checks.validate(_counted(1), r0, r1, FACTS)
+    assert found.status == "valid" and not any("W4" in r for r in found.reasons)
+    assert checks.cpu_wait(r0, dataclasses.replace(r1, threads={}), "vllm-llm") is None  # an old reading
+
+
 # ------------------------------------------------------------------------------------------- restart, curate
 
 
@@ -295,3 +343,28 @@ def test_w1_an_exe_that_is_not_rootlesskits_child_disqualifies_the_daemon_cgroup
     host.proc(310, "exe", "system.slice/docker.service", ppid=1)  # not below a rootlesskit
     found = _w1(host, lambda: host.run(300, TICKS * int(SPAN_S)))
     assert found.daemon_cores == 0.0 and found.foreign == pytest.approx(1.0)
+
+
+def test_w4_a_block_where_the_threads_ran_less_than_the_floor_has_a_value_and_no_verdict(host: FakeHost) -> None:
+    host.proc(WORKER, "VLLM::EngineCor", scope("vllm-llm"), ppid=LLM)
+    for pid, tid in THREADS:
+        host.thread(pid, tid, 5 * 10**9, 10**7)
+
+    def work() -> None:  # 0.3 core-s in all, 30 % of it waiting: noise on so little run time
+        for pid, tid in THREADS:
+            host.thread(pid, tid, 5 * 10**9 + 10**8, 10**7 + 3 * 10**7)
+
+    engines = ((_engine({}),), (_engine({"length": 1}, tokens=(10, 1)),))
+    r0, r1 = _edges(host, work, engines=engines)
+    assert checks.cpu_wait(r0, r1, "vllm-llm") == pytest.approx(0.3)
+    found = checks.validate(_counted(1), r0, r1, FACTS)
+    assert found.status == "valid" and not any("W4" in r for r in found.reasons)
+
+
+def test_w4_a_negative_delta_is_invalid_data_so_cpu_wait_is_absent(host: FakeHost) -> None:
+    _, r0, r1 = _w4(host, 54 * 10**6)
+    assert checks.cpu_wait(r0, r1, "vllm-llm") == pytest.approx(0.018)
+    tid, run, wait = r1.threads["vllm-llm"][0]
+    for bad in ((tid, run, wait - 10**9), (tid, run - 2 * 10**9, wait)):  # the counters went backwards (a reused tid)
+        rest = r1.threads["vllm-llm"][1:]
+        assert checks.cpu_wait(r0, dataclasses.replace(r1, threads={"vllm-llm": (bad, *rest)}), "vllm-llm") is None

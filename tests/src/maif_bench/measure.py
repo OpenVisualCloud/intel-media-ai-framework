@@ -39,7 +39,7 @@ class Bench(Protocol):
     facts: RunFacts
     perf_mode: str
 
-    def reading(self) -> Reading: ...
+    def reading(self, threads: tuple[str, ...] = ()) -> Reading: ...
     def scrape(self) -> tuple[Engine, ...]: ...
     def perf(self) -> PerfLike | None: ...
     def append(self, record: Record, r0: Reading, r1: Reading, perf: Mapping[str, PerfTotals]) -> int: ...
@@ -73,6 +73,7 @@ class Measurement:
 
     def __init__(self, run: Bench, name: str, case: str, engines: Mapping[str, Role], units: float, unit: str):  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self.run, self.name, self.case, self.engines = run, name, case, dict(engines)
+        self.threads = checks.counted(self.engines, run.facts)  # whose thread schedstat the readings hold (W4)
         self.units, self.unit = units, unit
         self.data: dict[str, Any] = {}
         self.record: Record | None = None
@@ -110,7 +111,7 @@ class Measurement:
                     self._perf.start()
             except PerfLost as exc:
                 self._lose(exc)
-        self.r0 = replace(self.run.reading(), engines=self.run.scrape())
+        self.r0 = replace(self.run.reading(self.threads), engines=self.run.scrape())
         self.t0 = time.monotonic()
         try:
             self.acks[0] = self._perf.enable() if self._perf else 0.0
@@ -159,7 +160,7 @@ class Measurement:
                 self.acks[1] = self._perf.disable() if self._perf else 0.0
             except PerfLost as exc:
                 self._lose(exc)
-            r1 = self.run.reading()
+            r1 = self.run.reading(self.threads)
             long_form = self.case == "ask" or "product" in self.engines.values()
             self.quiet[1], self.quiet_s[1] = quiet(self.run.scrape, long_form=long_form, behind=self._behind)
             self.r1 = replace(r1, engines=self.run.scrape())
@@ -193,7 +194,7 @@ class Measurement:
 
     def _record(self) -> None:
         """The record and its readings; an edge an exception prevented is a reading taken now (``missing_edges``)."""
-        r1 = self.r1 or self.run.reading()
+        r1 = self.r1 or self.run.reading(self.threads)
         r0 = self.r0 or r1
         if missing := [name for name, r in (("r0", self.r0), ("r1", self.r1)) if r is None]:
             self.data["missing_edges"] = missing

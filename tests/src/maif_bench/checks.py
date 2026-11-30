@@ -1,8 +1,9 @@
 """A block's validity from its record and its two readings (pure; report re-runs it on old runs).
 
-W1: another workload ran on the host. W2: an engine got requests the bench did not send. Restart: a stack
-container's cgroup was recreated. Curate: another job's call inside the block, or a call log that misses units.
-Rules and bounds are #14's judge.py ``_w1 _w2 _reason_items _w2_turn _curate _ask``.
+W1: another workload ran on the host. W2: an engine got requests the bench did not send. W4: the measured
+(counted) engine's threads waited for a CPU, so another process runs on its CPUs. Restart: a stack container's
+cgroup was recreated. Curate: another job's call inside the block, or a call log that misses units.
+Rules and bounds are #14's judge.py ``_w1 _w2 _w4 _reason_items _w2_turn _curate _ask``.
 """
 
 from __future__ import annotations
@@ -15,12 +16,18 @@ from typing import Any
 
 from maif_bench.quality import turn_failure
 from maif_bench.readings import RUNNING, WAITING, total, value
-from maif_bench.records import Engine, Reading, Record, RunFacts
+from maif_bench.records import Engine, Reading, Record, Role, RunFacts
 from maif_bench.stack import names
 
 W1_FLOOR_CORES = 2.0
 W1_SHARE = 0.02
 W1_TOP = 3
+#: W4: Σ Δwait / Σ Δrun of the measured engine's threads (A/A 0.0015-0.0026; a foreign task at 40 % on two engine
+#: CPUs 0.018; one foreign task on one of N busy engine CPUs about 1 / (2N - 1)).
+W4_BOUND = 0.005
+#: W4 judges a block only when the engine's threads ran at least this long in it (1 core-second; a quiet LLM block
+#: reads about 0.001 over 18 s of 64 busy threads, so the floor costs it nothing and a light block gets no verdict).
+W4_FLOOR_NS = 10**9
 #: The processes a daemon cgroup may hold for W1 to subtract it (comm is cut at 15 characters).
 DAEMON_OK = re.compile(r"^(dockerd|rootlesskit.*|containerd.*|slirp4netns|pasta|docker-proxy)$")
 
@@ -151,6 +158,42 @@ def w2(record: Record, r0: Reading, r1: Reading, facts: RunFacts) -> tuple[list[
     return bad, blind
 
 
+def counted(engines: Mapping[str, Role], facts: RunFacts) -> tuple[str, ...]:
+    """The containers of a block's counted engines (the measured ones; product engines are not W4's)."""
+    return tuple(sorted(c for role, kind in engines.items() if kind == "counted" and (c := facts.engines.get(role))))
+
+
+def _run_wait(r0: Reading, r1: Reading, container: str) -> tuple[int, int] | None:
+    """(Σ Δrun_ns, Σ Δwait_ns) of the container's threads present at both edges; None when it has none, or a
+    counter went backwards (a reused thread id: invalid data, not a value)."""
+    before = {t[0]: t for t in r0.threads.get(container, ())}
+    run = wait = 0
+    for tid, run_ns, wait_ns in r1.threads.get(container, ()):
+        if (b := before.get(tid)) is not None:
+            if run_ns < b[1] or wait_ns < b[2]:
+                return None
+            run, wait = run + run_ns - b[1], wait + wait_ns - b[2]
+    return (run, wait) if run > 0 else None
+
+
+def cpu_wait(r0: Reading, r1: Reading, container: str) -> float | None:
+    """Σ Δwait_ns / Σ Δrun_ns over the container's threads present at both edges; None when it has none."""
+    found = _run_wait(r0, r1, container)
+    return found[1] / found[0] if found else None
+
+
+def w4(record: Record, r0: Reading, r1: Reading, facts: RunFacts) -> list[str]:
+    """A counted engine whose threads waited for a CPU above W4_BOUND of their run time. Absent: no verdict, also
+    when the threads ran less than W4_FLOOR_NS in the block (the ratio is noise on so little)."""
+    found = ((c, _run_wait(r0, r1, c)) for c in counted(record.engines, facts))
+    return [
+        f"{c}'s threads waited for a CPU {wait / run:.4f} of their run time, bound {W4_BOUND}: another process "
+        "waits on, or runs on, the engine's CPUs; stop it or move it off them, then run again"
+        for c, rw in found
+        if rw is not None and (run := rw[0]) >= W4_FLOOR_NS and (wait := rw[1]) / run > W4_BOUND
+    ]
+
+
 def restarts(r0: Reading, r1: Reading, facts: RunFacts) -> list[str]:
     c0, c1 = {c.name: c for c in r0.cgroups}, {c.name: c for c in r1.cgroups}
     return [
@@ -191,7 +234,7 @@ def _work_failures(record: Record) -> list[str]:
 
 
 def validate(record: Record, r0: Reading, r1: Reading, facts: RunFacts) -> Validity:
-    """failed (raised, m.fail, a restart, perf lost, the work not done), else invalid (W1, W2, curate), else
+    """failed (raised, m.fail, a restart, perf lost, the work not done), else invalid (W1, W2, W4, curate), else
     unverified (a declared engine without /metrics), else valid."""
     failed = [record.error] if record.error else []
     failed += [f"perf {record.perf}"] if record.perf.startswith("lost") else []
@@ -199,7 +242,8 @@ def validate(record: Record, r0: Reading, r1: Reading, facts: RunFacts) -> Valid
     found = w1(record, r0, r1, facts)
     invalid = [f"W1: {found.bad}"] if found.bad else []
     bad, blind = w2(record, r0, r1, facts)
-    invalid += [f"W2: {b}" for b in bad] + (curate_problems(record) if record.case == "curate" else [])
+    invalid += [f"W2: {b}" for b in bad] + [f"W4: {b}" for b in w4(record, r0, r1, facts)]
+    invalid += curate_problems(record) if record.case == "curate" else []
     status = "failed" if failed else "invalid" if invalid else "unverified" if blind else "valid"
     return Validity(status, tuple(failed + invalid + [f"W2 unverified: {b}" for b in blind]), found)
 

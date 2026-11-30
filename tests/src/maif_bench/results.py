@@ -137,8 +137,8 @@ class Run:  # pylint: disable=too-many-instance-attributes
         self._line("records.jsonl", {"kind": "data", "name": name, "data": data})
 
     # measure.Bench
-    def reading(self) -> Reading:
-        return readings.read_edge(self.roots, self.facts.stack, None, os.getpid())
+    def reading(self, threads: tuple[str, ...] = ()) -> Reading:
+        return readings.read_edge(self.roots, self.facts.stack, None, os.getpid(), threads)
 
     def scrape(self) -> tuple[Engine, ...]:
         return readings.scrape({c.name: c.metrics_url for c in self.measured if c.metrics_url})

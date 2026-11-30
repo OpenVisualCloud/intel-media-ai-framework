@@ -13,9 +13,12 @@ the end-to-end scenarios, and uses the same configuration (see the README's Conf
   an option that is off fails and names the fix.
 - **A quiet host.** Every step checks that nothing outside the stack used more than 2 cores, or 2 % of the host's
   CPUs if that is more, and that no engine received requests the benchmark did not send. A step that fails either
-  check is reported as invalid, with the processes that caused it. A benchmark holds the stack lock that
-  end-to-end sessions take (`inputs/.maif-test.lock`), so the two never run on one stack at once, and a host lock,
-  so two benchmark runs on one host never overlap.
+  check is reported as invalid, with the processes that caused it. A step is also invalid when the measured
+  engine's threads wait for a CPU more than 0.5 % of their run time: another process waits on, or runs on, the
+  engine's CPUs, which slows the engine even when that process uses only a few cores. A step in which those threads
+  ran less than 1 core-second is not judged: the ratio is noise on so little, so it is reported with no verdict.
+  A benchmark holds the stack lock that end-to-end sessions take (`inputs/.maif-test.lock`), so the two never run on
+  one stack at once, and a host lock, so two benchmark runs on one host never overlap.
 - **Linux with cgroup v2.** Every container needs its own cgroup: rootful Docker, or rootless Docker with systemd
   delegation. The benchmark refuses other hosts (exit 4).
 - **Optional:** `perf` for memory bandwidth and cache misses, either as the user (`kernel.perf_event_paranoid` <= 0)
@@ -46,6 +49,12 @@ The steps run in file order:
 7. the 4 agent questions.
 
 Search and the questions need the clip indexed: they skip when no curation ran.
+
+The vision engine answers a request it has already answered from a cache. The 8 speed images are new every run, so
+their seconds per image is an engine speed. The caption check sends the same 30 frames every run, so a second run on
+the same stack would read cached answers: that step reports caption accuracy only, no speed. Curation sends the same
+clip's frames every run too: time it from a freshly restarted stack (`MAIF_BENCH_RESTART_STACK=1`), as a later
+curation on the same stack takes most captions from the cache.
 
 The test clip and its caption frames are cut from the film's official release on first use and cached. Two
 variables move them: `MAIF_BENCH_CACHE` sets the cache directory, and `MAIF_BENCH_MEDIA` gives a mirror directory or
