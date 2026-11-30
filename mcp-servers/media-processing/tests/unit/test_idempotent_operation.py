@@ -12,12 +12,12 @@ from dataclasses import dataclass
 import pytest
 from anyio import Event, create_task_group
 
+from media_mcp.artifacts.workspace import ArtifactStoreError, ArtifactUnreadableError
 from media_mcp.idempotency.memory import (
-    InMemoryIdempotencyRepository,
     IdempotencyScope,
+    InMemoryIdempotencyRepository,
 )
 from media_mcp.pipelines.capacity import MediaOperationCapacity
-from media_mcp.artifacts.workspace import ArtifactStoreError, ArtifactUnreadableError
 from media_mcp.pipelines.operation import (
     MediaOperationCancelled,
     OperationFailure,
@@ -51,9 +51,7 @@ def _scope(key: str = "key-1") -> IdempotencyScope:
 
 def _error_result(operation_id: str, failure: OperationFailure) -> _Outcome:
     error = failure.structured_error
-    return _Outcome(
-        operation_id=operation_id, code=error.code, retryable=error.retryable, ran=False
-    )
+    return _Outcome(operation_id=operation_id, code=error.code, retryable=error.retryable, ran=False)
 
 
 async def _run(
@@ -103,15 +101,18 @@ async def test_a_capacity_refusal_leaves_the_key_free_for_a_retry() -> None:
             held.set()
             await release.wait()
 
+    refused = None
     async with create_task_group() as holder:
         holder.start_soon(hold_the_slot)
         await held.wait()
         refused = await _run(repository, capacity, scope=scope, executions=executions)
         release.set()
 
+    assert refused is not None
+
     assert refused.code == "CAPACITY_EXCEEDED"
     assert refused.retryable is True
-    assert executions == [], "the operation must not have run while the slot was held"
+    assert not executions, "the operation must not have run while the slot was held"
 
     retried = await _run(repository, capacity, scope=scope, executions=executions)
 
@@ -145,9 +146,7 @@ async def test_the_same_key_with_different_inputs_is_refused_before_running() ->
     executions: list[str] = []
 
     await _run(repository, capacity, scope=scope, request_hash="hash-1", executions=executions)
-    conflicted = await _run(
-        repository, capacity, scope=scope, request_hash="hash-2", executions=executions
-    )
+    conflicted = await _run(repository, capacity, scope=scope, request_hash="hash-2", executions=executions)
 
     assert conflicted.code == "IDEMPOTENCY_CONFLICT"
     assert conflicted.retryable is False
@@ -178,16 +177,12 @@ def test_an_unreadable_publication_stays_non_retryable_through_the_failure() -> 
     instead of being flattened by the constructor.
     """
     transient = OperationFailure.artifact_write_error(ArtifactStoreError("volume was busy"))
-    permanent = OperationFailure.artifact_write_error(
-        ArtifactUnreadableError("mode 0o700 grants no consumer access")
-    )
+    permanent = OperationFailure.artifact_write_error(ArtifactUnreadableError("mode 0o700 grants no consumer access"))
 
     assert transient.code == permanent.code == "ARTIFACT_WRITE_FAILED"
     assert transient.category == permanent.category == "artifact"
     assert transient.retryable is True
-    assert permanent.retryable is False, (
-        "a permanently unreadable artifact must not invite a retry"
-    )
+    assert permanent.retryable is False, "a permanently unreadable artifact must not invite a retry"
     assert permanent.structured_error.retryable is False, (
         "the caller reads retryability off the structured error, not off the failure"
     )

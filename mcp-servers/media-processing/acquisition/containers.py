@@ -12,8 +12,8 @@ daemon.
 """
 
 import os
+import subprocess  # nosec B404 - runs docker with fixed argv lists, no shell
 from pathlib import Path
-import subprocess
 
 from acquisition.catalog import pinned_compatibility
 from acquisition.descriptions import DESCRIBE_PROGRAM, ModelDescription
@@ -31,11 +31,7 @@ MODELS_TOKEN = "{models}"
 #: Forwarded into the export container when the invoking environment sets them, in both spellings,
 #: because a container inherits nothing from a daemon that has a proxy configured and this is the one
 #: phase that fetches. Only names actually set are passed: an empty value would be honoured as one.
-PROXY_VARIABLES = tuple(
-    name
-    for base in ("http_proxy", "https_proxy", "no_proxy")
-    for name in (base, base.upper())
-)
+PROXY_VARIABLES = tuple(name for base in ("http_proxy", "https_proxy", "no_proxy") for name in (base, base.upper()))
 
 #: A per-source download script builds a virtual environment and may pull PyTorch, so the export
 #: bound is in tens of minutes. Reading one already-exported network is quick.
@@ -62,9 +58,7 @@ def engine_argv(recipe: AcquisitionRecipe) -> list[str]:
         raise RuntimeError(f"{recipe.profile_id}: a container engine needs an argument vector")
     script, *rest = recipe.arguments
     interpreter = "python3" if script.endswith(".py") else "bash"
-    substituted = [
-        CONTAINER_MODELS_PATH if argument == MODELS_TOKEN else argument for argument in rest
-    ]
+    substituted = [CONTAINER_MODELS_PATH if argument == MODELS_TOKEN else argument for argument in rest]
     return [interpreter, f"{CONTAINER_TOOLS}/{script}", *substituted]
 
 
@@ -109,14 +103,10 @@ def run_in_named_container(
 
 
 def _force_remove(name: str) -> None:
-    subprocess.run(
-        ["docker", "rm", "--force", name], check=False, capture_output=True, text=True
-    )
+    subprocess.run(["docker", "rm", "--force", name], check=False, capture_output=True, text=True)
 
 
-def docker_export_command(
-    recipe: AcquisitionRecipe, build_root: Path, image: str, *, identity: str
-) -> list[str]:
+def docker_export_command(recipe: AcquisitionRecipe, build_root: Path, image: str, *, identity: str) -> list[str]:
     """Phase one. Networking is left at the daemon's default because this is the one phase that fetches.
 
     The identity is passed in rather than read here, so building a command asks nothing of a daemon:
@@ -179,13 +169,9 @@ def export_candidate(recipe: AcquisitionRecipe, build_root: Path) -> Path:
     models_root, home_root = build_directories(build_root)
     models_root.mkdir(parents=True, exist_ok=True)
     home_root.mkdir(parents=True, exist_ok=True)
-    command = docker_export_command(
-        recipe, build_root, pinned_compatibility().image, identity=container_identity()
-    )
+    command = docker_export_command(recipe, build_root, pinned_compatibility().image, identity=container_identity())
     print(f"exporting {recipe.profile_id}: {' '.join(command)}")
-    completed = run_in_named_container(
-        command, name=export_container_name(recipe), timeout=EXPORT_TIMEOUT_SECONDS
-    )
+    completed = run_in_named_container(command, name=export_container_name(recipe), timeout=EXPORT_TIMEOUT_SECONDS)
     if completed.returncode != 0:
         raise RuntimeError(f"{recipe.profile_id}: export failed with {completed.returncode}")
     produced = (models_root / recipe.produces).resolve()
@@ -197,9 +183,7 @@ def export_candidate(recipe: AcquisitionRecipe, build_root: Path) -> Path:
 
 def describe_network(network: Path) -> ModelDescription:
     """Read the candidate's own metadata through the image's OpenVINO, and validate it here."""
-    command = docker_describe_command(
-        network, pinned_compatibility().image, identity=container_identity()
-    )
+    command = docker_describe_command(network, pinned_compatibility().image, identity=container_identity())
     completed = run_in_named_container(
         command,
         name=describe_container_name(network),

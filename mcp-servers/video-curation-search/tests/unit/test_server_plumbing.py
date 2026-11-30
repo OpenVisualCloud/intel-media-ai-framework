@@ -12,13 +12,14 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from decimal import Decimal
+from typing import Any, cast
 
 import psycopg
 import pytest
+from fakes import FakeConnection
 
 from search import config, db, search_server, trace
 from search.search_server import health_check
-from fakes import FakeConnection
 
 
 class _ProbeConnection:
@@ -42,20 +43,20 @@ def probe(monkeypatch):
     @asynccontextmanager
     async def probe_connection():
         if state["fail"] is not None:
-            raise state["fail"]
+            raise state["fail"]  # pylint: disable=raising-bad-type
         state["connections"] += 1
         yield _ProbeConnection()
 
     async def verify(conn):
         if state["verify"] is not None:
-            raise state["verify"]
+            raise state["verify"]  # pylint: disable=raising-bad-type
 
     monkeypatch.setattr(search_server.db, "probe_connection", probe_connection)
     monkeypatch.setattr(search_server.db, "verify_embedding_dimension", verify)
 
     async def run():
-        response = await health_check(_request=None)
-        return response.status_code, json.loads(response.body)
+        response = await health_check(cast(Any, None))
+        return response.status_code, json.loads(bytes(response.body))
 
     state["run"] = run
     return state
@@ -109,8 +110,7 @@ async def test_the_dimension_is_checked_only_once_per_process(probe, monkeypatch
 
 @pytest.mark.parametrize(
     "failure",
-    [OSError("connection refused"), psycopg.OperationalError("could not connect to server"),
-     TimeoutError()],
+    [OSError("connection refused"), psycopg.OperationalError("could not connect to server"), TimeoutError()],
 )
 async def test_an_unreachable_database_fails_readiness(probe, failure):
     probe["fail"] = failure
@@ -119,7 +119,8 @@ async def test_an_unreachable_database_fails_readiness(probe, failure):
 
     assert status == 503
     assert body == {
-        "status": "unhealthy", "service": "Video Curation MCP Server",
+        "status": "unhealthy",
+        "service": "Video Curation MCP Server",
         "reason": "database unreachable",
     }
     assert search_server._dimension_check_done is False
@@ -127,8 +128,7 @@ async def test_an_unreachable_database_fails_readiness(probe, failure):
 
 async def test_the_unhealthy_reason_does_not_carry_connection_details(probe):
     probe["fail"] = psycopg.OperationalError(
-        'connection to server at "10.0.0.7", port 5432 failed: password authentication failed for '
-        'user "agentuser"'
+        'connection to server at "10.0.0.7", port 5432 failed: password authentication failed for user "agentuser"'
     )
 
     _, body = await probe["run"]()
@@ -165,8 +165,7 @@ async def test_a_database_that_never_answers_fails_within_the_probe_timeout(prob
 
 def _probe_logs(caplog) -> list[tuple[int, str, bool]]:
     return [
-        (r.levelno, r.getMessage(), r.exc_info is not None)
-        for r in caplog.records if r.name == "search.search_server"
+        (r.levelno, r.getMessage(), r.exc_info is not None) for r in caplog.records if r.name == "search.search_server"
     ]
 
 
@@ -176,11 +175,13 @@ async def test_the_first_failed_probe_logs_one_line_without_a_traceback(probe, c
 
     await probe["run"]()
 
-    assert _probe_logs(caplog) == [(
-        logging.WARNING,
-        "readiness probe could not reach the database: OperationalError: could not connect to server",
-        False,
-    )]
+    assert _probe_logs(caplog) == [
+        (
+            logging.WARNING,
+            "readiness probe could not reach the database: OperationalError: could not connect to server",
+            False,
+        )
+    ]
 
 
 async def test_a_probe_timeout_is_logged_with_the_wait_it_gave_up_after(probe, caplog):
@@ -219,8 +220,7 @@ async def test_a_failure_that_changes_is_warned_about_again(probe, caplog):
 
     assert [message for _, message, _ in _probe_logs(caplog)] == [
         "readiness probe could not reach the database: OSError: connection refused",
-        "readiness probe could not reach the database: OperationalError: password authentication "
-        "failed",
+        "readiness probe could not reach the database: OperationalError: password authentication failed",
     ]
 
 
@@ -237,12 +237,9 @@ async def test_recovery_is_logged_once_and_the_next_outage_warns_again(probe, ca
     await probe["run"]()
 
     assert _probe_logs(caplog) == [
-        (logging.WARNING,
-         "readiness probe could not reach the database: OSError: connection refused", False),
-        (logging.WARNING,
-         "readiness probe reached the database again after 3 failed probes", False),
-        (logging.WARNING,
-         "readiness probe could not reach the database: OSError: connection refused", False),
+        (logging.WARNING, "readiness probe could not reach the database: OSError: connection refused", False),
+        (logging.WARNING, "readiness probe reached the database again after 3 failed probes", False),
+        (logging.WARNING, "readiness probe could not reach the database: OSError: connection refused", False),
     ]
 
 
@@ -257,6 +254,7 @@ async def test_a_healthy_probe_logs_nothing(probe, caplog):
 
 async def test_the_probe_does_not_wait_for_the_connection_pool(probe, monkeypatch):
     """A saturated pool is a busy server, not an unready one: the probe never checks one out."""
+
     @asynccontextmanager
     async def saturated_pool(timeout=None):
         raise AssertionError("the probe must not use the pool")
@@ -271,8 +269,13 @@ async def test_the_probe_does_not_wait_for_the_connection_pool(probe, monkeypatc
 
 def _log_search(connection, **overrides):
     fields = {
-        "tenant": "default", "query_text": "a painting", "normalized_spec": {},
-        "candidate_counts": {}, "results": [], "models": {}, "policy_decisions": {},
+        "tenant": "default",
+        "query_text": "a painting",
+        "normalized_spec": {},
+        "candidate_counts": {},
+        "results": [],
+        "models": {},
+        "policy_decisions": {},
     }
     return trace.log_search(connection, **{**fields, **overrides})
 
@@ -280,7 +283,8 @@ def _log_search(connection, **overrides):
 def test_the_servers_pool_is_the_one_its_restart_tests_exercise_sized_from_config():
     """The integration tests prove how a SearchConnectionPool recovers from a database restart; this
     holds the server's own pool to that class and to its configured bounds."""
-    assert type(db.pool) is db.SearchConnectionPool
+    # The exact class, not a subclass.
+    assert type(db.pool) is db.SearchConnectionPool  # pylint: disable=unidiomatic-typecheck
     assert db.pool.conninfo == config.pg_dsn()
     assert (db.pool.min_size, db.pool.max_size) == (config.PG_POOL_MIN_SIZE, config.PG_POOL_MAX_SIZE)
 
@@ -290,7 +294,8 @@ async def test_a_trace_row_records_the_query_and_returns_its_id():
     entry = {"content_id": "c", "chunk_id": "pts_0", "retrieval_score": 0.03, "rerank_score": 0.9}
 
     trace_id = await _log_search(
-        connection, tenant="acme",
+        connection,
+        tenant="acme",
         normalized_spec={"mode": "hybrid", "content_id": None, "top_n": 10},
         candidate_counts={"pool_size": 30, "returned": 1},
         results=[entry],
@@ -346,9 +351,16 @@ async def test_a_read_that_found_something_is_audited_without_asking_other_tenan
     connection = FakeConnection((("audit_id",), [("a-1",)]))
 
     audit_id = await trace.log_read(
-        connection, tool="retrieve_evidence", tenant="acme", job_id=None, source_id="s",
-        request={"mode": "moment", "chunk_id": "k"}, exposed=["k"], found=True,
-        allowed_classifications=["public"], classification_filter_source="caller",
+        connection,
+        tool="retrieve_evidence",
+        tenant="acme",
+        job_id=None,
+        source_id="s",
+        request={"mode": "moment", "chunk_id": "k"},
+        exposed=["k"],
+        found=True,
+        allowed_classifications=["public"],
+        classification_filter_source="caller",
     )
 
     assert audit_id == "a-1"
@@ -365,8 +377,14 @@ async def test_a_read_that_found_nothing_records_whether_another_tenant_holds_it
     connection = FakeConnection((("exists",), [(True,)]), (("audit_id",), [("a-2",)]))
 
     await trace.log_read(
-        connection, tool="get_index_state", tenant="acme", job_id="job-1", source_id=None,
-        request={"chunk_id": None}, exposed=[], found=False,
+        connection,
+        tool="get_index_state",
+        tenant="acme",
+        job_id="job-1",
+        source_id=None,
+        request={"chunk_id": None},
+        exposed=[],
+        found=False,
     )
 
     assert connection.params_of(0) == {"tenant": "acme", "source_id": None, "job_id": "job-1"}
@@ -378,8 +396,14 @@ async def test_a_failed_audit_write_is_raised_without_committing():
 
     with pytest.raises(RuntimeError, match="not writable"):
         await trace.log_read(
-            connection, tool="retrieve_evidence", tenant="acme", job_id=None, source_id="s",
-            request={}, exposed=["k"], found=True,
+            connection,
+            tool="retrieve_evidence",
+            tenant="acme",
+            job_id=None,
+            source_id="s",
+            request={},
+            exposed=["k"],
+            found=True,
         )
 
     assert connection.commits == 0
@@ -392,6 +416,4 @@ async def test_unserialisable_values_do_not_break_the_trace_write():
 
     await _log_search(connection, results=[{"chunk_id": "pts_0", "retrieval_score": Decimal("0.03")}])
 
-    assert json.loads(connection.params_of(0)["results"]) == [
-        {"chunk_id": "pts_0", "retrieval_score": "0.03"}
-    ]
+    assert json.loads(connection.params_of(0)["results"]) == [{"chunk_id": "pts_0", "retrieval_score": "0.03"}]

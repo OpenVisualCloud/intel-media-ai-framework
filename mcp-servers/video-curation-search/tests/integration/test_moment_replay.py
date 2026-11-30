@@ -9,12 +9,19 @@ import hashlib
 from contextlib import asynccontextmanager
 
 import pytest
-
 import vectors
 from media_payloads import (
-    caption_of, caption_result, detect_objects_of, event_bundle, frame, frame_bundle, observation,
-    source, video_event,
+    caption_of,
+    caption_result,
+    detect_objects_of,
+    event_bundle,
+    frame,
+    frame_bundle,
+    observation,
+    source,
+    video_event,
 )
+
 from search import search_server
 
 
@@ -32,7 +39,9 @@ def index(conn, monkeypatch):
 
     async def run(*bundles):
         return await search_server.index_chunk(
-            bundles=list(bundles), classification="public", tenant="default",
+            bundles=list(bundles),
+            classification="public",
+            tenant="default",
         )
 
     return run
@@ -42,8 +51,7 @@ def _source_id(test_name: str) -> str:
     return hashlib.sha256(test_name.encode()).hexdigest()
 
 
-def _frame_bundle(source_id: str, sampled: dict, captions: tuple[str, ...] = (),
-                  labels: tuple[str, ...] = ()) -> dict:
+def _frame_bundle(source_id: str, sampled: dict, captions: tuple[str, ...] = (), labels: tuple[str, ...] = ()) -> dict:
     return frame_bundle(
         sampled,
         caption_of(sampled["artifact"], *captions) if captions else None,
@@ -54,27 +62,32 @@ def _frame_bundle(source_id: str, sampled: dict, captions: tuple[str, ...] = (),
 
 def _event_bundle(source_id: str, event: dict, *captions: str) -> dict:
     return event_bundle(
-        event, caption_of(event["thumbnail"], *captions), source_block=source(source_id),
+        event,
+        caption_of(event["thumbnail"], *captions),
+        source_block=source(source_id),
     )
 
 
 async def _moments(conn, source_id: str) -> dict[str, int]:
     cursor = await conn.execute(
-        "SELECT chunk_key, chunk_id FROM fusion_chunk WHERE source_id = %s", (source_id,),
+        "SELECT chunk_key, chunk_id FROM fusion_chunk WHERE source_id = %s",
+        (source_id,),
     )
     return dict(await cursor.fetchall())
 
 
 async def _captions(conn, chunk_pk: int) -> list[str]:
     cursor = await conn.execute(
-        "SELECT content FROM text_observation WHERE chunk_id = %s ORDER BY content", (chunk_pk,),
+        "SELECT content FROM text_observation WHERE chunk_id = %s ORDER BY content",
+        (chunk_pk,),
     )
     return [row[0] for row in await cursor.fetchall()]
 
 
 async def _labels(conn, chunk_pk: int) -> list[str]:
     cursor = await conn.execute(
-        "SELECT label FROM detection WHERE chunk_id = %s ORDER BY label", (chunk_pk,),
+        "SELECT label FROM detection WHERE chunk_id = %s ORDER BY label",
+        (chunk_pk,),
     )
     return [row[0] for row in await cursor.fetchall()]
 
@@ -165,7 +178,8 @@ async def test_a_replay_that_fails_after_clearing_leaves_the_earlier_derivation(
     image = sampled["artifact"]
     defective = _frame_bundle(source_id, sampled, labels=("truck",))
     defective["frame_caption"] = caption_result(
-        observation(image, "A blue van", index=0), observation(image, "A grey van", index=0),
+        observation(image, "A blue van", index=0),
+        observation(image, "A grey van", index=0),
     )
     result = await index(defective)
 

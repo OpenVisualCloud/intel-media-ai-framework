@@ -27,12 +27,16 @@ ingest. INSTRUCTIONS below is what actually enforces this for the agent; this no
 Nothing leaves the index unless the agent calls delete_content.
 """
 
+# One module per server: every tool, its instructions and its health route live together, as the MCP
+# tool descriptions are read side by side.
+# pylint: disable=too-many-lines
+
 import asyncio
 import hashlib
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 from fastmcp import FastMCP
@@ -41,10 +45,10 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import config
-from . import db
-from . import wire
+from . import config, db, wire
+from . import schema_writer as sw
 from .contracts import (
+    MAX_INDEX_STATE_ASSETS,
     AllowedClassificationsArg,
     BundlesArg,
     ContentIdArg,
@@ -63,7 +67,6 @@ from .contracts import (
     IndexStateContentIdArg,
     IndexStateJobIdArg,
     JobIdArg,
-    MAX_INDEX_STATE_ASSETS,
     OptionalChunkIdArg,
     QueryArg,
     ReadJobIdArg,
@@ -84,13 +87,12 @@ from .contracts import (
     WindowLimitArg,
     WindowOffsetArg,
 )
+from .delete import delete_content as _delete_content
 from .embeddings import (
     generate_embedding,
     generate_embedding_reporting_truncation,
     generate_embeddings_batched,
 )
-from . import schema_writer as sw
-from .delete import delete_content as _delete_content
 from .fuse import BundleRejected, FusionSkipped, fuse_prepared, prepare_bundle
 from .ingest import ingest_chunk
 from .reindex import queue_reindex
@@ -164,13 +166,14 @@ unless an operator or the caller named one, and the deployment's own tenant appl
 tenant names.
 """
 
+
 def _tenant_or_default(tenant: str | None) -> str:
     """Resolved per call rather than baked into a signature, so a single-tenant deployment's
     DEFAULT_TENANT applies to every caller that names none."""
     return config.DEFAULT_TENANT if tenant is None else tenant
 
 
-def _classifications_or_default(allowed: list[str] | None) -> tuple[list[str], str]:
+def _classifications_or_default(allowed: Sequence[str] | None) -> tuple[list[str], str]:
     """The classifications a read returns, and whether the caller or the deployment chose them.
     Resolved per call, like the tenant, and never empty: a caller that names none gets
     DEFAULT_ALLOWED_CLASSIFICATIONS, not every classification."""
@@ -193,8 +196,9 @@ async def _budget(seconds: float, tool: str) -> AsyncGenerator[None, None]:
     Only the timeout raised by this budget is relabelled. A deadline that expired further in keeps
     its own message, so the failure names the step that actually ran out of time.
     """
+    deadline = asyncio.timeout(seconds)
     try:
-        async with asyncio.timeout(seconds) as deadline:
+        async with deadline:
             yield
     except TimeoutError:
         if not deadline.expired():
@@ -217,16 +221,15 @@ async def _record_trace(**fields: Any) -> None:
                 await log_search(conn, **fields)
     except Exception as exc:
         logger.warning("search trace not recorded", exc_info=True)
-        raise RecordNotWritten(
-            "search could not record its trace, so its results are withheld; retry"
-        ) from exc
+        raise RecordNotWritten("search could not record its trace, so its results are withheld; retry") from exc
 
 
 def _trace_entry(row: dict) -> dict:
     """One returned moment as its search trace records it. A null rerank_score is the recorded trace
     of a query the reranker was down for."""
     return {
-        "content_id": row["content_id"], "chunk_id": row["chunk_id"],
+        "content_id": row["content_id"],
+        "chunk_id": row["chunk_id"],
         "retrieval_score": _as_float(row.get("score")),
         "dense_score": _as_float(row.get("dense_score")),
         "sparse_score": _as_float(row.get("sparse_score")),
@@ -246,22 +249,19 @@ async def _record_read(conn, tool: str, **fields: Any) -> None:
         await log_read(conn, tool=tool, **fields)
     except Exception as exc:
         logger.warning("%s audit not recorded", tool, exc_info=True)
-        raise RecordNotWritten(
-            f"{tool} could not record its audit, so its result is withheld; retry"
-        ) from exc
+        raise RecordNotWritten(f"{tool} could not record its audit, so its result is withheld; retry") from exc
+
 
 # retrieve_evidence and get_index_state read this server's own store and change nothing in it: the
 # audit row each writes records the read, as search's trace does, and is not index state. Safe to
 # call, safe to repeat, closed domain.
-_READ_ONLY = ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
-)
+_READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 # search and create_text_embedding write nothing either, but each calls a model on the external
 # gateway, so their answers depend on something outside this server - hence openWorldHint, which is
 # true exactly for the tools that call the gateway.
 _READ_ONLY_EXTERNAL = ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 
 # index_chunk and reindex write to this server's database. Idempotent because index_chunk upserts a
@@ -270,22 +270,23 @@ _READ_ONLY_EXTERNAL = ToolAnnotations(
 # touches an unrelated one: the only rows index_chunk clears are the moment's own earlier derivation,
 # which the same call rewrites. Open-world because each embeds through the gateway.
 _WRITES_INDEX = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 
 # delete_content removes index rows for good, so it is destructive. Idempotent because a repeated
 # deletion finds nothing left and removes nothing more. Closed-world because it touches only this
 # server's own store and calls no model.
 _DELETES_INDEX = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
 
 
 # ---------------------------------------------------------------------------
 # search (unified dense/hybrid query entry point)
 # ---------------------------------------------------------------------------
+# Each parameter is an MCP tool argument: the signature is the tool's published schema.
 @mcp.tool(title="Search indexed video and audio moments", annotations=_READ_ONLY_EXTERNAL)
-async def search(
+async def search(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     query: QueryArg,
     tenant: TenantArg = None,
     top_n: TopNArg = 10,
@@ -348,9 +349,7 @@ async def search(
     if (from_ns is None) != (to_ns is None):
         raise ValueError("pass both from_ns and to_ns to narrow by time, or neither")
     tenant = _tenant_or_default(tenant)
-    allowed_classifications, classification_filter_source = _classifications_or_default(
-        allowed_classifications
-    )
+    classifications, classification_filter_source = _classifications_or_default(allowed_classifications)
 
     # Four phases, and which of them hold a pooled connection is the point of the ordering: the two
     # model-gateway calls run with no connection checked out, so a query occupies a connection for
@@ -361,10 +360,17 @@ async def search(
         trace = new_trace(top_n)
         async with db.acquire() as conn:
             candidates = await retrieve_candidates(
-                conn, trace, tenant=tenant, query_text=query, embedding=embedding,
-                strategy=strategy, content_id=content_id,
-                allowed_classifications=allowed_classifications,
-                from_ns=from_ns, to_ns=to_ns, source_type=source_type,
+                conn,
+                trace,
+                tenant=tenant,
+                query_text=query,
+                embedding=embedding,
+                strategy=strategy,
+                content_id=content_id,
+                allowed_classifications=classifications,
+                from_ns=from_ns,
+                to_ns=to_ns,
+                source_type=source_type,
             )
 
         chunks = await rank_candidates(query, candidates, top_n=top_n, trace=trace)
@@ -381,10 +387,16 @@ async def search(
     # interpret, and a temptation to re-rank by hand - but they are exactly what makes a recorded
     # query diagnosable later, so this has to run before the projection drops them.
     await _record_trace(
-        tenant=tenant, job_id=job_id, query_text=query,
+        tenant=tenant,
+        job_id=job_id,
+        query_text=query,
         normalized_spec={
-            "mode": strategy, "content_id": content_id, "top_n": top_n,
-            "from_ns": from_ns, "to_ns": to_ns, "source_type": source_type,
+            "mode": strategy,
+            "content_id": content_id,
+            "top_n": top_n,
+            "from_ns": from_ns,
+            "to_ns": to_ns,
+            "source_type": source_type,
         },
         candidate_counts={
             "pool_size": trace.get("pool_size"),
@@ -406,25 +418,27 @@ async def search(
                 "vector_namespace": config.vector_namespace(),
             },
             "reranker": {
-                "model": config.RERANK_MODEL, "revision": config.RERANK_MODEL_REVISION or None,
+                "model": config.RERANK_MODEL,
+                "revision": config.RERANK_MODEL_REVISION or None,
             },
         },
         policy_decisions={
             "tenant": tenant,
-            "allowed_classifications": allowed_classifications,
+            "allowed_classifications": classifications,
             "admitted_by": classification_filter_source,
             "reranker_outcome": trace.get("reranker_outcome"),
         },
         missing_content_id=content_id if not chunks else None,
     )
 
-    return SearchResult.model_validate({
-        "chunks": [
-            wire.search_chunk(row, tenant=tenant, admitted_by=classification_filter_source)
-            for row in chunks
-        ],
-        "reranker_model": trace.get("reranker_model"),
-    })
+    return SearchResult.model_validate(
+        {
+            "chunks": [
+                wire.search_chunk(row, tenant=tenant, admitted_by=classification_filter_source) for row in chunks
+            ],
+            "reranker_model": trace.get("reranker_model"),
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -438,8 +452,9 @@ async def search(
 # list, distinct from the empty list a resolved moment with nothing recorded gets, and the caller
 # re-addresses any single moment it needs.
 # ---------------------------------------------------------------------------
+# Each parameter is an MCP tool argument: the signature is the tool's published schema.
 @mcp.tool(title="Resolve moments to their source and evidence", annotations=_READ_ONLY)
-async def retrieve_evidence(
+async def retrieve_evidence(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     content_id: ContentIdArg,
     chunk_id: EvidenceChunkIdArg = None,
     from_ns: FromNsArg = None,
@@ -475,14 +490,14 @@ async def retrieve_evidence(
     Window mode returns time order, not relevance order, and nothing here will score the moments in a
     window for you: read their fused_text and judge them yourself.
 
-    Returns one entry per moment - a list in both modes, so a single moment comes back as a list of
-    one - each with the source URI, its timecode and start_ns/end_ns, whether upstream measured a
+    Returns one entry per moment - a list in both modes, so a single moment comes back as a list of one
+    - each with the source URI, its timecode and start_ns/end_ns, whether upstream measured a
     timeline discontinuity inside it, its fused text (the same text search reports as
     fused_caption), its access_policy (tenant, classification and which filter admitted it),
-    references to the artifacts behind it, and its observations when they were resolved. A null observation list means this mode did not look
-    them up; an empty one means the fused text is all that was recorded. Text and references only:
-    this server returns no media bytes for any classification, so you can cite a moment but cannot
-    supply the clip.
+    references to the artifacts behind it, and its observations when they were resolved. A null
+    observation list means this mode did not look them up; an empty one means the fused text is all
+    that was recorded. Text and references only: this server returns no media bytes for any
+    classification, so you can cite a moment but cannot supply the clip.
 
     A full page is not evidence the window ended there: it means the limit was reached, so there may
     be more moments after the last one returned.
@@ -522,41 +537,56 @@ async def retrieve_evidence(
         )
 
     tenant = _tenant_or_default(tenant)
-    allowed_classifications, classification_filter_source = _classifications_or_default(
-        allowed_classifications
-    )
+    classifications, classification_filter_source = _classifications_or_default(allowed_classifications)
     async with _budget(config.RETRIEVE_EVIDENCE_BUDGET_S, "retrieve_evidence"):
         async with db.acquire() as conn:
             if by_key:
                 request = {"mode": "moment", "chunk_id": chunk_id}
                 row = await resolve_moment(
-                    conn, content_id=content_id, chunk_id=chunk_id, tenant=tenant,
-                    allowed_classifications=allowed_classifications,
+                    conn,
+                    content_id=content_id,
+                    chunk_id=chunk_id,
+                    tenant=tenant,
+                    allowed_classifications=classifications,
                 )
                 rows = [row] if row is not None else []
             else:
                 limit = DEFAULT_WINDOW_LIMIT if limit is None else limit
                 offset = offset or 0
                 request = {
-                    "mode": "window", "from_ns": from_ns, "to_ns": to_ns,
-                    "limit": limit, "offset": offset,
+                    "mode": "window",
+                    "from_ns": from_ns,
+                    "to_ns": to_ns,
+                    "limit": limit,
+                    "offset": offset,
                 }
                 rows = await resolve_range(
-                    conn, content_id=content_id, from_ns=from_ns, to_ns=to_ns, tenant=tenant,
-                    allowed_classifications=allowed_classifications, limit=limit, offset=offset,
+                    conn,
+                    content_id=content_id,
+                    # Both set: a half-open window was refused above.
+                    from_ns=cast(int, from_ns),
+                    to_ns=cast(int, to_ns),
+                    tenant=tenant,
+                    allowed_classifications=classifications,
+                    limit=limit,
+                    offset=offset,
                 )
             # Written in the read's own transaction, which the connection commits on release before
             # anything is returned, so evidence that cannot be accounted for is never exposed.
             await _record_read(
-                conn, "retrieve_evidence", tenant=tenant, job_id=job_id, source_id=content_id,
-                request=request, exposed=[row["chunk_id"] for row in rows], found=bool(rows),
-                allowed_classifications=allowed_classifications,
+                conn,
+                "retrieve_evidence",
+                tenant=tenant,
+                job_id=job_id,
+                source_id=content_id,
+                request=request,
+                exposed=[row["chunk_id"] for row in rows],
+                found=bool(rows),
+                allowed_classifications=classifications,
                 classification_filter_source=classification_filter_source,
             )
     return [
-        Evidence.model_validate(
-            wire.evidence_moment(row, tenant=tenant, admitted_by=classification_filter_source)
-        )
+        Evidence.model_validate(wire.evidence_moment(row, tenant=tenant, admitted_by=classification_filter_source))
         for row in rows
     ]
 
@@ -617,23 +647,29 @@ async def get_index_state(
             if content_id is not None:
                 content_ids = [content_id]
             else:
-                content_ids, truncated = await job_assets(
-                    conn, tenant, job_id, MAX_INDEX_STATE_ASSETS
-                )
+                # Set: a call with neither content_id nor job_id was refused above.
+                content_ids, truncated = await job_assets(conn, tenant, cast(str, job_id), MAX_INDEX_STATE_ASSETS)
             rows = await _get_index_state(conn, tenant, content_ids, chunk_id)
             exposed = [row["content_id"] for row in rows if row["moment_count"] > 0]
             await _record_read(
-                conn, "get_index_state", tenant=tenant, job_id=job_id, source_id=content_id,
-                request={"chunk_id": chunk_id}, exposed=exposed,
+                conn,
+                "get_index_state",
+                tenant=tenant,
+                job_id=job_id,
+                source_id=content_id,
+                request={"chunk_id": chunk_id},
+                exposed=exposed,
                 found=bool(exposed) or bool(job and job["calls"]),
             )
-    return IndexState.model_validate(wire.index_state(
-        tenant=tenant,
-        current_vector_namespace=config.vector_namespace(),
-        job=wire.job_summary(job, job_id) if job is not None else None,
-        assets=[wire.asset_state(row, chunk_id) for row in rows],
-        assets_truncated=truncated,
-    ))
+    return IndexState.model_validate(
+        wire.index_state(
+            tenant=tenant,
+            current_vector_namespace=config.vector_namespace(),
+            job=wire.job_summary(job, job_id) if job is not None and job_id is not None else None,
+            assets=[wire.asset_state(row, chunk_id) for row in rows],
+            assets_truncated=truncated,
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -688,11 +724,11 @@ async def index_chunk(
     upstream_failed, because its text is unknown rather than empty.
 
     Returns counts of indexed, skipped and failed moments, the content_ids the call wrote to (one if
-    every bundle came from the same asset), and one result entry per bundle in the order given carrying that bundle's chunk_id and, when
-    it was skipped or failed, a reason_code to branch on. Copy those identifiers forward rather than
-    composing one. Moments commit individually, so a failure
-    part-way through leaves the earlier ones searchable; a non-zero `failed` means the asset is
-    searchable but less completely described than what you passed.
+    every bundle came from the same asset), and one result entry per bundle in the order given
+    carrying that bundle's chunk_id and, when it was skipped or failed, a reason_code to branch on.
+    Copy those identifiers forward rather than composing one. Moments commit individually, so a
+    failure part-way through leaves the earlier ones searchable; a non-zero `failed` means the asset
+    is searchable but less completely described than what you passed.
     """
     # Three phases, not fuse-embed-write per bundle: fusing every bundle first means every
     # embeddable descriptor is known before any network call, so they can be embedded in as few
@@ -715,35 +751,45 @@ async def index_chunk(
     # record cannot be written fails as a whole and writes nothing.
     async with db.acquire() as conn:
         record_id = await sw.create_indexing_record(
-            conn, tenant=tenant, job_id=job_id, classification=classification,
+            conn,
+            tenant=tenant,
+            job_id=job_id,
+            classification=classification,
             bundle_count=len(bundles),
             outcomes=[
                 sw.bundle_outcome(i, r["status"], r["reason_code"], *keys[i])
-                for i, r in enumerate(results) if r is not None
+                for i, r in enumerate(results)
+                if r is not None
             ],
         )
         await conn.commit()
 
-    pending = [i for i, d in enumerate(descriptors) if d is not None]
-    embeddings = await generate_embeddings_batched(
-        [descriptors[i]["fused_caption"] for i in pending]
-    )
+    pending = [(i, d) for i, d in enumerate(descriptors) if d is not None]
+    embeddings = await generate_embeddings_batched([d["fused_caption"] for _, d in pending])
 
     async with db.acquire() as conn:
-        for i, embedding in zip(pending, embeddings):
-            descriptor = descriptors[i]
+        for (i, descriptor), embedding in zip(pending, embeddings):
             if isinstance(embedding, Exception):
                 results[i] = _outcome(
-                    "failed", "embedding_failed", f"embedding failed: {embedding}",
+                    "failed",
+                    "embedding_failed",
+                    f"embedding failed: {embedding}",
                     descriptor["chunk_id"],
                 )
                 await _record_failure(conn, record_id, i, descriptor, "embedding_failed")
                 continue
             try:
                 await ingest_chunk(
-                    conn, descriptor, tenant=tenant, embedding=embedding,
-                    classification=classification, job_id=job_id, record_id=record_id, bundle=i,
+                    conn,
+                    descriptor,
+                    tenant=tenant,
+                    embedding=embedding,
+                    classification=classification,
+                    job_id=job_id,
+                    record_id=record_id,
+                    bundle=i,
                 )
+            # pylint: disable-next=broad-exception-caught
             except Exception as exc:  # noqa: BLE001 - one moment's failure must not lose the others
                 await conn.rollback()
                 if isinstance(exc, BundleRejected):
@@ -758,18 +804,14 @@ async def index_chunk(
             results[i] = {"status": "indexed", "chunk_id": descriptor["chunk_id"]}
 
     counts = {
-        status: sum(r["status"] == status for r in results)
+        status: sum(r is not None and r["status"] == status for r in results)
         for status in ("indexed", "skipped", "failed")
     }
     # Reported once for the call rather than repeated on every entry: a call indexes one asset's
     # moments, so a per-entry copy is the same identifier tens of times over. Ordered by first
     # appearance rather than sorted, so the usual single-asset case reads as what was passed.
-    content_ids = list(
-        dict.fromkeys(d["content_id"] for d in descriptors if d is not None and d.get("content_id"))
-    )
-    return IndexChunkResult.model_validate(
-        {**counts, "content_ids": content_ids, "results": results}
-    )
+    content_ids = list(dict.fromkeys(d["content_id"] for d in descriptors if d is not None and d.get("content_id")))
+    return IndexChunkResult.model_validate({**counts, "content_ids": content_ids, "results": results})
 
 
 def _outcome(status: str, reason_code: str, reason: str, chunk_id: str | None = None) -> dict:
@@ -790,15 +832,22 @@ async def _record_failure(conn, record_id, bundle: int, descriptor: dict, reason
     """Count one failed moment on the call's record. The moment itself was never written, so a
     record that cannot be updated here undercounts failures without misreporting the index."""
     try:
-        await sw.record_outcome(conn, record_id, sw.bundle_outcome(
-            bundle, "failed", reason_code,
-            content_id=descriptor["content_id"], chunk_id=descriptor["chunk_id"],
-        ))
+        await sw.record_outcome(
+            conn,
+            record_id,
+            sw.bundle_outcome(
+                bundle,
+                "failed",
+                reason_code,
+                content_id=descriptor["content_id"],
+                chunk_id=descriptor["chunk_id"],
+            ),
+        )
         await conn.commit()
-    except Exception:  # noqa: BLE001 - the per-bundle report is still returned
+    # The per-bundle report is still returned.
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         await conn.rollback()
-        logger.warning("could not count a failed moment on indexing record %s", record_id,
-                       exc_info=True)
+        logger.warning("could not count a failed moment on indexing record %s", record_id, exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -838,11 +887,13 @@ async def delete_content(
     tenant = _tenant_or_default(tenant)
     async with db.acquire() as conn:
         outcome = await _delete_content(
-            conn, tenant=tenant, source_id=content_id, source_type=source_type, job_id=job_id,
+            conn,
+            tenant=tenant,
+            source_id=content_id,
+            source_type=source_type,
+            job_id=job_id,
         )
-    return DeleteContentResult.model_validate(
-        wire.deletion(outcome, content_id, tenant, source_type, job_id)
-    )
+    return DeleteContentResult.model_validate(wire.deletion(outcome, content_id, tenant, source_type, job_id))
 
 
 # ---------------------------------------------------------------------------
@@ -886,13 +937,21 @@ async def create_text_embedding(
         embedding, truncated = await generate_embedding_reporting_truncation(text)
     async with db.acquire() as conn:
         await _record_read(
-            conn, "create_text_embedding", tenant=tenant, job_id=job_id, source_id=None,
+            conn,
+            "create_text_embedding",
+            tenant=tenant,
+            job_id=job_id,
+            source_id=None,
             request={
-                "text_sha256": hashlib.sha256(text.encode()).hexdigest(), "text_length": len(text),
-                "include_vector": include_vector, "model": config.EMBEDDING_MODEL,
-                "dim": len(embedding), "truncated": truncated,
+                "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "text_length": len(text),
+                "include_vector": include_vector,
+                "model": config.EMBEDDING_MODEL,
+                "dim": len(embedding),
+                "truncated": truncated,
             },
-            exposed=[], found=True,
+            exposed=[],
+            found=True,
         )
     return TextEmbedding(
         model=config.EMBEDDING_MODEL,
@@ -949,14 +1008,19 @@ async def reindex(
     # No connection is checked out here: the pass runs as many short transactions as it has groups
     # of rows to write, so there is nothing for a single handler-level checkout to cover.
     report = await queue_reindex(tenant=_tenant_or_default(tenant), job_id=job_id, limit=limit) or {}
-    return ReindexResult.model_validate({
-        "chunks": {
-            "run_id": report.get("run_id"), "job_id": report.get("job_id"),
-            "status": report.get("status"), "total": report.get("total", 0),
-            "processed": report.get("processed", 0), "skipped": report.get("skipped", 0),
-            "failed": report.get("failed", 0),
-        },
-    })
+    return ReindexResult.model_validate(
+        {
+            "chunks": {
+                "run_id": report.get("run_id"),
+                "job_id": report.get("job_id"),
+                "status": report.get("status"),
+                "total": report.get("total", 0),
+                "processed": report.get("processed", 0),
+                "skipped": report.get("skipped", 0),
+                "failed": report.get("failed", 0),
+            },
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -968,12 +1032,13 @@ async def reindex(
 # ---------------------------------------------------------------------------
 _PROBE_TIMEOUT_S = 3
 _SERVICE_NAME = "Video Curation MCP Server"
-_dimension_check_error: str | None = None
-_dimension_check_done = False
+# Mutable probe state, not constants: the health route updates it.
+_dimension_check_error: str | None = None  # pylint: disable=invalid-name
+_dimension_check_done = False  # pylint: disable=invalid-name
 # The current outage, so a database that stays unreachable is warned about once rather than on every
 # probe: the error it is failing with, and how many probes in a row have failed.
-_probe_failure: str | None = None
-_probe_failures = 0
+_probe_failure: str | None = None  # pylint: disable=invalid-name
+_probe_failures = 0  # pylint: disable=invalid-name
 
 
 def _describe_probe_failure(exc: BaseException) -> str:
@@ -983,7 +1048,7 @@ def _describe_probe_failure(exc: BaseException) -> str:
 
 
 def _record_probe_failure(exc: BaseException) -> None:
-    global _probe_failure, _probe_failures
+    global _probe_failure, _probe_failures  # pylint: disable=global-statement
     failure = _describe_probe_failure(exc)
     _probe_failures += 1
     if failure != _probe_failure:
@@ -994,11 +1059,12 @@ def _record_probe_failure(exc: BaseException) -> None:
 
 
 def _record_probe_success() -> None:
-    global _probe_failure, _probe_failures
+    global _probe_failure, _probe_failures  # pylint: disable=global-statement
     if _probe_failure is not None:
         # At the level the outage was reported at, so whoever saw it start also sees it end.
         logger.warning(
-            "readiness probe reached the database again after %d failed probes", _probe_failures,
+            "readiness probe reached the database again after %d failed probes",
+            _probe_failures,
         )
     _probe_failure = None
     _probe_failures = 0
@@ -1006,13 +1072,14 @@ def _record_probe_success() -> None:
 
 def _unhealthy(reason: str) -> JSONResponse:
     return JSONResponse(
-        {"status": "unhealthy", "service": _SERVICE_NAME, "reason": reason}, status_code=503,
+        {"status": "unhealthy", "service": _SERVICE_NAME, "reason": reason},
+        status_code=503,
     )
 
 
 @mcp.custom_route("/health", methods=["GET"])
 async def health_check(_request: Request) -> JSONResponse:
-    global _dimension_check_error, _dimension_check_done
+    global _dimension_check_error, _dimension_check_done  # pylint: disable=global-statement
     if _dimension_check_error is not None:
         return _unhealthy(_dimension_check_error)
     try:

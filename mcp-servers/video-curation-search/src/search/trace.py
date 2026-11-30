@@ -51,9 +51,18 @@ class RecordNotWritten(RuntimeError):
     withheld."""
 
 
-async def log_search(
-    conn, *, tenant: str, query_text: str, normalized_spec: dict, candidate_counts: dict,
-    results: list[dict], models: dict, policy_decisions: dict, job_id: str | None = None,
+# Keyword-only: one argument per column of the trace row.
+async def log_search(  # pylint: disable=too-many-arguments
+    conn,
+    *,
+    tenant: str,
+    query_text: str,
+    normalized_spec: dict,
+    candidate_counts: dict,
+    results: list[dict],
+    models: dict,
+    policy_decisions: dict,
+    job_id: str | None = None,
     missing_content_id: str | None = None,
 ) -> str:
     """Record one search and commit it. missing_content_id is the asset a search was narrowed to
@@ -63,19 +72,29 @@ async def log_search(
         async with conn.cursor() as cur:
             exists_in_other_tenant = None
             if missing_content_id is not None:
-                await cur.execute(_EXISTS_IN_OTHER_TENANT_SQL, {
-                    "tenant": tenant, "source_id": missing_content_id, "job_id": None,
-                })
+                await cur.execute(
+                    _EXISTS_IN_OTHER_TENANT_SQL,
+                    {
+                        "tenant": tenant,
+                        "source_id": missing_content_id,
+                        "job_id": None,
+                    },
+                )
                 (exists_in_other_tenant,) = await cur.fetchone()
-            await cur.execute(_INSERT_TRACE_SQL, {
-                "tenant": tenant, "job_id": job_id, "query_text": query_text,
-                "normalized_spec": json.dumps(normalized_spec, default=str),
-                "candidate_counts": json.dumps(candidate_counts, default=str),
-                "results": json.dumps(results, default=str),
-                "models": json.dumps(models, default=str),
-                "policy_decisions": json.dumps(policy_decisions, default=str),
-                "exists_in_other_tenant": exists_in_other_tenant,
-            })
+            await cur.execute(
+                _INSERT_TRACE_SQL,
+                {
+                    "tenant": tenant,
+                    "job_id": job_id,
+                    "query_text": query_text,
+                    "normalized_spec": json.dumps(normalized_spec, default=str),
+                    "candidate_counts": json.dumps(candidate_counts, default=str),
+                    "results": json.dumps(results, default=str),
+                    "models": json.dumps(models, default=str),
+                    "policy_decisions": json.dumps(policy_decisions, default=str),
+                    "exists_in_other_tenant": exists_in_other_tenant,
+                },
+            )
             trace_id = str((await cur.fetchone())[0])
         await conn.commit()
     except BaseException:
@@ -84,9 +103,18 @@ async def log_search(
     return trace_id
 
 
-async def log_read(
-    conn, *, tool: str, tenant: str, job_id: str | None, source_id: str | None, request: dict,
-    exposed: list[str], found: bool, allowed_classifications: list[str] | None = None,
+# Keyword-only: one argument per column of the audit row.
+async def log_read(  # pylint: disable=too-many-arguments
+    conn,
+    *,
+    tool: str,
+    tenant: str,
+    job_id: str | None,
+    source_id: str | None,
+    request: dict,
+    exposed: list[str],
+    found: bool,
+    allowed_classifications: list[str] | None = None,
     classification_filter_source: str | None = None,
 ) -> str:
     """Record one read call in the transaction of the read it describes, on the caller's connection;
@@ -95,15 +123,27 @@ async def log_read(
     async with conn.cursor() as cur:
         exists_in_other_tenant = None
         if not found:
-            await cur.execute(_EXISTS_IN_OTHER_TENANT_SQL, {
-                "tenant": tenant, "source_id": source_id, "job_id": job_id,
-            })
+            await cur.execute(
+                _EXISTS_IN_OTHER_TENANT_SQL,
+                {
+                    "tenant": tenant,
+                    "source_id": source_id,
+                    "job_id": job_id,
+                },
+            )
             (exists_in_other_tenant,) = await cur.fetchone()
-        await cur.execute(_INSERT_READ_AUDIT_SQL, {
-            "tool": tool, "tenant": tenant, "job_id": job_id, "source_id": source_id,
-            "request": json.dumps(request), "exposed": json.dumps(exposed),
-            "allowed_classifications": allowed_classifications,
-            "classification_filter_source": classification_filter_source,
-            "exists_in_other_tenant": exists_in_other_tenant,
-        })
+        await cur.execute(
+            _INSERT_READ_AUDIT_SQL,
+            {
+                "tool": tool,
+                "tenant": tenant,
+                "job_id": job_id,
+                "source_id": source_id,
+                "request": json.dumps(request),
+                "exposed": json.dumps(exposed),
+                "allowed_classifications": allowed_classifications,
+                "classification_filter_source": classification_filter_source,
+                "exists_in_other_tenant": exists_in_other_tenant,
+            },
+        )
         return str((await cur.fetchone())[0])

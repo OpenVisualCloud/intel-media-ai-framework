@@ -25,7 +25,7 @@ part of.
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from secrets import token_urlsafe
-from typing import Literal, Protocol, TypeVar, cast
+from typing import Literal, Protocol, TypedDict, TypeVar, cast
 
 from anyio import CancelScope, get_cancelled_exc_class
 
@@ -75,7 +75,8 @@ class MediaOperationError(RuntimeError):
     because a failure decided from discovered metadata has no pipeline to report on.
     """
 
-    def __init__(
+    # The code, the message and the diagnostic fields, all but the first two keyword-only.
+    def __init__(  # pylint: disable=too-many-arguments
         self,
         code: str,
         message: str,
@@ -190,9 +191,7 @@ class OperationFailure:
 
     @classmethod
     def idempotency_conflict(cls, message: str) -> "OperationFailure":
-        return cls(
-            code="IDEMPOTENCY_CONFLICT", category="execution", message=message
-        )
+        return cls(code="IDEMPOTENCY_CONFLICT", category="execution", message=message)
 
     @classmethod
     def capacity_exceeded(cls) -> "OperationFailure":
@@ -204,9 +203,7 @@ class OperationFailure:
         )
 
     @classmethod
-    def cancelled(
-        cls, diagnostics: MediaOperationCancelled | None = None
-    ) -> "OperationFailure":
+    def cancelled(cls, diagnostics: MediaOperationCancelled | None = None) -> "OperationFailure":
         """Cancellation, which is a status and carries no code at all."""
 
         return cls(
@@ -333,7 +330,15 @@ class OperationFailure:
         )
 
 
-def _diagnostics(source: object | None) -> dict[str, str | None]:
+class _Diagnostics(TypedDict):
+    """The pipeline diagnostics an `OperationFailure` carries; spread into its constructor."""
+
+    bus_outcome: str | None
+    pipeline_final_state: str | None
+    gstreamer_version: str | None
+
+
+def _diagnostics(source: object | None) -> _Diagnostics:
     """The pipeline diagnostics `source` gathered, or nothing when there are none.
 
     Read structurally because the three carriers — a cancellation, a coded error, and a
@@ -341,13 +346,15 @@ def _diagnostics(source: object | None) -> dict[str, str | None]:
     discovery's coded error has none of them.
     """
 
-    return {
-        field: getattr(source, field, None)
-        for field in ("bus_outcome", "pipeline_final_state", "gstreamer_version")
-    }
+    return _Diagnostics(
+        bus_outcome=getattr(source, "bus_outcome", None),
+        pipeline_final_state=getattr(source, "pipeline_final_state", None),
+        gstreamer_version=getattr(source, "gstreamer_version", None),
+    )
 
 
-async def run_idempotent_operation(
+# Keyword-only collaborators, each injected by the tool that runs the operation.
+async def run_idempotent_operation(  # pylint: disable=too-many-arguments
     *,
     repository: IdempotencyRepository,
     scope: IdempotencyScope,
@@ -382,9 +389,7 @@ async def run_idempotent_operation(
         try:
             reservation = await repository.reserve(scope, request_hash, operation_id)
         except IdempotencyConflict as error:
-            return error_result(
-                error.operation_id, OperationFailure.idempotency_conflict(str(error))
-            )
+            return error_result(error.operation_id, OperationFailure.idempotency_conflict(str(error)))
         if reservation.owner:
             break
         try:
