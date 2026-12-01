@@ -39,6 +39,7 @@ from media_mcp.execution import (
     VerifiedIdentity,
 )
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
+from media_mcp.inference.speed import SpeedBook
 from media_mcp.mcp.server import (
     DetectionDependencies,
     EventAnalysisDependencies,
@@ -232,6 +233,8 @@ def build_server(
     # Discovery reads the committed documents and stats the cache here rather than lazily:
     # misconfiguration must raise at construction, and a profile registry cannot be keyed without it.
     installed = installed_profiles(configuration.model_cache_root, configuration.operator_profile_root)
+    # One book for both hosted tools, so the resource and the deadlines read the same measurements.
+    speed = SpeedBook(configuration.speed_file)
     report_installed_profiles(installed)
     source_resolver = (
         WorkspaceSourceResolver()
@@ -265,7 +268,11 @@ def build_server(
             transcription=(
                 None
                 if configuration.inference_endpoint is None
-                else TranscriptionDependencies(endpoint=configuration.inference_endpoint)
+                else TranscriptionDependencies(
+                    endpoint=configuration.inference_endpoint,
+                    speed=speed,
+                    deadlines=configuration.deadline_policy,
+                )
             ),
             # A configured endpoint always names a vision model — the configuration boundary refuses
             # one without it — so this is the only gate `caption_image` needs.
@@ -275,6 +282,9 @@ def build_server(
                 else CaptionDependencies(
                     endpoint=configuration.inference_endpoint,
                     concurrency=configuration.caption_concurrency,
+                    profile_concurrency=configuration.caption_profile_concurrency,
+                    speed=speed,
+                    deadlines=configuration.deadline_policy,
                 )
             ),
             frame_ocr=frame_ocr_dependencies(installed, configuration.inference_threads),

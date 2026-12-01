@@ -14,6 +14,7 @@ caller says.
 
 import json
 import wave
+from dataclasses import replace
 from io import BytesIO
 from itertools import product
 from pathlib import Path, PurePosixPath
@@ -45,6 +46,7 @@ from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.inference.client import HttpInferenceClient
 from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
+from media_mcp.inference.speed import DeadlinePolicy, Observation, SpeedBook, speed_key
 from media_mcp.mcp.server import MODEL_PROFILES_URI, InferenceDependencies, create_server
 from media_mcp.pipelines.transcribe_audio import (
     CONFIGURATION,
@@ -829,10 +831,10 @@ async def test_the_transports_expired_read_is_the_same_deadline_fact_as_our_own(
 
     The sibling above proves an operation budget that expired is `DEADLINE_EXCEEDED` with
     `category="execution"`. The transport bound is the *same* fact — a deadline this deployment
-    imposed, not the endpoint failing — so it must arrive the same way. And this is the default path
-    rather than a corner: the operator's per-request bound is shorter than the contract's own
-    ceiling, so `min(remaining, configured)` makes the transport's read timeout the one that fires
-    unless a caller lowers its budget below it.
+    imposed, not the endpoint failing — so it must arrive the same way. An operator who sets a
+    per-request bound gets it whenever that bound is shorter than the call's computed deadline, which
+    with nothing measured yet is the ceiling: `min(remaining, configured)` makes the transport's read
+    timeout the one that fires.
     """
     context = _context(tmp_path)
     audio = await _publish_audio(WorkspaceArtifactStore(), context)
@@ -847,8 +849,10 @@ async def test_the_transports_expired_read_is_the_same_deadline_fact_as_our_own(
 
     gateway = TimingOutGateway(endpoint=_endpoint(timeout_seconds=60.0))
     request = _request(context, audio, key="read-timeout")
-    assert gateway.endpoint.timeout_seconds < request.execution.timeout_seconds, (
-        "the transport bound must be the shorter one, or this case proves nothing about the default"
+    assert request.execution.timeout_seconds is None, "the deadline is computed, so the ceiling with no data"
+    assert gateway.endpoint.timeout_seconds is not None
+    assert gateway.endpoint.timeout_seconds < DeadlinePolicy().ceiling_seconds, (
+        "the transport bound must be the shorter one, or this case proves nothing"
     )
 
     result = await _service(context, gateway).transcribe(request)
@@ -975,7 +979,9 @@ async def test_transcribe_audio_is_discoverable_and_its_schema_is_honest(tmp_pat
     assert set(schema["required"]) == {"idempotency_key", "audio"}
     assert "workspace_id" not in schema.get("required", [])
     definitions = schema["$defs"]
-    assert definitions["TranscribeAudioExecution"]["properties"]["timeout_seconds"]["maximum"] == 120
+    timeout = definitions["TranscribeAudioExecution"]["properties"]["timeout_seconds"]
+    assert timeout["default"] is None
+    assert timeout["anyOf"][0]["maximum"] == 3600
     assert (
         definitions["TranscriptAudioRef"]["properties"]["artifact_uri"]["pattern"]
         == r"^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$"
@@ -1334,7 +1340,79 @@ async def test_the_offered_speech_models_are_named_in_the_description_and_the_re
     assert json.loads(contents.text)["transcribe_audio"] == {
         "default": "accurate-speech",
         "profiles": [
-            {"name": "accurate-speech", "model": SPEECH_MODEL, "default": True},
-            {"name": "quick-speech", "model": SMALLER_SPEECH_MODEL, "default": False},
+            {"name": "accurate-speech", "model": SPEECH_MODEL, "default": True, "concurrency": 1, "speed": None},
+            {
+                "name": "quick-speech",
+                "model": SMALLER_SPEECH_MODEL,
+                "default": False,
+                "concurrency": 1,
+                "speed": None,
+            },
         ],
     }
+
+
+def _measured_service(context, gateway: _Gateway, book: SpeedBook) -> TranscribeAudioService:
+    return TranscribeAudioService(
+        execution_context=context,
+        transcription=replace(gateway.dependencies(), speed=book),
+        artifact_store=WorkspaceArtifactStore(),
+        idempotency_repository=InMemoryIdempotencyRepository(),
+    )
+
+
+SPEECH_KEY = speed_key("transcribe_audio", SPEECH_MODEL)
+
+
+@pytest.mark.anyio
+async def test_audio_that_cannot_fit_its_budget_is_refused_before_the_model_call(tmp_path) -> None:
+    """Measured at 3 s per second of audio, ten seconds cannot fit in 20 s: refused, saying how much would."""
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+    book.record(SPEECH_KEY, Observation(10, 30.0))
+    gateway = _Gateway()
+    request = TranscribeAudioRequest.model_validate(
+        {"workspace_id": context.workspace_handle.workspace_id, **_payload(audio), "execution": {"timeout_seconds": 20}}
+    )
+
+    result = await _measured_service(context, gateway, book).transcribe(request)
+
+    assert result.status == "error"
+    assert result.error is not None
+    assert (result.error.code, result.error.retryable) == ("DEADLINE_TOO_SHORT", False)
+    assert "about 6 seconds of audio fit" in result.error.message
+    assert not gateway.requests
+
+
+@pytest.mark.anyio
+async def test_every_transcription_is_timed_by_its_seconds_of_audio(tmp_path) -> None:
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+
+    result = await _measured_service(context, _Gateway(), book).transcribe(_request(context, audio))
+
+    assert result.status == "ok", result.error
+    known = book.estimate(SPEECH_KEY)
+    assert known is not None and known.observations == 1
+
+
+@pytest.mark.anyio
+async def test_a_transcription_that_ran_out_of_time_raises_the_next_estimate(tmp_path) -> None:
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+
+    def read_times_out(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("the read timed out", request=request)
+
+    class TimingOutGateway(_Gateway):
+        def open_client(self, endpoint: InferenceEndpoint) -> HttpInferenceClient:
+            return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(read_times_out))
+
+    result = await _measured_service(context, TimingOutGateway(), book).transcribe(_request(context, audio))
+
+    assert result.error is not None and result.error.code == "DEADLINE_EXCEEDED"
+    known = book.estimate(SPEECH_KEY)
+    assert known is not None and known.observations == 1

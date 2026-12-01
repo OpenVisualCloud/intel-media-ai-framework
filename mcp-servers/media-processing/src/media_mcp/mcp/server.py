@@ -90,6 +90,7 @@ from media_mcp.contracts.workspace import ListWorkspaceInputsResult
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository
 from media_mcp.inference.endpoint import HostedModel
+from media_mcp.inference.speed import SpeedBook, speed_key
 from media_mcp.pipelines.audio import AudioExtractor
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.caption_image import CaptionDependencies, CaptionImageService
@@ -1107,27 +1108,36 @@ def _register_model_profiles(
 ) -> None:
     """Publish which models each hosted-model tool offers, where at least one such tool is registered.
 
-    Each entry gives the name a caller passes as `options.model_profile`, the model identifier the
-    gateway serves under it (already reported in every result's lineage), and which one is the default.
-    Nothing else: no gateway address, no key, nothing a caller could use beyond choosing a name.
+    Each entry gives the name a caller passes as `options.model_profile`, the model identifier the gateway
+    serves under it (already reported in every result's lineage), which one is the default, and how fast it
+    has been on this machine: `null` until it has answered once. A UI can size a batch from that speed
+    instead of guessing. Nothing else: no gateway address, no key, nothing a caller could use beyond choosing
+    a name and sizing its work. Read when asked, so the speed is the latest measured.
     """
-    offered: dict[str, tuple[HostedModel, ...]] = {}
-    if caption is not None:
-        offered["caption_image"] = caption.endpoint.vision_choices
-    if transcription is not None and transcription.endpoint.transcribe_choices:
-        offered["transcribe_audio"] = transcription.endpoint.transcribe_choices
-    if not offered:
+    if caption is None and (transcription is None or not transcription.endpoint.transcribe_choices):
         return
-    document = {
-        tool: {
-            "default": choices[0].name,
-            "profiles": [
-                {"name": choice.name, "model": choice.model, "default": index == 0}
-                for index, choice in enumerate(choices)
-            ],
-        }
-        for tool, choices in offered.items()
-    }
+
+    def entries(tool: str, choices: tuple[HostedModel, ...], book: SpeedBook, concurrency, unit: str) -> dict:
+        profiles = []
+        for index, choice in enumerate(choices):
+            known = book.estimate(speed_key(tool, choice.model, concurrency=concurrency(choice.name)))
+            profiles.append(
+                {
+                    "name": choice.name,
+                    "model": choice.model,
+                    "default": index == 0,
+                    "concurrency": concurrency(choice.name),
+                    "speed": None
+                    if known is None
+                    else {
+                        "unit": unit,
+                        "overhead_seconds": round(known.overhead_seconds, 3),
+                        "seconds_per_unit": round(known.seconds_per_unit, 3),
+                        "observations": known.observations,
+                    },
+                }
+            )
+        return {"default": choices[0].name, "profiles": profiles}
 
     @server.resource(
         MODEL_PROFILES_URI,
@@ -1135,11 +1145,35 @@ def _register_model_profiles(
         title="Models each tool offers",
         description=(
             "The models caption_image and transcribe_audio offer, by the name a caller passes as "
-            "options.model_profile, each with the model identifier it resolves to and which is the default."
+            "options.model_profile, each with the model identifier it resolves to, which is the default, and "
+            "its measured speed on this machine; and the rule that turns that speed into a deadline."
         ),
         mime_type="application/json",
     )
     def model_profiles() -> str:
+        document: dict[str, object] = {}
+        policy = None
+        if caption is not None:
+            document["caption_image"] = entries(
+                "caption_image", caption.endpoint.vision_choices, caption.speed, caption.concurrency_for, "image"
+            )
+            policy = caption.deadlines
+        if transcription is not None and transcription.endpoint.transcribe_choices:
+            document["transcribe_audio"] = entries(
+                "transcribe_audio",
+                transcription.endpoint.transcribe_choices,
+                transcription.speed,
+                lambda _name: 1,
+                "second of audio",
+            )
+            policy = policy or transcription.deadlines
+        if policy is not None:
+            document["deadline"] = {
+                "factor": policy.factor,
+                "slack_seconds": policy.slack_seconds,
+                "floor_seconds": policy.floor_seconds,
+                "ceiling_seconds": policy.ceiling_seconds,
+            }
         return json.dumps(document, sort_keys=True)
 
 

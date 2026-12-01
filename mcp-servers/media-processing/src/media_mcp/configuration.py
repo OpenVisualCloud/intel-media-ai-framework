@@ -30,17 +30,18 @@ from math import isfinite
 from pathlib import Path
 from typing import Literal
 
+from media_mcp.contracts.caption import MAX_CAPTION_TIMEOUT_SECONDS
 from media_mcp.idempotency.memory import (
     DEFAULT_MAX_TERMINAL_RECORDS,
     DEFAULT_RETENTION_SECONDS,
 )
 from media_mcp.inference.endpoint import (
-    DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_TRANSCRIBE_PROFILE,
     PROFILE_NAME_PATTERN,
     HostedModel,
     InferenceEndpoint,
 )
+from media_mcp.inference.speed import DeadlinePolicy
 from media_mcp.pipelines.capacity import DEFAULT_MEDIA_CAPACITY
 from media_mcp.pipelines.gst_support import InferenceThreads
 from media_mcp.pipelines.models import operator_root_conflict
@@ -64,6 +65,10 @@ INFERENCE_VISION_MODEL = "MEDIA_MCP_INFERENCE_VISION_MODEL"
 INFERENCE_TRANSCRIBE_MODEL = "MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL"
 INFERENCE_TRANSCRIBE_PROFILE = "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE"
 INFERENCE_VISION_PROFILES = "MEDIA_MCP_INFERENCE_VISION_PROFILES"
+DEADLINE_FACTOR = "MEDIA_MCP_DEADLINE_FACTOR"
+DEADLINE_SLACK_SECONDS = "MEDIA_MCP_DEADLINE_SLACK_SECONDS"
+DEADLINE_FLOOR_SECONDS = "MEDIA_MCP_DEADLINE_FLOOR_SECONDS"
+DEADLINE_CEILING_SECONDS = "MEDIA_MCP_DEADLINE_CEILING_SECONDS"
 INFERENCE_TRANSCRIBE_PROFILES = "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES"
 INFERENCE_TIMEOUT_SECONDS = "MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS"
 TRANSPORT = "MEDIA_MCP_TRANSPORT"
@@ -131,6 +136,12 @@ class ServerConfiguration:
     # How many images of one caption_image call are in flight to the vision endpoint at once. 1, the
     # default, sends them one after another; more lets a batching or replicated endpoint work in parallel.
     caption_concurrency: int
+    # The same per vision model profile name, for a model that cannot take the default.
+    caption_profile_concurrency: Mapping[str, int]
+    # How a hosted call's deadline follows from the chosen model's measured speed on this machine.
+    deadline_policy: DeadlinePolicy
+    # Where those measurements are kept across restarts: inside the workspace, which is always writable.
+    speed_file: Path
     # How long a terminal result replays after its last use, and how many are kept at once.
     idempotency_retention_seconds: float
     idempotency_max_records: int
@@ -152,6 +163,8 @@ class ServerConfiguration:
     def from_environment(cls, environment: Mapping[str, str]) -> "ServerConfiguration":
         workspace_root = _directory(environment, WORKSPACE_ROOT, required=True, writable=True)
         model_cache_root = _optional_directory(environment, MODEL_CACHE_ROOT)
+        endpoint = _inference_endpoint(environment)
+        caption_concurrency, caption_profile_concurrency = _caption_concurrency(environment, endpoint)
         return cls(
             workspace_root=workspace_root,
             principal_id=environment.get(PRINCIPAL_ID) or DEFAULT_PRINCIPAL_ID,
@@ -162,14 +175,17 @@ class ServerConfiguration:
                 environment, model_cache_root=model_cache_root, workspace_root=workspace_root
             ),
             media_capacity=_positive_integer(environment, MEDIA_CAPACITY) or DEFAULT_MEDIA_CAPACITY,
-            caption_concurrency=_positive_integer(environment, CAPTION_CONCURRENCY) or 1,
+            caption_concurrency=caption_concurrency,
+            caption_profile_concurrency=caption_profile_concurrency,
+            deadline_policy=_deadline_policy(environment),
+            speed_file=workspace_root / ".media-mcp" / "inference-speed.json",
             idempotency_retention_seconds=_positive_number(environment, IDEMPOTENCY_RETENTION_SECONDS)
             or DEFAULT_RETENTION_SECONDS,
             idempotency_max_records=_positive_integer(environment, IDEMPOTENCY_MAX_RECORDS)
             or DEFAULT_MAX_TERMINAL_RECORDS,
             inference_threads=_inference_threads(environment),
             tracking_feature_interval=_tracking_feature_interval(environment),
-            inference_endpoint=_inference_endpoint(environment),
+            inference_endpoint=endpoint,
             transport=_transport(environment),
             http=_http_transport(environment),
         )
@@ -319,6 +335,71 @@ def _transcribe_profile(environment: Mapping[str, str]) -> str:
     return value
 
 
+def _caption_concurrency(
+    environment: Mapping[str, str], endpoint: InferenceEndpoint | None
+) -> tuple[int, dict[str, int]]:
+    """Images in flight per caption batch: a default, and `name=count` for vision models that differ.
+
+    `32` sets every model; `32,qwen3-vl=2` sets one model apart; a list naming only models leaves the
+    default at 1. A name must be one of the configured vision models, so a typo stops startup instead of
+    silently running a large model at the small one's concurrency.
+    """
+    raw = (environment.get(CAPTION_CONCURRENCY) or "").strip()
+    default, per_profile = 1, {}
+    known = {choice.name for choice in endpoint.vision_choices} if endpoint is not None else set()
+    for entry in filter(None, (part.strip() for part in raw.split(","))):
+        name, separator, count = entry.rpartition("=")
+        if not count.isdigit() or int(count) < 1:
+            raise ConfigurationError(
+                f"{CAPTION_CONCURRENCY} entries must be a count or name=count, counts at least 1: {entry!r}"
+            )
+        if not separator:
+            default = int(count)
+        elif name.strip() not in known:
+            raise ConfigurationError(
+                f"{CAPTION_CONCURRENCY} names {name.strip()!r}, which is not a configured vision model"
+            )
+        else:
+            per_profile[name.strip()] = int(count)
+    return default, per_profile
+
+
+def _deadline_policy(environment: Mapping[str, str]) -> DeadlinePolicy:
+    """`clamp(factor * predicted + slack, floor, ceiling)`, each part settable, the defaults otherwise.
+
+    The ceiling cannot exceed what a caller may ask for (`timeout_seconds`), so a computed deadline is never
+    one a caller could not have requested itself.
+    """
+    defaults = DeadlinePolicy()
+    values = {}
+    for name, field_name in (
+        (DEADLINE_FACTOR, "factor"),
+        (DEADLINE_SLACK_SECONDS, "slack_seconds"),
+        (DEADLINE_FLOOR_SECONDS, "floor_seconds"),
+        (DEADLINE_CEILING_SECONDS, "ceiling_seconds"),
+    ):
+        raw = (environment.get(name) or "").strip()
+        if not raw:
+            values[field_name] = getattr(defaults, field_name)
+            continue
+        try:
+            value = float(raw)
+        except ValueError as error:
+            raise ConfigurationError(f"{name} must be a number: {raw!r}") from error
+        if not isfinite(value) or value < 0:
+            raise ConfigurationError(f"{name} must be a finite number, not negative: {raw!r}")
+        values[field_name] = value
+    if values["ceiling_seconds"] > MAX_CAPTION_TIMEOUT_SECONDS:
+        raise ConfigurationError(f"{DEADLINE_CEILING_SECONDS} must be at most {MAX_CAPTION_TIMEOUT_SECONDS}")
+    try:
+        return DeadlinePolicy(**values)
+    except ValueError as error:
+        raise ConfigurationError(
+            f"the deadline settings contradict each other ({DEADLINE_FACTOR} at least 1, {DEADLINE_FLOOR_SECONDS} "
+            f"at least 1 and at most {DEADLINE_CEILING_SECONDS}): {error}"
+        ) from error
+
+
 def _model_profiles(environment: Mapping[str, str], name: str) -> tuple[HostedModel, ...]:
     """Parse one list of selectable models: comma-separated `name=model`, the first being the default.
 
@@ -410,7 +491,7 @@ def _inference_endpoint(environment: Mapping[str, str]) -> InferenceEndpoint | N
         vision_model=vision_model,
         transcribe_model=_default_model(environment, transcribe_profiles, INFERENCE_TRANSCRIBE_MODEL),
         transcribe_profile=_transcribe_profile(environment),
-        timeout_seconds=(_positive_number(environment, INFERENCE_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS),
+        timeout_seconds=_positive_number(environment, INFERENCE_TIMEOUT_SECONDS),
         vision_profiles=vision_profiles,
         transcribe_profiles=transcribe_profiles,
     )

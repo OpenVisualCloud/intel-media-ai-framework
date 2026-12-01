@@ -93,11 +93,10 @@ MAX_DESCRIPTION_CHARACTERS = 10_000
 #: paid-for description that does fit.
 MAX_BATCH_DESCRIPTION_TEXT_BYTES = 512 * 1024
 
-#: How long one batch may take. The spec's value, and defensible here where it was not for
-#: `transcribe_audio`: this tool makes *N* provider calls, so the operation's budget is genuinely
-#: larger than one call's. Each call is bounded by the *remaining* budget, so one slow image cannot
-#: silently consume the whole batch.
-MAX_CAPTION_TIMEOUT_SECONDS = 300
+#: The most one batch may be given, which is also the default ceiling of a computed deadline
+#: (`media_mcp.inference.speed.DeadlinePolicy`). How long a batch actually gets is computed from the chosen
+#: model's measured speed on this machine, so this bound only stops a caller asking for more than an hour.
+MAX_CAPTION_TIMEOUT_SECONDS = 3600
 
 #: The prompt every call uses unless a caller names another. Declared with the request contract rather
 #: than with the registry that holds the text, because the alias is caller-visible request vocabulary
@@ -220,19 +219,17 @@ class CaptionImageOptions(ContractModel):
 class CaptionImageExecution(ContractModel):
     """The deadline for one batch."""
 
-    timeout_seconds: int = Field(
-        default=MAX_CAPTION_TIMEOUT_SECONDS,
+    timeout_seconds: int | None = Field(
+        default=None,
         ge=1,
         le=MAX_CAPTION_TIMEOUT_SECONDS,
         description=(
-            "Give up after this many seconds and return DEADLINE_EXCEEDED. Capped at 300, and **worth "
-            "setting deliberately, because cost tracks the batch size**: at roughly 3.4 seconds a call "
-            "— an estimate carried over from the requesting specification rather than a latency this "
-            "server has measured — a batch of 64 is about 220 seconds sequentially. Each call is "
-            "bounded by what is left of this, and the operator's own per-request timeout applies too, "
-            "the shorter "
-            "winning. **A deadline loses the whole batch**, including descriptions already paid for, "
-            "so batch in the tens rather than at the ceiling."
+            "The most this batch may take, in seconds, at most 3600. **Omit it** to let the server compute "
+            "the deadline from how fast the chosen model has been on this machine for this many images. A "
+            "batch predicted to need longer than the value given is refused at once with DEADLINE_TOO_SHORT, "
+            "saying how many images would fit, rather than run and run out of time. When a deadline does "
+            "expire, the images already described are kept and the result is partial; each image not "
+            "reached carries DEADLINE_EXCEEDED, retryable, so send those again."
         ),
     )
 

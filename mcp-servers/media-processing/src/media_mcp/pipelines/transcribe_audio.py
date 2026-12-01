@@ -60,8 +60,10 @@ from media_mcp.inference.client import (
     TranscriptionResult,
 )
 from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint, ModelProfileUnsupported
+from media_mcp.inference.speed import DeadlinePolicy, DeadlineTooShort, Observation, SpeedBook, admit, speed_key
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.operation import (
+    DEADLINE_EXCEEDED,
     MediaOperationCancelled,
     MediaOperationError,
     OperationFailure,
@@ -116,6 +118,9 @@ class TranscriptionDependencies:
     endpoint: InferenceEndpoint
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient
     artifact_reader: WorkspaceArtifactReader = field(default_factory=WorkspaceArtifactReader)
+    #: How fast each speech model has been on this machine, behind every computed deadline.
+    speed: SpeedBook = field(default_factory=SpeedBook)
+    deadlines: DeadlinePolicy = field(default_factory=DeadlinePolicy)
 
 
 @dataclass(frozen=True)
@@ -260,7 +265,9 @@ class TranscribeAudioService:
         # together because the reader establishes them together.
         verified: ResolvedArtifact | None = None
         try:
-            with fail_after(request.execution.timeout_seconds) as deadline:
+            # Bounds reading the artifact; the model call gets its own deadline once its length is known.
+            limit = request.execution.timeout_seconds or self._transcription.deadlines.ceiling_seconds
+            with fail_after(limit) as deadline:
                 async with self._transcription.artifact_reader.lease(
                     self._execution_context,
                     artifact_uri=request.audio.artifact_uri,
@@ -283,6 +290,8 @@ class TranscribeAudioService:
             failure = OperationFailure.media_stage(error)
         except InferenceFailure as error:
             failure = OperationFailure.external_stage(error)
+        except DeadlineTooShort as error:
+            failure = OperationFailure.deadline_too_short(str(error))
         except TranscriptTimeMappingError as error:
             # The client places every segment inside the audio it was told the length of, so reaching
             # here means the reply still cannot be read as a timeline over this artifact. That is a
@@ -312,7 +321,7 @@ class TranscribeAudioService:
 
     async def _transcribed(self, run: _Run, lineage: ExternalExecutionLineage, started_ns: int) -> TranscriptResult:
         duration_ns = require_mappable_audio(run.audio)
-        outcome = await self._ask_for_speech(run, duration_ns)
+        outcome = await self._within_its_deadline(run, duration_ns)
         transcript = map_transcript_to_source_time(run.audio, outcome.transcript, language=outcome.language)
         artifacts = await self._publish_subtitles(run, transcript)
         return TranscriptResult(
@@ -330,7 +339,43 @@ class TranscribeAudioService:
             error=None,
         )
 
-    async def _ask_for_speech(self, run: _Run, duration_ns: int) -> TranscriptionResult:
+    async def _within_its_deadline(self, run: _Run, duration_ns: int) -> TranscriptionResult:
+        """The model call, under a deadline computed for this much audio, and timed for the next one.
+
+        Refused before the call when the predicted time does not fit what the caller allowed. A call that runs
+        out of time is kept as "at least this long", so the next deadline for this model is longer.
+        """
+        key = speed_key("transcribe_audio", run.model.model)
+        audio_seconds = duration_ns / 1_000_000_000
+        speed = self._transcription.speed
+        admission = admit(
+            self._transcription.deadlines,
+            speed.estimate(key),
+            audio_seconds,
+            run.request.execution.timeout_seconds,
+            unit_name="seconds of audio",
+        )
+        if admission.refusal is not None:
+            raise DeadlineTooShort(admission.refusal)
+        started = current_time()
+        try:
+            with fail_after(admission.deadline_seconds) as call:
+                outcome = await self._ask_for_speech(
+                    run, duration_ns, lambda: min(run.remaining_seconds(), call.deadline - current_time())
+                )
+        except TimeoutError:
+            speed.record(key, Observation(audio_seconds, current_time() - started, finished=False))
+            raise
+        except InferenceFailure as failure:
+            if failure.code == DEADLINE_EXCEEDED:
+                speed.record(key, Observation(audio_seconds, current_time() - started, finished=False))
+            raise
+        speed.record(key, Observation(audio_seconds, current_time() - started))
+        return outcome
+
+    async def _ask_for_speech(
+        self, run: _Run, duration_ns: int, remaining_seconds: Callable[[], float]
+    ) -> TranscriptionResult:
         """One call to the endpoint, with silence translated into an answer rather than a failure.
 
         The client raises `NO_SPEECH_DETECTED`, and is right to: it has to tell silence from a reply it
@@ -353,7 +398,7 @@ class TranscribeAudioService:
                         # these bytes are a WAV — so a record naming a synonym would send an unprobed
                         # value for no gain.
                     ),
-                    timeout_seconds=run.remaining_seconds(),
+                    timeout_seconds=remaining_seconds(),
                 )
             except SilentAudio as silence:
                 return self._silence(silence)

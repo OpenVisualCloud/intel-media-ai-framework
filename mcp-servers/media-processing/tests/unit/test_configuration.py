@@ -12,6 +12,7 @@ from media_mcp.inference.endpoint import (
     InferenceEndpoint,
     ModelProfileUnsupported,
 )
+from media_mcp.inference.speed import DeadlinePolicy
 from media_mcp.pipelines.models import profiles_directory
 
 
@@ -838,3 +839,80 @@ def test_an_endpoint_refuses_a_default_model_that_is_not_the_first_listed_one() 
             transcribe_model=None,
             vision_profiles=(HostedModel("first", "model-a"),),
         )
+
+
+def _configuration(tmp_path: Path, **settings: str) -> ServerConfiguration:
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir(exist_ok=True)
+    return ServerConfiguration.from_environment(_environment(workspace_root, **settings))
+
+
+def test_configuration_defaults_the_deadline_rule_and_keeps_measurements_in_the_workspace(tmp_path: Path) -> None:
+    configuration = _configuration(tmp_path)
+
+    assert configuration.deadline_policy == DeadlinePolicy()
+    assert configuration.speed_file == configuration.workspace_root / ".media-mcp" / "inference-speed.json"
+
+
+def test_configuration_reads_each_part_of_the_deadline_rule(tmp_path: Path) -> None:
+    configuration = _configuration(
+        tmp_path,
+        MEDIA_MCP_DEADLINE_FACTOR="2",
+        MEDIA_MCP_DEADLINE_SLACK_SECONDS="0",
+        MEDIA_MCP_DEADLINE_FLOOR_SECONDS="5",
+        MEDIA_MCP_DEADLINE_CEILING_SECONDS="900",
+    )
+
+    assert configuration.deadline_policy == DeadlinePolicy(
+        factor=2, slack_seconds=0, floor_seconds=5, ceiling_seconds=900
+    )
+
+
+@pytest.mark.parametrize(
+    ("settings", "reason"),
+    [
+        ({"MEDIA_MCP_DEADLINE_FACTOR": "fast"}, "must be a number"),
+        ({"MEDIA_MCP_DEADLINE_SLACK_SECONDS": "-1"}, "not negative"),
+        ({"MEDIA_MCP_DEADLINE_CEILING_SECONDS": "7200"}, "at most 3600"),
+        ({"MEDIA_MCP_DEADLINE_FACTOR": "0.5"}, "contradict each other"),
+        ({"MEDIA_MCP_DEADLINE_FLOOR_SECONDS": "600", "MEDIA_MCP_DEADLINE_CEILING_SECONDS": "300"}, "contradict"),
+    ],
+)
+def test_configuration_refuses_a_deadline_rule_it_cannot_apply(
+    tmp_path: Path, settings: dict[str, str], reason: str
+) -> None:
+    with pytest.raises(ConfigurationError, match=reason):
+        _configuration(tmp_path, **settings)
+
+
+def test_configuration_sets_caption_concurrency_per_vision_model(tmp_path: Path) -> None:
+    configuration = _configuration(
+        tmp_path,
+        MEDIA_MCP_INFERENCE_BASE_URL="https://gateway.invalid/v1",
+        MEDIA_MCP_INFERENCE_VISION_PROFILES="small=model-a,large=model-b",
+        MEDIA_MCP_CAPTION_CONCURRENCY="32,large=2",
+    )
+
+    assert configuration.caption_concurrency == 32
+    assert configuration.caption_profile_concurrency == {"large": 2}
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [("0", "counts at least 1"), ("many", "a count or name=count"), ("32,unknown=2", "not a configured vision model")],
+)
+def test_configuration_refuses_a_caption_concurrency_it_cannot_apply(tmp_path: Path, value: str, reason: str) -> None:
+    with pytest.raises(ConfigurationError, match=reason):
+        _configuration(
+            tmp_path,
+            MEDIA_MCP_INFERENCE_BASE_URL="https://gateway.invalid/v1",
+            MEDIA_MCP_INFERENCE_VISION_MODEL="model-a",
+            MEDIA_MCP_CAPTION_CONCURRENCY=value,
+        )
+
+
+def test_configuration_leaves_one_request_bounded_only_by_its_calls_deadline_by_default(tmp_path: Path) -> None:
+    endpoint = _endpoint_from(tmp_path, MEDIA_MCP_INFERENCE_VISION_MODEL="a-vision-model")
+
+    assert endpoint is not None
+    assert endpoint.timeout_seconds is None

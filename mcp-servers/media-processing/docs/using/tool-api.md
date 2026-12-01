@@ -152,9 +152,11 @@ Each field's description is the one in the contract model, which means it is als
 client and every calling model receives, so a gap here is a gap in the schema rather than in this page.
 
 Unknown fields are rejected rather than ignored, so a typo fails loudly instead of silently changing
-what you get. `execution.timeout_seconds` is capped at 30 for the two probes, 120 for `detect_objects`,
-`run_frame_ocr` and `transcribe_audio` — which makes one hosted call, so its deadline is that call's — and 300 for the
-rest, including `caption_image`, whose budget covers up to 64 hosted calls made one after another.
+what you get. `execution.timeout_seconds` is capped at 30 for the two probes, 120 for `detect_objects` and
+`run_frame_ocr`, and 300 for the rest of the media tools. `transcribe_audio` and `caption_image` are the exception:
+**leave it out** and the server computes the deadline from how fast the chosen model has been on this machine for
+this much work; give one, at most 3600, and a call predicted not to fit it is refused with `DEADLINE_TOO_SHORT`
+saying how much would.
 
 **The block can describe a tool your own server does not advertise.** It is generated against a server
 configured with everything, including a placeholder inference endpoint, so `transcribe_audio` and
@@ -957,11 +959,12 @@ options.model_profile: speech-to-text (default).
   lineage reports the name used and the model that answered. (string | null, optional, default
   `null`)
 - `execution`: The deadline for one transcription. (object, optional)
-- `execution.timeout_seconds`: Give up after this many seconds and return DEADLINE_EXCEEDED. Capped
-  at 120, which is the bound this deployment holds a hosted model call to; the operator's own
-  per-request timeout applies as well and the shorter of the two wins. Transcription cost tracks
-  audio duration rather than file size, so set this against the range you extracted. (integer,
-  optional, default `120`)
+- `execution.timeout_seconds`: The most this transcription may take, in seconds, at most 3600.
+  **Omit it** to let the server compute the deadline from how fast the chosen model has been on this
+  machine for this much audio. A transcription predicted to need longer than the value given is
+  refused at once with DEADLINE_TOO_SHORT, saying how many seconds of audio would fit, so extract a
+  shorter piece. A deadline that expires returns DEADLINE_EXCEEDED, retryable. (integer | null,
+  optional, default `null`)
 
 #### Get back
 
@@ -1100,13 +1103,13 @@ It publishes nothing. Models offered as options.model_profile: image-captioning 
   lineage reports the name used and the model that answered. (string | null, optional, default
   `null`)
 - `execution`: The deadline for one batch. (object, optional)
-- `execution.timeout_seconds`: Give up after this many seconds and return DEADLINE_EXCEEDED. Capped
-  at 300, and **worth setting deliberately, because cost tracks the batch size**: at roughly 3.4
-  seconds a call — an estimate carried over from the requesting specification rather than a latency
-  this server has measured — a batch of 64 is about 220 seconds sequentially. Each call is bounded
-  by what is left of this, and the operator's own per-request timeout applies too, the shorter
-  winning. **A deadline loses the whole batch**, including descriptions already paid for, so batch
-  in the tens rather than at the ceiling. (integer, optional, default `300`)
+- `execution.timeout_seconds`: The most this batch may take, in seconds, at most 3600. **Omit it**
+  to let the server compute the deadline from how fast the chosen model has been on this machine for
+  this many images. A batch predicted to need longer than the value given is refused at once with
+  DEADLINE_TOO_SHORT, saying how many images would fit, rather than run and run out of time. When a
+  deadline does expire, the images already described are kept and the result is partial; each image
+  not reached carries DEADLINE_EXCEEDED, retryable, so send those again. (integer | null, optional,
+  default `null`)
 
 #### Get back
 

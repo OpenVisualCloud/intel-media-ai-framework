@@ -74,7 +74,9 @@ class InferenceEndpoint:
     #: which choice was asked for, and an operator repointing the choice at a new model changes one and
     #: not the other.
     transcribe_profile: str = DEFAULT_TRANSCRIBE_PROFILE
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    #: The operator's cap on one request, or None for none: a tool's request is then bounded only by the call's
+    #: own deadline, which is computed from the model's measured speed on this machine.
+    timeout_seconds: float | None = None
     #: Every vision model a caller may choose, in the operator's order, the first being the default. Empty
     #: means the deployment configured one model, offered as `DEFAULT_VISION_PROFILE`.
     vision_profiles: tuple[HostedModel, ...] = ()

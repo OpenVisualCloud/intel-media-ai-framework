@@ -659,16 +659,14 @@ async def test_the_budget_refuses_the_images_that_would_not_fit_one_response(tmp
 
 
 @pytest.mark.anyio
-async def test_an_expired_read_mid_batch_loses_the_batch_rather_than_one_image(
+async def test_an_expired_read_mid_batch_keeps_what_was_described(
     tmp_path,
 ) -> None:
-    """A deadline is never one image's failure, even though the client reports it per call.
+    """A deadline keeps the descriptions already paid for, and says which image time ran out for.
 
-    Every other client failure becomes that image's own entry, which is what `partial` is for. This one
-    must not: the budget is gone, so the images after it cannot be called either, and a `partial`
-    carrying a `DEADLINE_EXCEEDED` entry would tell a caller the batch was answered when the deadline
-    it set had already passed. The category is the tell — `execution`, because the expired bound is one
-    **we** imposed rather than the endpoint failing.
+    The batch is `partial`: the first image is described, and the second carries `DEADLINE_EXCEEDED`,
+    retryable, so a caller resends only that one. The category is `execution`, because the expired bound
+    is one **we** imposed rather than the endpoint failing.
     """
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
@@ -679,8 +677,12 @@ async def test_an_expired_read_mid_batch_loses_the_batch_rather_than_one_image(
     result = await _service(context, gateway).caption(_request(context, first, second))
 
     assert len(gateway.requests) == 2, "the second image was attempted and its read expired"
-    assert result.status == "error"
-    assert result.data is None, "no description survives a batch whose budget expired"
+    assert result.status == "partial"
+    assert result.data is not None
+    assert [entry.status for entry in result.data.observations] == ["ok", "error"]
+    late = result.data.observations[1].error
+    assert late is not None
+    assert (late.code, late.category, late.retryable) == ("DEADLINE_EXCEEDED", "execution", True)
     assert result.error is not None
     assert result.error.code == "DEADLINE_EXCEEDED"
     assert result.error.category == "execution"
@@ -691,10 +693,9 @@ async def test_an_expired_read_mid_batch_loses_the_batch_rather_than_one_image(
 async def test_maps_endpoint_timeout_cancellation_and_errors(tmp_path) -> None:
     """Every abnormal ending, each in its own registered vocabulary, in one process.
 
-    Three phases, and the second and third are the surprising ones: **a deadline and a cancellation
-    each lose every description the batch had already paid for**, because both forbid `data`. That is
-    the real bound on batch size, and it is why `partial` rescues an endpoint's refusal and never a
-    budget running out.
+    Three phases. An endpoint refusing every image is an error with nothing to carry. Our own deadline
+    keeps the description already paid for and marks the image it stopped, as `partial`. **A cancellation
+    loses every description the batch had**, because it forbids `data`.
     """
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
@@ -727,13 +728,14 @@ async def test_maps_endpoint_timeout_cancellation_and_errors(tmp_path) -> None:
         )
     )
     assert stalled.clients_opened == 1, "the deadline must cover the calls, not precede them"
-    assert timed_out.status == "error"
+    assert timed_out.status == "partial"
     assert timed_out.error is not None
     assert timed_out.error.code == "DEADLINE_EXCEEDED"
     # Ours, not the endpoint failing: a caller acts on the difference.
     assert timed_out.error.category == "execution"
     assert timed_out.error.retryable is True
-    assert timed_out.data is None, "a deadline loses even a description already paid for"
+    assert timed_out.data is not None, "a deadline keeps the description already paid for"
+    assert [entry.status for entry in timed_out.data.observations] == ["ok", "error"]
 
     # A caller's cancellation, which is a status and carries no code at all.
     holding = _HoldingGateway()
@@ -888,10 +890,10 @@ async def test_a_failed_image_keeps_its_place_when_calls_run_concurrently(tmp_pa
 
 
 @pytest.mark.anyio
-async def test_a_failure_that_fails_the_batch_stops_sending_and_abandons_later_calls(tmp_path) -> None:
-    """Once one image's failure decides the call, the images after it are useless: none not yet sent
-    is sent, and calls already open for later images are cancelled rather than awaited. Images before
-    it still finish, because one of them could fail the call first in submitted order."""
+async def test_running_out_of_time_stops_sending_and_abandons_later_calls(tmp_path) -> None:
+    """Once one image runs out of time, the images after it cannot be answered in time either: none not
+    yet sent is sent, and calls already open for later images are cancelled rather than awaited. Images
+    before it still finish, and what they described is kept."""
     context = _context(tmp_path)
     # Frame 2's read expires at once; 0 and 1 answer shortly after; 3 never answers.
     gateway = _ScriptedGateway(
@@ -907,9 +909,12 @@ async def test_a_failure_that_fails_the_batch_stops_sending_and_abandons_later_c
     with anyio.fail_after(10):
         result = await _service(context, gateway).caption(_request(context, *await _frames(context, 8)))
 
-    assert result.status == "error"
+    assert result.status == "partial"
     assert result.error is not None
     assert result.error.code == "DEADLINE_EXCEEDED"
+    assert result.data is not None
+    assert [entry.status for entry in result.data.observations] == ["ok", "ok"] + ["error"] * 6
+    assert all(entry.error.retryable for entry in result.data.observations[2:] if entry.error is not None)
     assert sorted(gateway.sent) == [f"af_frame_000{index}" for index in range(4)], "nothing after it was sent"
     assert gateway.abandoned == ["af_frame_0003"]
 
@@ -919,8 +924,9 @@ async def test_a_failure_that_fails_the_batch_stops_sending_and_abandons_later_c
 async def test_the_failure_reported_is_the_first_in_submitted_order_not_the_first_to_arrive(
     tmp_path, concurrency: int
 ) -> None:
-    """Frame 3's connection breaks at once and frame 1's read expires later. The batch reports frame
-    1's deadline, as it would one image at a time, whatever order the two failures arrived in."""
+    """Frame 3's connection breaks at once and frame 1's read expires later. Frame 1's deadline decides,
+    as it would one image at a time, whatever order the two failures arrived in: frame 3 is past the
+    deadline, so its failure is one time would never have reached, and the batch keeps frame 0."""
     context = _context(tmp_path)
     gateway = _ScriptedGateway(
         concurrency=concurrency,
@@ -937,9 +943,12 @@ async def test_the_failure_reported_is_the_first_in_submitted_order_not_the_firs
     with anyio.fail_after(10):
         result = await _service(context, gateway).caption(_request(context, *await _frames(context, 6)))
 
-    assert result.status == "error"
+    assert result.status == "partial"
     assert result.error is not None
     assert result.error.code == "DEADLINE_EXCEEDED"
+    assert result.data is not None
+    statuses = [entry.status for entry in result.data.observations]
+    assert statuses[:2] == ["ok", "error"] and statuses[3:] == ["error"] * 3
     assert "af_frame_0004" not in gateway.sent and "af_frame_0005" not in gateway.sent
 
 

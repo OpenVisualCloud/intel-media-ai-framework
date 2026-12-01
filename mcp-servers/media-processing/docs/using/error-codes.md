@@ -21,7 +21,7 @@ by loosening the pattern that finds it.
 |---|---|
 | Source/policy | `SOURCE_UNAVAILABLE`, `SOURCE_NOT_FOUND`, `SOURCE_CHECKSUM_MISMATCH`, `SOURCE_LIMIT_EXCEEDED`, `SOURCE_SET_INCONSISTENT` |
 | Media | `UNSUPPORTED_MEDIA`, `NO_VIDEO_STREAM`, `NO_AUDIO_STREAM`, `MEDIA_CORRUPT` |
-| Execution/artifact | `CAPACITY_EXCEEDED`, `DEADLINE_EXCEEDED`, `IDEMPOTENCY_CONFLICT`, `ARTIFACT_WRITE_FAILED` |
+| Execution/artifact | `CAPACITY_EXCEEDED`, `DEADLINE_EXCEEDED`, `DEADLINE_TOO_SHORT`, `IDEMPOTENCY_CONFLICT`, `ARTIFACT_WRITE_FAILED` |
 | Local inference | `MODEL_PROFILE_UNAVAILABLE`, `ANALYSIS_PROFILE_UNSUPPORTED`, `FRAME_NOT_FOUND` |
 | Hosted inference | `MODEL_POLICY_DENIED`, `EXTERNAL_RATE_LIMITED`, `EXTERNAL_UNAVAILABLE`, `EXTERNAL_CONTRACT_INVALID`, `NO_SPEECH_DETECTED` |
 
@@ -91,6 +91,11 @@ Two of the client's rules matter more than the mapping itself:
   through our contract. Keep provider detail in bounded redacted diagnostics only.
 - **`DEADLINE_EXCEEDED`, not `EXTERNAL_UNAVAILABLE`, when our own timeout expired.** A deadline we
   imposed and an endpoint that is down are different facts, and waiting longer helps only one of them.
+- **`DEADLINE_TOO_SHORT` before the work, `DEADLINE_EXCEEDED` during it.** `caption_image` and
+  `transcribe_audio` predict each call's time from the chosen model's measured speed on this machine. A call
+  predicted to need longer than its `timeout_seconds`, or than the server's ceiling, is refused with
+  `DEADLINE_TOO_SHORT` before anything is sent, not retryable, and the message says how much work would
+  fit: send less, or allow more, under a new idempotency key.
 
 **Four further codes were removed on 2026-08-19 and are gone for good**:
 `EXTERNAL_REFERENCE_UNRESOLVABLE`, `EXTERNAL_LIMIT_EXCEEDED`, `EXTERNAL_PERSIST_REJECTED`, and
@@ -111,7 +116,7 @@ validation rather than reaching a client:
 |---|---|---|
 | `source` | source authorization, integrity, or policy | `SOURCE_UNAVAILABLE`, `SOURCE_NOT_FOUND`, `SOURCE_CHECKSUM_MISMATCH`, `SOURCE_LIMIT_EXCEEDED`, `SOURCE_SET_INCONSISTENT` |
 | `media` | the admitted media cannot serve the request | `UNSUPPORTED_MEDIA`, `NO_VIDEO_STREAM`, `NO_AUDIO_STREAM`, `MEDIA_CORRUPT`, `FRAME_NOT_FOUND` |
-| `execution` | admission, deadline, or replay boundary of the operation itself | `CAPACITY_EXCEEDED`, `DEADLINE_EXCEEDED`, `IDEMPOTENCY_CONFLICT`, and a cancellation with no code |
+| `execution` | admission, deadline, or replay boundary of the operation itself | `CAPACITY_EXCEEDED`, `DEADLINE_EXCEEDED`, `DEADLINE_TOO_SHORT`, `IDEMPOTENCY_CONFLICT`, and a cancellation with no code |
 | `artifact` | the produced bytes could not be persisted | `ARTIFACT_WRITE_FAILED` |
 | `inference` | the model stage this server decides for itself: the local inference stage, and a hosted tool's profile refusal taken before any call | `MODEL_PROFILE_UNAVAILABLE`, `ANALYSIS_PROFILE_UNSUPPORTED`, `FRAME_NOT_FOUND`, `MEDIA_CORRUPT`, `DEADLINE_EXCEEDED`, `UNSUPPORTED_MEDIA` |
 | `external` | a call to the inference endpoint | every `EXTERNAL_*` code, `MODEL_POLICY_DENIED`, and an endpoint cancellation with no code |

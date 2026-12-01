@@ -11,6 +11,7 @@ the instant each description cites comes from that recorded provenance rather th
 # pylint: disable=duplicate-code  # the result truth-table check deliberately mirrors transcribe_audio's
 
 import json
+from dataclasses import replace
 from itertools import product
 from pathlib import PurePosixPath
 
@@ -40,6 +41,7 @@ from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.inference.client import VISION_CONTRACT_VERSION, HttpInferenceClient
 from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
+from media_mcp.inference.speed import Observation, SpeedBook, speed_key
 from media_mcp.mcp.server import MODEL_PROFILES_URI, InferenceDependencies, create_server
 from media_mcp.pipelines.caption_image import (
     MODEL_PROFILE,
@@ -219,11 +221,10 @@ async def test_caption_image_is_discoverable_and_its_schema_is_honest(tmp_path) 
     assert schema["properties"]["images"]["maxItems"] == MAX_CAPTION_IMAGES_PER_REQUEST
     assert schema["properties"]["images"]["minItems"] == 1
     definitions = schema["$defs"]
-    assert (
-        definitions["CaptionImageExecution"]["properties"]["timeout_seconds"]["maximum"]
-        == MAX_CAPTION_TIMEOUT_SECONDS
-        == 300
-    )
+    # Optional: omitted, the deadline is computed from the model's measured speed on this machine.
+    timeout = definitions["CaptionImageExecution"]["properties"]["timeout_seconds"]
+    assert timeout["default"] is None
+    assert timeout["anyOf"][0]["maximum"] == MAX_CAPTION_TIMEOUT_SECONDS == 3600
     assert (
         definitions["CaptionImageRef"]["properties"]["artifact_uri"]["pattern"]
         == r"^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$"
@@ -846,15 +847,102 @@ async def test_the_offered_vision_models_are_named_in_the_description_and_the_re
     contents = read.contents[0]
     assert isinstance(contents, TextResourceContents)
     document = json.loads(contents.text)
+    # Nothing has answered yet, so no speed is known, and the deadline rule is the default one.
     assert document == {
         "caption_image": {
             "default": "fast-captions",
             "profiles": [
-                {"name": "fast-captions", "model": VISION_MODEL, "default": True},
-                {"name": "dense-captions", "model": LARGER_VISION_MODEL, "default": False},
+                {"name": "fast-captions", "model": VISION_MODEL, "default": True, "concurrency": 1, "speed": None},
+                {
+                    "name": "dense-captions",
+                    "model": LARGER_VISION_MODEL,
+                    "default": False,
+                    "concurrency": 1,
+                    "speed": None,
+                },
             ],
-        }
+        },
+        "deadline": {"factor": 3.0, "slack_seconds": 10.0, "floor_seconds": 30.0, "ceiling_seconds": 3600.0},
     }
     # Choosing a model is all the resource is for: nothing about where the gateway is or how to reach it.
     assert "gateway.invalid" not in contents.text
     assert "secret-key" not in contents.text
+
+
+def _measured_service(context, gateway: _Gateway, book: SpeedBook) -> CaptionImageService:
+    return CaptionImageService(
+        execution_context=context,
+        caption=replace(gateway.dependencies(), speed=book),
+        idempotency_repository=InMemoryIdempotencyRepository(),
+    )
+
+
+def _caption_key(model: str = VISION_MODEL) -> str:
+    return speed_key("caption_image", model, concurrency=1)
+
+
+@pytest.mark.anyio
+async def test_a_batch_that_cannot_fit_its_budget_is_refused_before_a_client_exists(tmp_path) -> None:
+    """Measured at 10 s an image here, two images cannot fit in 15 s: refused up front, saying how many fit."""
+    context = _context(tmp_path)
+    store = WorkspaceArtifactStore()
+    first = await _publish_frame(store, context)
+    second = await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS)
+    book = SpeedBook()
+    book.record(_caption_key(), Observation(1, 10.0))
+    gateway = _Gateway()
+    request = CaptionImageRequest.model_validate(
+        {
+            "workspace_id": context.workspace_handle.workspace_id,
+            **_payload(first, second),
+            "execution": {"timeout_seconds": 15},
+        }
+    )
+
+    result = await _measured_service(context, gateway, book).caption(request)
+
+    assert result.status == "error"
+    assert result.error is not None
+    assert (result.error.code, result.error.category, result.error.retryable) == (
+        "DEADLINE_TOO_SHORT",
+        "execution",
+        False,
+    )
+    assert "about 1 images fit" in result.error.message
+    assert gateway.clients_opened == 0
+
+
+@pytest.mark.anyio
+async def test_with_no_budget_the_deadline_follows_the_models_measured_speed(tmp_path) -> None:
+    """Measured at half a second an image, two images get the 30 s floor, less the close-out second."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+    book.record(_caption_key(), Observation(2, 1.0))
+    gateway = _Gateway()
+
+    result = await _measured_service(context, gateway, book).caption(_request(context, frame))
+
+    assert result.status == "ok", result.error
+    read_timeout = gateway.only_request.extensions["timeout"]["read"]
+    assert 28 < read_timeout <= 29
+
+
+@pytest.mark.anyio
+async def test_every_batch_is_timed_for_the_next_deadline(tmp_path) -> None:
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+
+    result = await _measured_service(context, _Gateway(), book).caption(_request(context, frame))
+
+    assert result.status == "ok", result.error
+    known = book.estimate(_caption_key())
+    assert known is not None and known.observations == 1
+
+
+def test_a_model_that_cannot_take_the_default_concurrency_gets_its_own() -> None:
+    dependencies = CaptionDependencies(endpoint=_endpoint(), concurrency=32, profile_concurrency={"large-model": 2})
+
+    assert dependencies.concurrency_for("large-model") == 2
+    assert dependencies.concurrency_for("image-captioning") == 32

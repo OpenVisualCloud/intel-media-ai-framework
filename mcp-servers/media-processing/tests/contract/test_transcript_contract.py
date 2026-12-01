@@ -251,7 +251,8 @@ def test_the_request_defaults_to_no_language_hint_and_no_sidecar() -> None:
 
     assert request.options.language is None
     assert request.options.publish_subtitles is False
-    assert request.execution.timeout_seconds == 120
+    # No budget: the server computes the deadline from the model's measured speed on this machine.
+    assert request.execution.timeout_seconds is None
 
     with pytest.raises(ValidationError):
         TranscribeAudioRequest.model_validate(
@@ -262,7 +263,7 @@ def test_the_request_defaults_to_no_language_hint_and_no_sidecar() -> None:
                     "artifact_uri": "workspace://artifacts/audio/clip.wav",
                     "expected_sha256": f"sha256:{'a' * 64}",
                 },
-                "execution": {"timeout_seconds": 300},
+                "execution": {"timeout_seconds": 3601},
             }
         )
 

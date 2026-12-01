@@ -34,7 +34,7 @@ from media_mcp.contracts.transcript import (
     require_within_transcript_text_budget,
     validate_segment_text,
 )
-from media_mcp.inference.endpoint import InferenceEndpoint
+from media_mcp.inference.endpoint import DEFAULT_TIMEOUT_SECONDS, InferenceEndpoint
 from media_mcp.transcripts import MAX_TIME_NS
 
 CHAT_COMPLETIONS_PATH = "chat/completions"
@@ -269,7 +269,8 @@ class HttpInferenceClient:
     ) -> None:
         self._endpoint = endpoint
         self._client = httpx2.AsyncClient(
-            timeout=httpx2.Timeout(endpoint.timeout_seconds),
+            # The probe's and route check's bound; a tool's call is bounded by its own deadline instead.
+            timeout=httpx2.Timeout(endpoint.timeout_seconds or DEFAULT_TIMEOUT_SECONDS),
             transport=transport,
             headers=_authorization_headers(endpoint),
         )
@@ -347,14 +348,15 @@ class HttpInferenceClient:
         """
         configured = self._endpoint.timeout_seconds
         if remaining_seconds is None:
-            return configured
+            return configured or DEFAULT_TIMEOUT_SECONDS
         if remaining_seconds <= 0:
             raise InferenceFailure(
                 DEADLINE_EXCEEDED,
                 "no time remained to reach the inference endpoint",
                 retryable=True,
             )
-        return min(remaining_seconds, configured)
+        # No per-request cap configured: the call's own deadline, computed for this model and machine, is it.
+        return remaining_seconds if configured is None else min(remaining_seconds, configured)
 
     def _transcribe_model(self) -> str:
         """Fail loudly when this deployment serves no speech model.

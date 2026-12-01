@@ -110,6 +110,10 @@ class CodedMediaError(Protocol):
 #: for a bound we imposed on a hosted call.
 DEADLINE_EXCEEDED = "DEADLINE_EXCEEDED"
 
+#: A hosted call whose predicted time, from this model's measured speed on this machine, exceeds what the
+#: caller allowed: refused before any work rather than run until it runs out of time.
+DEADLINE_TOO_SHORT = "DEADLINE_TOO_SHORT"
+
 MEDIA_STAGE_CATEGORY_BY_CODE: Mapping[str, ErrorCategory] = {
     "SOURCE_UNAVAILABLE": "source",
     "SOURCE_NOT_FOUND": "source",
@@ -214,6 +218,15 @@ class OperationFailure:
             status="cancelled",
             **_diagnostics(diagnostics),
         )
+
+    @classmethod
+    def deadline_too_short(cls, message: str) -> "OperationFailure":
+        """A hosted call refused before any model work, because its predicted time cannot fit its budget.
+
+        Not retryable: the same request predicts the same time. The message says how much work would fit,
+        so the caller retries with less work or a longer budget, under a new idempotency key.
+        """
+        return cls(code=DEADLINE_TOO_SHORT, category="execution", message=message, retryable=False)
 
     @classmethod
     def deadline_exceeded(cls, diagnostics: object | None = None) -> "OperationFailure":

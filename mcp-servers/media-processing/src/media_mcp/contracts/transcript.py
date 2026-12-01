@@ -131,12 +131,12 @@ def require_within_transcript_text_budget(texts: Iterable[str]) -> None:
 #: newline, a separator, or a shell character.
 LANGUAGE_TAG_PATTERN = r"^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$"
 
-#: How long one transcription may take. **Capped at 120 seconds, not the 300 the consuming team's
-#: sketch asked for**, because `docs/using/contract-semantics.md` bounds a provider call at 120 and this
-#: tool makes exactly one such call — so the operation's deadline *is* the provider's deadline and a
-#: larger number here would be a promise the transport cannot keep. The operator's own
-#: `MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS` bounds the request too, and the shorter of the two wins.
-MAX_TRANSCRIPTION_TIMEOUT_SECONDS = 120
+#: The most one transcription may be given, which is also the default ceiling of a computed deadline
+#: (`media_mcp.inference.speed.DeadlinePolicy`). The tool makes one provider call, so the operation's
+#: deadline is that call's; how long it actually gets is computed from the chosen model's measured speed on
+#: this machine for this much audio. The operator's `MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS`, when set, bounds
+#: the request too, and the shorter of the two wins.
+MAX_TRANSCRIPTION_TIMEOUT_SECONDS = 3600
 
 #: How many artifacts one call publishes. A sidecar is the only file this tool can produce, and it
 #: produces at most one, so a wider list would invite a caller to look for something that is never
@@ -197,15 +197,16 @@ class TranscribeAudioOptions(ContractModel):
 class TranscribeAudioExecution(ContractModel):
     """The deadline for one transcription."""
 
-    timeout_seconds: int = Field(
-        default=MAX_TRANSCRIPTION_TIMEOUT_SECONDS,
+    timeout_seconds: int | None = Field(
+        default=None,
         ge=1,
         le=MAX_TRANSCRIPTION_TIMEOUT_SECONDS,
         description=(
-            "Give up after this many seconds and return DEADLINE_EXCEEDED. Capped at 120, which is "
-            "the bound this deployment holds a hosted model call to; the operator's own per-request "
-            "timeout applies as well and the shorter of the two wins. Transcription cost tracks "
-            "audio duration rather than file size, so set this against the range you extracted."
+            "The most this transcription may take, in seconds, at most 3600. **Omit it** to let the server "
+            "compute the deadline from how fast the chosen model has been on this machine for this much audio. "
+            "A transcription predicted to need longer than the value given is refused at once with "
+            "DEADLINE_TOO_SHORT, saying how many seconds of audio would fit, so extract a shorter piece. "
+            "A deadline that expires returns DEADLINE_EXCEEDED, retryable."
         ),
     )
 
