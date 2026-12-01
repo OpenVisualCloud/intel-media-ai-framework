@@ -1,239 +1,190 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1042" viewBox="0 0 1760 1042" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1238" viewBox="0 0 1480 1238" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
 <title>Media AI Framework: system architecture and component connections</title>
 <style>
   .bg{fill:#ffffff}
-  .host{fill:#fbfcfe;stroke:#334155;stroke-width:2}
-  .k8s{fill:#f8fafc;stroke:#475569;stroke-width:1.8;stroke-dasharray:8 5}
-  .grp{fill:#f1f5f9;stroke:#94a3b8;stroke-width:1.3;stroke-dasharray:6 4}
-  .grp-mcp{fill:#eff6ff;stroke:#60a5fa;stroke-width:1.4;stroke-dasharray:6 4}
-  .grp-llm{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.4;stroke-dasharray:6 4}
-  .grp-store{fill:#fefce8;stroke:#eab308;stroke-width:1.4;stroke-dasharray:6 4}
-  .comp{fill:#ffffff;stroke:#3b82f6;stroke-width:1.6}
-  .comp-mcp{fill:#dbeafe;stroke:#1d4ed8;stroke-width:1.8}
-  .comp-llm{fill:#dcfce7;stroke:#15803d;stroke-width:1.8}
-  .comp-ui{fill:#e0e7ff;stroke:#4338ca;stroke-width:1.6}
-  .comp-opt{fill:#f8fafc;stroke:#64748b;stroke-width:1.5;stroke-dasharray:5 3}
-  .store{fill:#fef9c3;stroke:#a16207;stroke-width:1.6}
-  .actor{fill:#e2e8f0;stroke:#334155;stroke-width:1.6}
-  .phase{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.1}
-  .note{fill:#eff6ff;stroke:#3b82f6;stroke-width:1.2}
-  .life{fill:none;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:4 4}
-  .flow{fill:none;stroke:#1e40af;stroke-width:1.8}
-  .flow-data{fill:none;stroke:#15803d;stroke-width:1.8}
-  .flow-opt{fill:none;stroke:#64748b;stroke-width:1.5;stroke-dasharray:6 4}
-  .reply{fill:none;stroke:#475569;stroke-width:1.6;stroke-dasharray:6 4}
+  .host{fill:#fbfcfe;stroke:#334155;stroke-width:2.4}
+  .grp{fill:#f1f5f9;stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:6 4}
+  .grp-mcp{fill:#eff6ff;stroke:#60a5fa;stroke-width:1.6;stroke-dasharray:6 4}
+  .grp-llm{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.6;stroke-dasharray:6 4}
+  .grp-store{fill:#fefce8;stroke:#eab308;stroke-width:1.6;stroke-dasharray:6 4}
+  .comp{fill:#ffffff;stroke:#3b82f6;stroke-width:2}
+  .comp-mcp{fill:#dbeafe;stroke:#1d4ed8;stroke-width:2}
+  .comp-llm{fill:#dcfce7;stroke:#15803d;stroke-width:2}
+  .comp-ui{fill:#e0e7ff;stroke:#4338ca;stroke-width:2}
+  .store{fill:#fef9c3;stroke:#a16207;stroke-width:2}
+  .subbox{fill:#fffbeb;stroke:#b45309;stroke-width:1.8;stroke-dasharray:5 3}
+  .actor{fill:#e2e8f0;stroke:#334155;stroke-width:2}
+  .phase{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.4}
+  .note{fill:#eff6ff;stroke:#3b82f6;stroke-width:1.6}
+  .life{fill:none;stroke:#94a3b8;stroke-width:1.6;stroke-dasharray:5 5}
+  .flow{fill:none;stroke:#1e40af;stroke-width:2.6}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:2.6}
+  .reply{fill:none;stroke:#475569;stroke-width:2.2;stroke-dasharray:7 5}
   .step{fill:#1e40af} .step-data{fill:#15803d} .badge{fill:#0f766e}
   text{fill:#0f172a}
-  .ht{font-size:15.5px;font-weight:700;fill:#0f172a}
-  .dt{font-size:12.5px;font-weight:700;fill:#334155}
-  .pt{font-size:11.5px;font-weight:700;fill:#475569}
-  .nt{font-size:12.5px;font-weight:700;fill:#0f172a}
-  .nd{font-size:10.8px;fill:#334155}
-  .bt{font-size:10.5px;font-weight:700;fill:#ffffff}
-  .fl{font-size:10.8px;font-weight:600;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .fld{font-size:10.8px;font-weight:600;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .flo{font-size:10.8px;fill:#475569;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .ml{font-size:11.5px;fill:#0f172a;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .mlb{font-size:11.5px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .lg{font-size:12px;fill:#1e293b}
-  .lt{font-size:13px;font-weight:700;fill:#0f172a}
+  .ht{font-size:28px;font-weight:700;fill:#0f172a}
+  .dt{font-size:23px;font-weight:700;fill:#334155}
+  .pt{font-size:23px;font-weight:700;fill:#334155}
+  .nt{font-size:21px;font-weight:700;fill:#0f172a}
+  .nd{font-size:18px;fill:#334155}
+  .bt{font-size:16px;font-weight:700;fill:#ffffff}
+  .fl{font-size:21px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .fld{font-size:21px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .ml{font-size:24px;font-weight:600;fill:#0f172a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .mlb{font-size:24px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .mlg{font-size:24px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .lg{font-size:19px;fill:#1e293b}
+  .lt{font-size:22px;font-weight:700;fill:#0f172a}
 </style>
 <defs>
-  <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+  <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
     <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
-  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
     <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
-  <marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
-  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
     <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
 </defs>
-<rect width="1760" height="1042" class="bg"/>
-<rect x="20" y="20" width="1720" height="810" rx="14" class="host"/>
-<rect x="40" y="62" width="620" height="114" rx="10" class="grp"/>
-<text x="52" y="82" class="dt" text-anchor="start">Clients &amp; Agents</text>
-<rect x="685" y="62" width="735" height="114" rx="10" class="grp"/>
-<text x="697" y="82" class="dt" text-anchor="start">Management UIs (host network, loopback)</text>
-<rect x="40" y="220" width="1380" height="194" rx="10" class="grp-mcp"/>
-<text x="52" y="240" class="dt" text-anchor="start">MCP Services (mcp-net + agentic-net)</text>
-<rect x="40" y="460" width="635" height="348" rx="10" class="grp-store"/>
-<text x="52" y="480" class="dt" text-anchor="start">Storage &amp; State</text>
-<rect x="700" y="460" width="720" height="348" rx="10" class="grp-llm"/>
-<text x="712" y="480" class="dt" text-anchor="start">Model Serving (agentic-net)</text>
-<rect x="1450" y="62" width="270" height="746" rx="10" class="k8s"/>
-<text x="1462" y="82" class="dt" text-anchor="start">Optional Kubernetes</text>
-<rect x="60" y="96" width="330" height="64" rx="22" class="actor"/>
-<text x="225" y="117" class="nt" text-anchor="middle">AI Agent / MCP Client</text>
-<text x="225" y="132" class="nd" text-anchor="middle">IDE assistants, custom agents, Langflow flows</text>
-<text x="225" y="147" class="nd" text-anchor="middle">calls MCP tools over Streamable HTTP</text>
-<rect x="420" y="96" width="220" height="64" rx="22" class="actor"/>
-<text x="530" y="117" class="nt" text-anchor="middle">Operator Browser</text>
-<text x="530" y="132" class="nd" text-anchor="middle">views dashboard &amp; admin UIs</text>
-<text x="530" y="147" class="nd" text-anchor="middle">(via localhost or SSH tunnel)</text>
-<rect x="705" y="96" width="225" height="64" rx="6" class="comp-ui"/>
-<text x="817.5" y="117" class="nt" text-anchor="middle">Control Plane :8080</text>
-<text x="817.5" y="132" class="nd" text-anchor="middle">React SPA + /proxy &amp; /k8s</text>
-<text x="817.5" y="147" class="nd" text-anchor="middle">read-only status &amp; links</text>
-<rect x="950" y="96" width="215" height="64" rx="6" class="comp-opt"/>
-<text x="1057.5" y="117" class="nt" text-anchor="middle">Langflow :7860</text>
-<text x="1057.5" y="132" class="nd" text-anchor="middle">(optional)</text>
-<text x="1057.5" y="147" class="nd" text-anchor="middle">visual agent-flow builder</text>
-<rect x="1185" y="96" width="215" height="64" rx="6" class="comp-opt"/>
-<text x="1292.5" y="117" class="nt" text-anchor="middle">pgAdmin :5050</text>
-<text x="1292.5" y="132" class="nd" text-anchor="middle">(optional)</text>
-<text x="1292.5" y="147" class="nd" text-anchor="middle">PostgreSQL database UI</text>
-<rect x="70" y="262" width="390" height="132" rx="6" class="comp-mcp"/>
-<text x="265" y="302" class="nt" text-anchor="middle">media-processing :8765</text>
-<text x="265" y="317" class="nd" text-anchor="middle">13 MCP tools (/mcp, /health)</text>
-<text x="265" y="332" class="nd" text-anchor="middle">GStreamer + DL Streamer, local OpenVINO models</text>
-<text x="265" y="347" class="nd" text-anchor="middle">probe, sample, clip, chunk, detect, track, OCR</text>
-<text x="265" y="362" class="nd" text-anchor="middle">calls LiteLLM for caption_image &amp; transcribe_audio</text>
-<rect x="535" y="262" width="360" height="132" rx="6" class="comp-mcp"/>
-<text x="715" y="302" class="nt" text-anchor="middle">media-curation :8766</text>
-<text x="715" y="317" class="nd" text-anchor="middle">4 MCP tools (/mcp, /health)</text>
-<text x="715" y="332" class="nd" text-anchor="middle">async job queue + lease-based worker</text>
-<text x="715" y="347" class="nd" text-anchor="middle">orchestrates probe -&gt; sample -&gt; detect -&gt; caption</text>
-<text x="715" y="362" class="nd" text-anchor="middle">-&gt; extract/transcribe -&gt; index_chunk</text>
-<rect x="970" y="262" width="420" height="132" rx="6" class="comp-mcp"/>
-<text x="1180" y="302" class="nt" text-anchor="middle">video-curation-search :8000</text>
-<text x="1180" y="317" class="nd" text-anchor="middle">7 MCP tools (/mcp, /health)</text>
-<text x="1180" y="332" class="nd" text-anchor="middle">hybrid dense (pgvector) + sparse (tsvector) search</text>
-<text x="1180" y="347" class="nd" text-anchor="middle">RRF fusion, reranking, evidence retrieval</text>
-<text x="1180" y="362" class="nd" text-anchor="middle">index_chunk, reindex, delete_content, audits</text>
-<path class="store" d="M65,518 a137.5,10 0 0,0 275,0 v98 a137.5,10 0 0,1 -275,0 z"/>
-<ellipse class="store" cx="202.5" cy="518" rx="137.5" ry="10"/>
-<text x="202.5" y="565" class="nt" text-anchor="middle">Media Workspace</text>
-<text x="202.5" y="580" class="nd" text-anchor="middle">inputs/ (source videos, read-only)</text>
-<text x="202.5" y="595" class="nd" text-anchor="middle">artifacts/ (frames, clips, audio, VTT)</text>
-<path class="store" d="M65,672 a137.5,10 0 0,0 275,0 v96 a137.5,10 0 0,1 -275,0 z"/>
-<ellipse class="store" cx="202.5" cy="672" rx="137.5" ry="10"/>
-<text x="202.5" y="718" class="nt" text-anchor="middle">OpenVINO Model Cache</text>
-<text x="202.5" y="733" class="nd" text-anchor="middle">detection, pose, ReID, OCR profiles</text>
-<text x="202.5" y="748" class="nd" text-anchor="middle">mounted read-only in media-processing</text>
-<path class="store" d="M375,518 a137.5,10 0 0,0 275,0 v126 a137.5,10 0 0,1 -275,0 z"/>
-<ellipse class="store" cx="512.5" cy="518" rx="137.5" ry="10"/>
-<text x="512.5" y="571.5" class="nt" text-anchor="middle">PostgreSQL + pgvector :5432</text>
-<text x="512.5" y="586.5" class="nd" text-anchor="middle">agentdb: search index &amp; audits</text>
-<text x="512.5" y="601.5" class="nd" text-anchor="middle">agentdb.curation: curation jobs</text>
-<text x="512.5" y="616.5" class="nd" text-anchor="middle">litellm: gateway state &amp; keys</text>
-<rect x="534" y="499" width="116" height="17" rx="8" class="badge"/>
-<text x="592" y="512" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<path class="store" d="M375,692 a137.5,10 0 0,0 275,0 v76 a137.5,10 0 0,1 -275,0 z"/>
-<ellipse class="store" cx="512.5" cy="692" rx="137.5" ry="10"/>
-<text x="512.5" y="728" class="nt" text-anchor="middle">Model Weight Volumes</text>
-<text x="512.5" y="743" class="nd" text-anchor="middle">vllm-model-cache-* (Agentic Toolkit)</text>
-<text x="512.5" y="758" class="nd" text-anchor="middle">florence2-model-cache (plugin)</text>
-<rect x="725" y="508" width="385" height="84" rx="6" class="comp-llm"/>
-<text x="917.5" y="539" class="nt" text-anchor="middle">LiteLLM Gateway :4000</text>
-<text x="917.5" y="554" class="nd" text-anchor="middle">OpenAI-compatible /v1/* routing + /ui</text>
-<text x="917.5" y="569" class="nd" text-anchor="middle">chat, embeddings, rerank, audio, vision</text>
-<rect x="994" y="499" width="116" height="17" rx="8" class="badge"/>
-<text x="1052" y="512" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<path class="store" d="M1155,514 a120,10 0 0,0 240,0 v72 a120,10 0 0,1 -240,0 z"/>
-<ellipse class="store" cx="1275" cy="514" rx="120" ry="10"/>
-<text x="1275" y="555.5" class="nt" text-anchor="middle">Redis :6379</text>
-<text x="1275" y="570.5" class="nd" text-anchor="middle">LiteLLM routing cache</text>
-<rect x="1279" y="495" width="116" height="17" rx="8" class="badge"/>
-<text x="1337" y="508" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<rect x="725" y="642" width="395" height="136" rx="6" class="comp-llm"/>
-<text x="922.5" y="684" class="nt" text-anchor="middle">vLLM CPU Servers :2080-2088</text>
-<text x="922.5" y="699" class="nd" text-anchor="middle">Reasoning: Qwen3.5-9B / Qwen3-30B-A3B</text>
-<text x="922.5" y="714" class="nd" text-anchor="middle">Embedding: bge-m3 / bge-large-en-v1.5</text>
-<text x="922.5" y="729" class="nd" text-anchor="middle">Rerank: bge-reranker-v2-m3 / base</text>
-<text x="922.5" y="744" class="nd" text-anchor="middle">ASR: whisper-large-v3 / small; opt. Qwen3-VL</text>
-<rect x="1004" y="633" width="116" height="17" rx="8" class="badge"/>
-<text x="1062" y="646" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<rect x="1150" y="642" width="245" height="136" rx="6" class="comp-llm"/>
-<text x="1272.5" y="684" class="nt" text-anchor="middle">Florence-2 :2089</text>
-<text x="1272.5" y="699" class="nd" text-anchor="middle">Transformers + FastAPI</text>
-<text x="1272.5" y="714" class="nd" text-anchor="middle">/v1/chat/completions</text>
-<text x="1272.5" y="729" class="nd" text-anchor="middle">default lightweight VLM</text>
-<text x="1272.5" y="744" class="nd" text-anchor="middle">(plugins/florence2)</text>
-<rect x="1475" y="96" width="225" height="64" rx="6" class="comp-opt"/>
-<text x="1587.5" y="117" class="nt" text-anchor="middle">Kubernetes API</text>
-<text x="1587.5" y="132" class="nd" text-anchor="middle">read-only list of pods,</text>
-<text x="1587.5" y="147" class="nd" text-anchor="middle">deployments &amp; RayClusters</text>
-<rect x="1475" y="275" width="225" height="84" rx="6" class="comp-opt"/>
-<text x="1587.5" y="298.5" class="nt" text-anchor="middle">media-processing</text>
-<text x="1587.5" y="313.5" class="nd" text-anchor="middle">Helm chart (chart/)</text>
-<text x="1587.5" y="328.5" class="nd" text-anchor="middle">GStreamer + DL Streamer</text>
-<text x="1587.5" y="343.5" class="nd" text-anchor="middle">hostPath/PVC workspace</text>
-<rect x="1475" y="395" width="225" height="84" rx="6" class="comp-opt"/>
-<text x="1587.5" y="418.5" class="nt" text-anchor="middle">video-curation-search</text>
-<text x="1587.5" y="433.5" class="nd" text-anchor="middle">Helm chart (helm-chart/)</text>
-<text x="1587.5" y="448.5" class="nd" text-anchor="middle">ClusterIP service</text>
-<text x="1587.5" y="463.5" class="nd" text-anchor="middle">hybrid search + indexing</text>
-<rect x="1475" y="560" width="225" height="92" rx="6" class="comp-opt"/>
-<text x="1587.5" y="587.5" class="nt" text-anchor="middle">Cluster Backing Services</text>
-<text x="1587.5" y="602.5" class="nd" text-anchor="middle">LiteLLM gateway</text>
-<text x="1587.5" y="617.5" class="nd" text-anchor="middle">PostgreSQL + pgvector</text>
-<text x="1587.5" y="632.5" class="nd" text-anchor="middle">model servers</text>
-<rect x="1584" y="551" width="116" height="17" rx="8" class="badge"/>
-<text x="1642" y="564" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<path d="M640,128 L702,128" class="flow" marker-end="url(#ab)"/>
-<path d="M225,160 L225,259" class="flow" marker-end="url(#ab)"/>
-<path d="M225,196 L1180,196 L1180,259" class="flow" marker-end="url(#ab)"/>
-<path d="M715,196 L715,259" class="flow" marker-end="url(#ab)"/>
-<path d="M1057,160 L1057,196" class="flow-opt"/>
-<path d="M535,328 L463,328" class="flow" marker-end="url(#ab)"/>
-<path d="M895,328 L967,328" class="flow" marker-end="url(#ab)"/>
-<path d="M817,96 L817,44 L1587,44 L1587,93" class="flow-opt" marker-end="url(#as)"/>
-<path d="M880,160 L880,185 L1408,185 L1408,480 L975,480 L975,505" class="flow-opt" marker-end="url(#as)"/>
-<path d="M1292,160 L1292,208 L1430,208 L1430,446 L500,446 L500,505" class="flow-opt" marker-end="url(#as)"/>
-<path d="M202,394 L202,505" class="flow-data" marker-end="url(#ag)"/>
-<path d="M100,394 L100,442 L50,442 L50,720 L62,720" class="flow-data" marker-end="url(#ag)"/>
-<path d="M715,394 L715,426 L460,426 L460,505" class="flow-data" marker-end="url(#ag)"/>
-<path d="M1070,394 L1070,426 L715,426" class="flow-data"/>
-<path d="M390,394 L390,438 L915,438 L915,505" class="flow" marker-end="url(#ab)"/>
-<path d="M1230,394 L1230,438 L945,438 L945,505" class="flow" marker-end="url(#ab)"/>
-<path d="M725,550 L653,550" class="flow-data" marker-end="url(#ag)"/>
-<path d="M1110,550 L1152,550" class="flow-data" marker-end="url(#ag)"/>
-<path d="M915,592 L915,639" class="flow" marker-end="url(#ab)"/>
-<path d="M1035,592 L1035,616 L1272,616 L1272,639" class="flow" marker-end="url(#ab)"/>
-<path d="M725,730 L653,730" class="flow-data" marker-end="url(#ag)"/>
-<path d="M1587,359 L1587,378 L1463,378 L1463,606 L1472,606" class="flow-opt" marker-end="url(#as)"/>
-<path d="M1550,479 L1550,557" class="flow-opt" marker-end="url(#as)"/>
-<text x="40" y="44" class="ht" text-anchor="start">Single-Host Deployment</text>
-<text x="671" y="118" class="fl" text-anchor="middle">HTTP</text>
-<text x="460" y="191" class="fl" text-anchor="middle">MCP (Streamable HTTP)</text>
-<text x="499" y="318" class="fl" text-anchor="middle">MCP</text>
-<text x="931" y="318" class="fl" text-anchor="middle">index_chunk</text>
-<text x="1220" y="39" class="flo" text-anchor="middle">list-only K8s API (kubernetes profile)</text>
-<text x="1398" y="474" class="flo" text-anchor="end">GET /health, /v1/models</text>
-<text x="608" y="421" class="fld" text-anchor="middle">SQL (agentdb + curation)</text>
-<text x="880" y="434" class="fl" text-anchor="end">vision / ASR</text>
-<text x="1165" y="434" class="fl" text-anchor="middle">embed / rerank</text>
-<text x="275" y="492" class="fld" text-anchor="middle">read inputs / write artifacts</text>
-<text x="689" y="540" class="fld" text-anchor="middle">SQL</text>
-<text x="1131" y="540" class="fld" text-anchor="middle">cache</text>
-<text x="875" y="622" class="fl" text-anchor="middle">OpenAI HTTP</text>
-<text x="1210" y="611" class="fl" text-anchor="middle">OpenAI HTTP</text>
-<text x="689" y="720" class="fld" text-anchor="middle">weights</text>
-<text x="1597" y="520" class="flo" text-anchor="middle">HTTP / SQL</text>
-<rect x="20" y="850" width="1720" height="172" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
-<text x="40" y="876" class="lt" text-anchor="start">Legend</text>
-<rect x="40" y="896" width="46" height="26" rx="13" class="actor"/>
-<text x="98" y="914" class="lg" text-anchor="start">Client / Operator</text>
-<rect x="40" y="936" width="46" height="26" rx="6" class="comp-mcp"/>
-<text x="98" y="954" class="lg" text-anchor="start">MCP Server</text>
-<rect x="40" y="976" width="46" height="26" rx="6" class="comp-ui"/>
-<text x="98" y="994" class="lg" text-anchor="start">Control Plane UI</text>
-<rect x="340" y="896" width="46" height="26" rx="6" class="comp-llm"/>
-<text x="398" y="914" class="lg" text-anchor="start">Model Gateway / Model Server</text>
-<rect x="340" y="936" width="46" height="26" rx="6" class="comp-opt"/>
-<text x="398" y="954" class="lg" text-anchor="start">Optional Component / Kubernetes</text>
-<path class="store" d="M340,984 a23,10 0 0,0 46,0 v10 a23,10 0 0,1 -46,0 z"/>
-<ellipse class="store" cx="363" cy="984" rx="23" ry="10"/>
-<text x="398" y="994" class="lg" text-anchor="start">Database / Storage / Volume</text>
-<path d="M720,908 L782,908" class="flow" marker-end="url(#ab)"/>
-<text x="794" y="912" class="lg" text-anchor="start">MCP / OpenAI / HTTP request</text>
-<path d="M720,948 L782,948" class="flow-data" marker-end="url(#ag)"/>
-<text x="794" y="952" class="lg" text-anchor="start">Database, cache or file I/O</text>
-<path d="M720,988 L782,988" class="flow-opt" marker-end="url(#as)"/>
-<text x="794" y="992" class="lg" text-anchor="start">Optional UI / probe / Kubernetes call</text>
-<rect x="1140" y="899" width="116" height="17" rx="8" class="badge"/>
-<text x="1198" y="912" class="bt" text-anchor="middle">Agentic Toolkit</text>
-<text x="1268" y="912" class="lg" text-anchor="start">Provided by Intel(R) Agentic Toolkit</text>
-<text x="1140" y="952" class="lg" text-anchor="start">(Enterprise Agent Toolkit, patched; creates agentic-net)</text>
-<text x="1140" y="992" class="lg" text-anchor="start">media-processing and video-curation-search never call each other directly.</text>
+<rect width="1480" height="1238" class="bg"/>
+<rect x="20" y="20" width="1440" height="1004" rx="14" class="host"/>
+<text x="44" y="60" class="ht" text-anchor="start">Single-Host Deployment</text>
+<rect x="40" y="114" width="424" height="138" rx="10" class="grp"/>
+<text x="56" y="146" class="dt" text-anchor="start">Operator</text>
+<rect x="484" y="114" width="276" height="138" rx="10" class="grp"/>
+<text x="500" y="146" class="dt" text-anchor="start">Clients &amp; Agents</text>
+<rect x="780" y="114" width="636" height="138" rx="10" class="grp"/>
+<text x="796" y="146" class="dt" text-anchor="start">Management UIs</text>
+<rect x="40" y="350" width="1376" height="162" rx="10" class="grp-mcp"/>
+<text x="56" y="382" class="dt" text-anchor="start">MCP Services</text>
+<rect x="40" y="614" width="688" height="396" rx="10" class="grp-store"/>
+<text x="56" y="646" class="dt" text-anchor="start">Storage &amp; State</text>
+<rect x="752" y="614" width="664" height="396" rx="10" class="grp-llm"/>
+<text x="768" y="646" class="dt" text-anchor="start">Model Serving</text>
+<rect x="56" y="162" width="186" height="76" rx="26" class="actor"/>
+<text x="149" y="194.5" class="nt" text-anchor="middle">Installer</text>
+<text x="149" y="219.5" class="nd" text-anchor="middle">installation.sh</text>
+<rect x="258" y="162" width="190" height="76" rx="26" class="actor"/>
+<text x="353" y="194.5" class="nt" text-anchor="middle">Operator</text>
+<text x="353" y="219.5" class="nt" text-anchor="middle">Browser</text>
+<rect x="500" y="162" width="244" height="76" rx="26" class="actor"/>
+<text x="622" y="194.5" class="nt" text-anchor="middle">AI Agent /</text>
+<text x="622" y="219.5" class="nt" text-anchor="middle">MCP Client</text>
+<rect x="798" y="162" width="290" height="76" rx="6" class="comp-ui"/>
+<text x="943" y="194.5" class="nt" text-anchor="middle">Langflow</text>
+<text x="943" y="219.5" class="nd" text-anchor="middle">:7860</text>
+<rect x="1108" y="162" width="290" height="76" rx="6" class="comp-ui"/>
+<text x="1253" y="194.5" class="nt" text-anchor="middle">Control Plane</text>
+<text x="1253" y="219.5" class="nd" text-anchor="middle">:8080</text>
+<rect x="56" y="398" width="226" height="98" rx="6" class="comp-mcp"/>
+<text x="169" y="441.5" class="nt" text-anchor="middle">Media</text>
+<text x="169" y="466.5" class="nt" text-anchor="middle">parsers</text>
+<rect x="324" y="398" width="306" height="98" rx="6" class="comp-mcp"/>
+<text x="477" y="441.5" class="nt" text-anchor="middle">media-processing</text>
+<text x="477" y="466.5" class="nd" text-anchor="middle">:8765</text>
+<rect x="700" y="398" width="294" height="98" rx="6" class="comp-mcp"/>
+<text x="847" y="441.5" class="nt" text-anchor="middle">media-curation</text>
+<text x="847" y="466.5" class="nd" text-anchor="middle">:8766</text>
+<rect x="1102" y="398" width="298" height="98" rx="6" class="comp-mcp"/>
+<text x="1251" y="429" class="nt" text-anchor="middle">video-curation-</text>
+<text x="1251" y="454" class="nt" text-anchor="middle">search</text>
+<text x="1251" y="479" class="nd" text-anchor="middle">:8000</text>
+<path class="store" d="M56,674 a144,12 0 0,0 288,0 v78 a144,12 0 0,1 -288,0 z"/>
+<ellipse class="store" cx="200" cy="674" rx="144" ry="12"/>
+<text x="200" y="716.5" class="nt" text-anchor="middle">Media</text>
+<text x="200" y="741.5" class="nt" text-anchor="middle">Workspace</text>
+<path class="store" d="M56,792 a144,12 0 0,0 288,0 v72 a144,12 0 0,1 -288,0 z"/>
+<ellipse class="store" cx="200" cy="792" rx="144" ry="12"/>
+<text x="200" y="831.5" class="nt" text-anchor="middle">OpenVINO</text>
+<text x="200" y="856.5" class="nt" text-anchor="middle">Model Cache</text>
+<path class="store" d="M56,904 a144,12 0 0,0 288,0 v74 a144,12 0 0,1 -288,0 z"/>
+<ellipse class="store" cx="200" cy="904" rx="144" ry="12"/>
+<text x="200" y="944.5" class="nt" text-anchor="middle">Secrets</text>
+<text x="200" y="969.5" class="nt" text-anchor="middle">on disk</text>
+<path class="store" d="M380,674 a166,12 0 0,0 332,0 v190 a166,12 0 0,1 -332,0 z"/>
+<ellipse class="store" cx="546" cy="674" rx="166" ry="12"/>
+<text x="546" y="720.5" class="nt" text-anchor="middle">PostgreSQL + pgvector</text>
+<text x="546" y="745.5" class="nd" text-anchor="middle">:5432</text>
+<rect x="539" y="649" width="173" height="25" rx="12" class="badge"/>
+<text x="625.5" y="667" class="bt" text-anchor="middle">Agentic Toolkit</text>
+<rect x="398" y="776" width="296" height="84" rx="6" class="subbox"/>
+<text x="546" y="812.5" class="nt" text-anchor="middle">Model &amp;</text>
+<text x="546" y="837.5" class="nt" text-anchor="middle">OCR output</text>
+<path class="store" d="M380,904 a166,12 0 0,0 332,0 v74 a166,12 0 0,1 -332,0 z"/>
+<ellipse class="store" cx="546" cy="904" rx="166" ry="12"/>
+<text x="546" y="944.5" class="nt" text-anchor="middle">Model Weight</text>
+<text x="546" y="969.5" class="nt" text-anchor="middle">Volumes</text>
+<rect x="772" y="662" width="384" height="110" rx="6" class="comp-llm"/>
+<text x="964" y="711.5" class="nt" text-anchor="middle">LiteLLM Gateway</text>
+<text x="964" y="736.5" class="nd" text-anchor="middle">:4000</text>
+<rect x="983" y="649" width="173" height="25" rx="12" class="badge"/>
+<text x="1069.5" y="667" class="bt" text-anchor="middle">Agentic Toolkit</text>
+<path class="store" d="M1188,674 a105,12 0 0,0 210,0 v86 a105,12 0 0,1 -210,0 z"/>
+<ellipse class="store" cx="1293" cy="674" rx="105" ry="12"/>
+<text x="1293" y="720.5" class="nt" text-anchor="middle">Redis</text>
+<text x="1293" y="745.5" class="nd" text-anchor="middle">:6379</text>
+<rect x="1225" y="649" width="173" height="25" rx="12" class="badge"/>
+<text x="1311.5" y="667" class="bt" text-anchor="middle">Agentic Toolkit</text>
+<rect x="772" y="858" width="384" height="132" rx="6" class="comp-llm"/>
+<text x="964" y="918.5" class="nt" text-anchor="middle">vLLM CPU Servers</text>
+<text x="964" y="943.5" class="nd" text-anchor="middle">:2080-2088</text>
+<rect x="983" y="845" width="173" height="25" rx="12" class="badge"/>
+<text x="1069.5" y="863" class="bt" text-anchor="middle">Agentic Toolkit</text>
+<rect x="1188" y="858" width="210" height="132" rx="6" class="comp-llm"/>
+<text x="1293" y="918.5" class="nt" text-anchor="middle">Florence-2</text>
+<text x="1293" y="943.5" class="nd" text-anchor="middle">:2089</text>
+<path d="M353,162 L353,88 L1253,88 L1253,158" class="flow" marker-end="url(#ab)"/>
+<path d="M943,88 L943,158" class="flow" marker-end="url(#ab)"/>
+<path d="M622,238 L622,326 L477,326 L477,394" class="flow" marker-end="url(#ab)"/>
+<path d="M622,326 L1251,326 L1251,394" class="flow" marker-end="url(#ab)"/>
+<path d="M847,326 L847,394" class="flow" marker-end="url(#ab)"/>
+<path d="M943,238 L943,326" class="flow"/>
+<path d="M1060,238 L1060,268 L1438,268 L1438,594 L960,594 L960,658" class="flow" marker-end="url(#ab)"/>
+<path d="M1340,238 L1340,268" class="flow"/>
+<path d="M700,447 L634,447" class="flow" marker-end="url(#ab)"/>
+<path d="M994,447 L1098,447" class="flow" marker-end="url(#ab)"/>
+<path d="M324,447 L286,447" class="flow" marker-end="url(#ab)"/>
+<path d="M169,496 L169,658" class="flow-data" marker-end="url(#ag)"/>
+<path d="M394,496 L394,592 L282,592 L282,658" class="flow-data" marker-end="url(#ag)"/>
+<path d="M342,496 L342,540 L30,540 L30,828 L52,828" class="flow-data" marker-end="url(#ag)"/>
+<path d="M847,496 L847,534 L546,534 L546,658" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1172,496 L1172,534 L847,534" class="flow-data"/>
+<path d="M570,496 L570,564 L855,564 L855,658" class="flow" marker-end="url(#ab)"/>
+<path d="M1296,496 L1296,564 L910,564 L910,658" class="flow" marker-end="url(#ab)"/>
+<path d="M772,717 L716,717" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1156,717 L1184,717" class="flow-data" marker-end="url(#ag)"/>
+<path d="M964,772 L964,854" class="flow" marker-end="url(#ab)"/>
+<path d="M1064,772 L1064,816 L1293,816 L1293,854" class="flow" marker-end="url(#ab)"/>
+<path d="M772,940 L716,940" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1293,990 L1293,1002 L738,1002 L738,964 L716,964" class="flow-data" marker-end="url(#ag)"/>
+<text x="740" y="79" class="fl" text-anchor="middle">HTTP</text>
+<text x="738" y="317" class="fl" text-anchor="middle">MCP (HTTP)</text>
+<text x="667" y="434" class="fl" text-anchor="middle">MCP</text>
+<text x="1048" y="434" class="fl" text-anchor="middle">index_chunk</text>
+<text x="1416" y="585" class="fl" text-anchor="end">status / OpenAI</text>
+<text x="169" y="578" class="fld" text-anchor="middle">read inputs</text>
+<text x="348" y="583" class="fld" text-anchor="middle">artifacts</text>
+<text x="720" y="555" class="fl" text-anchor="middle">vision / ASR</text>
+<text x="1125" y="555" class="fl" text-anchor="middle">embed / rerank</text>
+<text x="875" y="824" class="fl" text-anchor="middle">OpenAI HTTP</text>
+<text x="1202" y="807" class="fl" text-anchor="middle">OpenAI HTTP</text>
+<rect x="20" y="1044" width="1440" height="174" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<text x="42" y="1076" class="lt" text-anchor="start">Legend</text>
+<rect x="40" y="1096" width="48" height="28" rx="14" class="actor"/>
+<text x="100" y="1117" class="lg" text-anchor="start">Client / Operator</text>
+<rect x="40" y="1148" width="48" height="28" rx="6" class="comp-mcp"/>
+<text x="100" y="1169" class="lg" text-anchor="start">MCP Server</text>
+<rect x="355" y="1096" width="48" height="28" rx="6" class="comp-ui"/>
+<text x="415" y="1117" class="lg" text-anchor="start">Management UI</text>
+<rect x="355" y="1148" width="48" height="28" rx="6" class="comp-llm"/>
+<text x="415" y="1169" class="lg" text-anchor="start">Model Gateway / Server</text>
+<path class="store" d="M710,1106 a24,12 0 0,0 48,0 v8 a24,12 0 0,1 -48,0 z"/>
+<ellipse class="store" cx="734" cy="1106" rx="24" ry="12"/>
+<text x="770" y="1117" class="lg" text-anchor="start">Database / Storage</text>
+<rect x="710" y="1148" width="48" height="28" rx="6" class="subbox"/>
+<text x="770" y="1169" class="lg" text-anchor="start">Stored Data Subbox</text>
+<path d="M1050,1110 L1116,1110" class="flow" marker-end="url(#ab)"/>
+<text x="1130" y="1117" class="lg" text-anchor="start">MCP / HTTP / API call</text>
+<path d="M1050,1162 L1116,1162" class="flow-data" marker-end="url(#ag)"/>
+<text x="1130" y="1169" class="lg" text-anchor="start">File / DB / cache access</text>
+<rect x="1265" y="1055" width="173" height="25" rx="12" class="badge"/>
+<text x="1351.5" y="1073" class="bt" text-anchor="middle">Agentic Toolkit</text>
 </svg>

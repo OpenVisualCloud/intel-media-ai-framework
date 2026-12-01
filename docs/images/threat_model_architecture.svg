@@ -1,282 +1,265 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="2060" height="1110" viewBox="0 0 2060 1110" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1900" height="1252" viewBox="0 0 1900 1252" font-family="Segoe UI, Helvetica Neue, Arial, DejaVu Sans, sans-serif">
 <title>Media AI Framework: trust domains, attack surfaces and attack vectors</title>
 <style>
-  .bg{fill:#ffffff} .host{fill:#fcfcfc;stroke:#444;stroke-width:2}
-  .dom{fill:#f6f7f9;stroke:#8a8f98;stroke-width:1.4;stroke-dasharray:7 5}
-  .domu{fill:#fff8f0;stroke:#b07a3a;stroke-width:1.4;stroke-dasharray:7 5}
-  .comp{fill:#eceff3;stroke:#59606b;stroke-width:1.2} .surf{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
-  .store{fill:#dde9fb;stroke:#2b5797;stroke-width:1.4} .stores{fill:#ffe1e1;stroke:#c00000;stroke-width:2}
-  .actor{fill:#fff2cc;stroke:#b38600;stroke-width:1.4} .ctl{fill:#d9f5d9;stroke:#1e7b1e;stroke-width:3}
-  .note{fill:#fff4f4;stroke:#c00000;stroke-width:1.2}
-  .life{fill:none;stroke:#9aa0a8;stroke-width:1.2;stroke-dasharray:4 4}
-  .flow{fill:none;stroke:#5f6670;stroke-width:1.6}
-  .reply{fill:none;stroke:#5f6670;stroke-width:1.6;stroke-dasharray:6 4}
-  .dot{fill:none;stroke:#5f6670;stroke-width:1.6;stroke-dasharray:2 4}
-  .atk{fill:none;stroke:#c00000;stroke-width:2.2;stroke-dasharray:8 5}
-  .atks{fill:none;stroke:#c00000;stroke-width:2.2}
-  .badge{fill:#c00000} .step{fill:#3a3f47} text{fill:#1d1f23}
-  .ht{font-size:16px;font-weight:700} .dt{font-size:13px;font-weight:700;fill:#3a3f47}
-  .nt{font-size:12.5px;font-weight:700} .nd{font-size:11px;fill:#3a3f47}
-  .bt{font-size:10.5px;font-weight:700;fill:#ffffff}
-  .fl{font-size:11px;fill:#4a5059;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .ml{font-size:12px;fill:#1d1f23;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .al{font-size:11px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .mla{font-size:12px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:4px}
-  .lg{font-size:12px} .lt{font-size:13px;font-weight:700}
+  .bg{fill:#ffffff}
+  .host{fill:#fcfcfc;stroke:#334155;stroke-width:2.4}
+  .dom{fill:#f6f7f9;stroke:#8a8f98;stroke-width:1.6;stroke-dasharray:7 5}
+  .domu{fill:#fff8f0;stroke:#b07a3a;stroke-width:1.8;stroke-dasharray:7 5}
+  .comp{fill:#eceff3;stroke:#59606b;stroke-width:1.8}
+  .surf{fill:#ffe1e1;stroke:#c00000;stroke-width:2.4}
+  .store{fill:#dde9fb;stroke:#2b5797;stroke-width:1.8}
+  .stores{fill:#ffe1e1;stroke:#c00000;stroke-width:2.4}
+  .actor{fill:#fff2cc;stroke:#b38600;stroke-width:2}
+  .ctl{fill:#d9f5d9;stroke:#1e7b1e;stroke-width:3.2}
+  .note{fill:#fff4f4;stroke:#c00000;stroke-width:1.8}
+  .life{fill:none;stroke:#9aa0a8;stroke-width:1.6;stroke-dasharray:5 5}
+  .flow{fill:none;stroke:#1e40af;stroke-width:2.6}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:2.6}
+  .reply{fill:none;stroke:#475569;stroke-width:2.2;stroke-dasharray:7 5}
+  .atk{fill:none;stroke:#c00000;stroke-width:2.8;stroke-dasharray:9 5}
+  .atks{fill:none;stroke:#c00000;stroke-width:2.8}
+  .badge{fill:#c00000} .step{fill:#1e40af} .step-data{fill:#15803d} .step-atk{fill:#c00000}
+  text{fill:#1d1f23}
+  .ht{font-size:28px;font-weight:700;fill:#0f172a}
+  .dt{font-size:23px;font-weight:700;fill:#334155}
+  .nt{font-size:21px;font-weight:700;fill:#0f172a}
+  .nd{font-size:18px;fill:#334155}
+  .bt{font-size:16px;font-weight:700;fill:#ffffff}
+  .fl{font-size:21px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .fld{font-size:21px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .al{font-size:21px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .ml{font-size:24px;font-weight:600;fill:#0f172a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .mlb{font-size:24px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .mlg{font-size:24px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .mla{font-size:24px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .lg{font-size:19px;fill:#1e293b}
+  .lt{font-size:22px;font-weight:700;fill:#0f172a}
 </style>
 <defs>
-  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#5f6670"/></marker>
-  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+  <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
     <path d="M0,0 L10,5 L0,10 z" fill="#c00000"/></marker>
+  <marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
+    <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
 </defs>
-<rect width="2060" height="1110" class="bg"/>
-<rect x="310" y="32" width="1730" height="862" rx="14" class="host"/>
-<rect x="20" y="100" width="250" height="178" rx="10" class="domu"/>
-<text x="32" y="120" class="dt" text-anchor="start">TD0 Internet and suppliers</text>
-<rect x="20" y="526" width="250" height="108" rx="10" class="domu"/>
-<text x="32" y="546" class="dt" text-anchor="start">TD9 Untrusted media</text>
-<rect x="330" y="74" width="205" height="116" rx="10" class="dom"/>
-<text x="342" y="94" class="dt" text-anchor="start">TD2 Operator (root-eq.)</text>
-<rect x="550" y="74" width="165" height="116" rx="10" class="dom"/>
-<text x="562" y="94" class="dt" text-anchor="start">TD3 Loopback</text>
-<rect x="730" y="74" width="265" height="116" rx="10" class="dom"/>
-<text x="742" y="94" class="dt" text-anchor="start">TD4 AI agent (semi-trusted)</text>
-<rect x="1015" y="74" width="720" height="116" rx="10" class="dom"/>
-<text x="1027" y="94" class="dt" text-anchor="start">TD5 Management UIs (host network, loopback)</text>
-<rect x="330" y="238" width="1405" height="192" rx="10" class="dom"/>
-<text x="342" y="258" class="dt" text-anchor="start">TD6 MCP services (mcp-net + agentic-net)</text>
-<rect x="330" y="474" width="650" height="370" rx="10" class="dom"/>
-<text x="342" y="494" class="dt" text-anchor="start">TD8 Data at rest</text>
-<rect x="1005" y="474" width="730" height="370" rx="10" class="dom"/>
-<text x="1017" y="494" class="dt" text-anchor="start">TD7 Model serving (agentic-net)</text>
-<rect x="1760" y="74" width="260" height="770" rx="10" class="dom"/>
-<text x="1772" y="94" class="dt" text-anchor="start">TD10 Kubernetes (optional)</text>
-<circle cx="632" cy="140" r="34" class="comp"/>
-<text x="632" y="137" class="nt" text-anchor="middle">127.0.0.1</text>
-<text x="632" y="151" class="nd" text-anchor="middle">no auth</text>
-<rect x="35" y="130" width="220" height="40" rx="6" class="comp"/>
-<text x="145" y="146.5" class="nt" text-anchor="middle">Hugging Face</text>
-<text x="145" y="161.5" class="nd" text-anchor="middle">model weights</text>
-<rect x="35" y="178" width="220" height="40" rx="6" class="comp"/>
-<text x="145" y="194.5" class="nt" text-anchor="middle">Container registries</text>
-<text x="145" y="209.5" class="nd" text-anchor="middle">images by version tag</text>
-<rect x="35" y="226" width="220" height="42" rx="6" class="comp"/>
-<text x="145" y="243.5" class="nt" text-anchor="middle">GitHub</text>
-<text x="145" y="258.5" class="nd" text-anchor="middle">Enterprise Agent Toolkit</text>
-<rect x="35" y="556" width="220" height="64" rx="6" class="comp"/>
-<text x="145" y="577" class="nt" text-anchor="middle">Video and audio files</text>
-<text x="145" y="592" class="nd" text-anchor="middle">on-screen text, speech</text>
-<text x="145" y="607" class="nd" text-anchor="middle">any container or codec</text>
-<rect x="345" y="110" width="175" height="64" rx="6" class="comp"/>
-<text x="432.5" y="131" class="nt" text-anchor="middle">installation.sh, up.sh</text>
-<text x="432.5" y="146" class="nd" text-anchor="middle">sudo, docker group</text>
-<text x="432.5" y="161" class="nd" text-anchor="middle">fetch, patch, build, start</text>
-<rect x="490.4" y="101" width="29.6" height="17" rx="8" class="badge"/>
-<text x="505.2" y="114" class="bt" text-anchor="middle">AV7</text>
-<rect x="745" y="110" width="235" height="64" rx="6" class="comp"/>
-<text x="862.5" y="131" class="nt" text-anchor="middle">AI agent runtime</text>
-<text x="862.5" y="146" class="nd" text-anchor="middle">Langflow flows, IDE assistants</text>
-<text x="862.5" y="161" class="nd" text-anchor="middle">can be hijacked by tool output</text>
-<rect x="950.4" y="101" width="29.6" height="17" rx="8" class="badge"/>
-<text x="965.2" y="114" class="bt" text-anchor="middle">AV3</text>
-<path class="stores" d="M355,528 a140,10 0 0,0 280,0 v100 a140,10 0 0,1 -280,0 z"/>
-<ellipse class="stores" cx="495" cy="528" rx="140" ry="10"/>
-<text x="495" y="576" class="nt" text-anchor="middle">AS7 Media Workspace</text>
-<text x="495" y="591" class="nd" text-anchor="middle">inputs/ (source videos, read)</text>
-<text x="495" y="606" class="nd" text-anchor="middle">artifacts/ (frames, clips, audio)</text>
-<rect x="605.4" y="509" width="29.6" height="17" rx="8" class="badge"/>
-<text x="620.2" y="522" class="bt" text-anchor="middle">AV3</text>
-<rect x="571.8" y="509" width="29.6" height="17" rx="8" class="badge"/>
-<text x="586.6" y="522" class="bt" text-anchor="middle">AV2</text>
-<path class="store" d="M355,686 a140,10 0 0,0 280,0 v100 a140,10 0 0,1 -280,0 z"/>
-<ellipse class="store" cx="495" cy="686" rx="140" ry="10"/>
-<text x="495" y="734" class="nt" text-anchor="middle">OpenVINO Model Cache</text>
-<text x="495" y="749" class="nd" text-anchor="middle">hash-verified profiles</text>
-<text x="495" y="764" class="nd" text-anchor="middle">read-only in media-processing</text>
-<path class="store" d="M670,528 a142.5,10 0 0,0 285,0 v100 a142.5,10 0 0,1 -285,0 z"/>
-<ellipse class="store" cx="812.5" cy="528" rx="142.5" ry="10"/>
-<text x="812.5" y="576" class="nt" text-anchor="middle">PostgreSQL :5432</text>
-<text x="812.5" y="591" class="nd" text-anchor="middle">loopback; agentdb + curation</text>
-<text x="812.5" y="606" class="nd" text-anchor="middle">LiteLLM state &amp; keys</text>
-<path class="stores" d="M670,686 a142.5,10 0 0,0 285,0 v100 a142.5,10 0 0,1 -285,0 z"/>
-<ellipse class="stores" cx="812.5" cy="686" rx="142.5" ry="10"/>
-<text x="812.5" y="734" class="nt" text-anchor="middle">AS9 Secrets on disk</text>
-<text x="812.5" y="749" class="nd" text-anchor="middle">.env, vault, init.sql (0600)</text>
-<text x="812.5" y="764" class="nd" text-anchor="middle">LiteLLM master key copies</text>
-<rect x="925.4" y="667" width="29.6" height="17" rx="8" class="badge"/>
-<text x="940.2" y="680" class="bt" text-anchor="middle">AV6</text>
-<rect x="1780" y="110" width="220" height="64" rx="6" class="comp"/>
-<text x="1890" y="131" class="nt" text-anchor="middle">Kubernetes API</text>
-<text x="1890" y="146" class="nd" text-anchor="middle">read-only list of pods,</text>
-<text x="1890" y="161" class="nd" text-anchor="middle">deployments (list-only RBAC)</text>
-<rect x="1780" y="566" width="220" height="92" rx="6" class="comp"/>
-<text x="1890" y="593.5" class="nt" text-anchor="middle">Cluster Backing Services</text>
-<text x="1890" y="608.5" class="nd" text-anchor="middle">LiteLLM gateway,</text>
-<text x="1890" y="623.5" class="nd" text-anchor="middle">PostgreSQL + pgvector,</text>
-<text x="1890" y="638.5" class="nd" text-anchor="middle">model servers</text>
-<rect x="20" y="32" width="250" height="48" rx="22" class="actor"/>
-<text x="145" y="52.5" class="nt" text-anchor="middle">ADV6 Malicious Employee</text>
-<text x="145" y="67.5" class="nd" text-anchor="middle">compromised upstream supplier</text>
-<rect x="20" y="308" width="250" height="56" rx="22" class="actor"/>
-<text x="145" y="332.5" class="nt" text-anchor="middle">ADV5 Network Adversary</text>
-<text x="145" y="347.5" class="nd" text-anchor="middle">web page in a local browser</text>
-<rect x="20" y="654" width="250" height="52" rx="22" class="actor"/>
-<text x="145" y="676.5" class="nt" text-anchor="middle">ADV2 / ADV3 Media &amp; ML</text>
-<text x="145" y="691.5" class="nd" text-anchor="middle">malicious content author</text>
-<rect x="1270" y="110" width="215" height="64" rx="6" class="comp"/>
-<text x="1377.5" y="131" class="nt" text-anchor="middle">Langflow :7860</text>
-<text x="1377.5" y="146" class="nd" text-anchor="middle">(optional)</text>
-<text x="1377.5" y="161" class="nd" text-anchor="middle">out of scope</text>
-<rect x="1500" y="110" width="215" height="64" rx="6" class="comp"/>
-<text x="1607.5" y="131" class="nt" text-anchor="middle">pgAdmin :5050</text>
-<text x="1607.5" y="146" class="nd" text-anchor="middle">(optional)</text>
-<text x="1607.5" y="161" class="nd" text-anchor="middle">out of scope</text>
-<rect x="1030" y="518" width="375" height="76" rx="6" class="comp"/>
-<text x="1217.5" y="545" class="nt" text-anchor="middle">LiteLLM :4000</text>
-<text x="1217.5" y="560" class="nd" text-anchor="middle">all interfaces, master key, /ui</text>
-<text x="1217.5" y="575" class="nd" text-anchor="middle">OpenAI routing</text>
-<rect x="1445" y="518" width="265" height="76" rx="6" class="comp"/>
-<text x="1577.5" y="545" class="nt" text-anchor="middle">Redis :6379</text>
-<text x="1577.5" y="560" class="nd" text-anchor="middle">all interfaces, password</text>
-<text x="1577.5" y="575" class="nd" text-anchor="middle">protected mode off</text>
-<rect x="1030" y="634" width="375" height="84" rx="6" class="comp"/>
-<text x="1217.5" y="665" class="nt" text-anchor="middle">vLLM model servers</text>
-<text x="1217.5" y="680" class="nd" text-anchor="middle">:2080-2088, all interfaces, no auth</text>
-<text x="1217.5" y="695" class="nd" text-anchor="middle">2 models with trust-remote-code</text>
-<rect x="1445" y="634" width="265" height="84" rx="6" class="comp"/>
-<text x="1577.5" y="665" class="nt" text-anchor="middle">Florence-2 :2089</text>
-<text x="1577.5" y="680" class="nd" text-anchor="middle">loopback, no auth</text>
-<text x="1577.5" y="695" class="nd" text-anchor="middle">data: images only</text>
-<rect x="1780" y="286" width="220" height="88" rx="6" class="comp"/>
-<text x="1890" y="319" class="nt" text-anchor="middle">media-processing</text>
-<text x="1890" y="334" class="nd" text-anchor="middle">Helm chart; ClusterIP</text>
-<text x="1890" y="349" class="nd" text-anchor="middle">hardened pod</text>
-<rect x="1780" y="410" width="220" height="88" rx="6" class="comp"/>
-<text x="1890" y="443" class="nt" text-anchor="middle">video-curation-search</text>
-<text x="1890" y="458" class="nd" text-anchor="middle">Helm chart; ClusterIP</text>
-<text x="1890" y="473" class="nd" text-anchor="middle">no SA token</text>
-<rect x="1035" y="110" width="220" height="64" rx="6" class="surf"/>
-<text x="1145" y="131" class="nt" text-anchor="middle">AS4 Control plane :8080</text>
-<text x="1145" y="146" class="nd" text-anchor="middle">holds LiteLLM key</text>
-<text x="1145" y="161" class="nd" text-anchor="middle">read-only proxy &amp; /k8s</text>
-<rect x="1225.4" y="101" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1240.2" y="114" class="bt" text-anchor="middle">AV5</text>
-<rect x="1191.8" y="101" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1206.6" y="114" class="bt" text-anchor="middle">AV1</text>
-<rect x="355" y="286" width="195" height="116" rx="6" class="surf"/>
-<text x="452.5" y="325.5" class="nt" text-anchor="middle">AS5 Media parsers</text>
-<text x="452.5" y="340.5" class="nd" text-anchor="middle">GStreamer demux,</text>
-<text x="452.5" y="355.5" class="nd" text-anchor="middle">decode; MP4, WAV</text>
-<text x="452.5" y="370.5" class="nd" text-anchor="middle">untrusted bytes</text>
-<rect x="520.4" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="535.2" y="290" class="bt" text-anchor="middle">AV2</text>
-<rect x="585" y="286" width="235" height="116" rx="6" class="surf"/>
-<text x="702.5" y="325.5" class="nt" text-anchor="middle">AS1 media-processing</text>
-<text x="702.5" y="340.5" class="nd" text-anchor="middle">:8765, Host/Origin check</text>
-<text x="702.5" y="355.5" class="nd" text-anchor="middle">no auth, 13 tools</text>
-<text x="702.5" y="370.5" class="nd" text-anchor="middle">OpenVINO + LiteLLM</text>
-<rect x="790.4" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="805.2" y="290" class="bt" text-anchor="middle">AV4</text>
-<rect x="756.8" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="771.6" y="290" class="bt" text-anchor="middle">AV1</text>
-<rect x="895" y="286" width="345" height="116" rx="6" class="surf"/>
-<text x="1067.5" y="325.5" class="nt" text-anchor="middle">AS2 media-curation</text>
-<text x="1067.5" y="340.5" class="nd" text-anchor="middle">:8766, Host/Origin check</text>
-<text x="1067.5" y="355.5" class="nd" text-anchor="middle">no auth, 4 tools</text>
-<text x="1067.5" y="370.5" class="nd" text-anchor="middle">job queue; calls processing, search</text>
-<rect x="1210.4" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1225.2" y="290" class="bt" text-anchor="middle">AV4</text>
-<rect x="1176.8" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1191.6" y="290" class="bt" text-anchor="middle">AV1</text>
-<rect x="1315" y="286" width="395" height="116" rx="6" class="surf"/>
-<text x="1512.5" y="325.5" class="nt" text-anchor="middle">AS3 video-curation-search</text>
-<text x="1512.5" y="340.5" class="nd" text-anchor="middle">:8000, Host/Origin check</text>
-<text x="1512.5" y="355.5" class="nd" text-anchor="middle">no auth, 7 tools</text>
-<text x="1512.5" y="370.5" class="nd" text-anchor="middle">index, search, delete, reindex</text>
-<rect x="1680.4" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1695.2" y="290" class="bt" text-anchor="middle">AV4</text>
-<rect x="1646.8" y="277" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1661.6" y="290" class="bt" text-anchor="middle">AV1</text>
-<rect x="1030" y="758" width="680" height="66" rx="6" class="surf"/>
-<text x="1370" y="787.5" class="nt" text-anchor="middle">AS6 Model and OCR output: captions, transcripts, OCR</text>
-<text x="1370" y="802.5" class="nd" text-anchor="middle">returned to media-processing, indexed, or agents</text>
-<rect x="1680.4" y="749" width="29.6" height="17" rx="8" class="badge"/>
-<text x="1695.2" y="762" class="bt" text-anchor="middle">AV3</text>
-<path d="M840,174 L840,208 L702,208 L702,283" class="flow" marker-end="url(#ag)"/>
-<path d="M840,208 L1500,208 L1500,283" class="flow" marker-end="url(#ag)"/>
-<path d="M1067,208 L1067,283" class="flow" marker-end="url(#ag)"/>
-<path d="M1377,174 L1377,208" class="dot"/>
-<path d="M632,174 L632,236" class="dot"/>
-<path d="M895,344 L823,344" class="flow" marker-end="url(#ag)"/>
-<path d="M585,344 L553,344" class="flow" marker-end="url(#ag)"/>
-<path d="M1240,344 L1312,344" class="flow" marker-end="url(#ag)"/>
-<path d="M1145,110 L1145,56 L1890,56 L1890,107" class="flow" marker-end="url(#ag)"/>
-<path d="M1180,174 L1180,198 L1744,198 L1744,462 L1260,462 L1260,515" class="flow" marker-end="url(#ag)"/>
-<path d="M1607,174 L1607,228 L1752,228 L1752,448 L845,448 L845,515" class="flow" marker-end="url(#ag)"/>
-<path d="M600,402 L600,458 L495,458 L495,515" class="flow" marker-end="url(#ag)"/>
-<path d="M430,402 L430,458 L342,458 L342,736 L352,736" class="flow" marker-end="url(#ag)"/>
-<path d="M1067,402 L1067,438 L795,438 L795,515" class="flow" marker-end="url(#ag)"/>
-<path d="M1440,402 L1440,438 L1067,438" class="flow"/>
-<path d="M760,402 L760,454 L1160,454 L1160,515" class="flow" marker-end="url(#ag)"/>
-<path d="M1560,402 L1560,454 L1210,454 L1210,515" class="flow" marker-end="url(#ag)"/>
-<path d="M1030,562 L958,562" class="flow" marker-end="url(#ag)"/>
-<path d="M1405,556 L1442,556" class="flow" marker-end="url(#ag)"/>
-<path d="M1217,594 L1217,631" class="flow" marker-end="url(#ag)"/>
-<path d="M1330,594 L1330,614 L1577,614 L1577,631" class="flow" marker-end="url(#ag)"/>
-<path d="M1217,718 L1217,755" class="flow" marker-end="url(#ag)"/>
-<path d="M1577,718 L1577,755" class="flow" marker-end="url(#ag)"/>
-<path d="M1890,374 L1890,392 L1770,392 L1770,612 L1777,612" class="flow" marker-end="url(#ag)"/>
-<path d="M1890,498 L1890,563" class="flow" marker-end="url(#ag)"/>
-<path d="M145,80 L145,97" class="atk" marker-end="url(#ar)"/>
-<path d="M270,142 L342,142" class="atk" marker-end="url(#ar)"/>
-<path d="M270,324 L294,324 L294,220 L620,220 L620,175" class="atk" marker-end="url(#ar)"/>
-<path d="M620,220 L1100,220 L1100,177" class="atk" marker-end="url(#ar)"/>
-<path d="M145,654 L145,637" class="atk" marker-end="url(#ar)"/>
-<path d="M270,580 L352,580" class="atk" marker-end="url(#ar)"/>
-<path d="M640,402 L640,420 L652,420 L652,736 L667,736" class="atk" marker-end="url(#ar)"/>
-<path d="M910,174 L910,264 L1015,264 L1015,283" class="atk" marker-end="url(#ar)"/>
-<path d="M1540,286 L1540,252 L955,252 L955,177" class="atk" marker-end="url(#ar)"/>
-<text x="330" y="54" class="ht" text-anchor="start">Single-Host Deployment</text>
-<text x="1160" y="203" class="fl" text-anchor="middle">MCP calls</text>
-<text x="624" y="200" class="fl" text-anchor="end">all loopback ports</text>
-<text x="940" y="433" class="fl" text-anchor="middle">SQL (shared role)</text>
-<text x="520" y="453" class="fl" text-anchor="middle">workspace I/O</text>
-<text x="1040" y="450" class="fl" text-anchor="middle">frames, audio + key</text>
-<text x="1440" y="450" class="fl" text-anchor="middle">embed, rerank</text>
-<text x="1510" y="51" class="fl" text-anchor="middle">list-only K8s API</text>
-<text x="1660" y="193" class="fl" text-anchor="end">status (read-only) + LiteLLM key</text>
-<text x="190" y="93" class="al" text-anchor="middle">compromise</text>
-<text x="306" y="134" class="al" text-anchor="middle">AV7</text>
-<text x="455" y="217" class="al" text-anchor="middle">AV1 DNS rebinding</text>
-<text x="1030" y="217" class="al" text-anchor="middle">AV1, AV5</text>
-<text x="311" y="572" class="al" text-anchor="middle">AV2, AV3</text>
-<text x="652" y="662" class="al" text-anchor="middle">AV6</text>
-<text x="902" y="250" class="al" text-anchor="end">AV4</text>
-<text x="1260" y="248" class="al" text-anchor="middle">AV3 injected text</text>
-<rect x="20" y="914" width="2020" height="174" rx="10" fill="none" stroke="#c9ccd1"/>
-<text x="40" y="940" class="lt" text-anchor="start">Legend</text>
-<rect x="40" y="958" width="46" height="26" rx="6" class="dom"/>
-<text x="98" y="976" class="lg" text-anchor="start">Trust domain</text>
-<rect x="40" y="998" width="46" height="26" rx="6" class="domu"/>
-<text x="98" y="1016" class="lg" text-anchor="start">Untrusted domain outside the host</text>
-<rect x="40" y="1038" width="46" height="26" rx="6" class="comp"/>
-<text x="98" y="1056" class="lg" text-anchor="start">Component (not an attack surface in this model)</text>
-<rect x="420" y="958" width="46" height="26" rx="6" class="surf"/>
-<text x="478" y="976" class="lg" text-anchor="start">Attack surface (ASn)</text>
-<rect x="420" y="1038" width="46" height="26" rx="13" class="actor"/>
-<text x="478" y="1056" class="lg" text-anchor="start">Adversary (ADVn)</text>
-<path class="store" d="M420,1006 a23,10 0 0,0 46,0 v12 a23,10 0 0,1 -46,0 z"/>
-<ellipse class="store" cx="443" cy="1006" rx="23" ry="10"/>
-<text x="478" y="1016" class="lg" text-anchor="start">Data store (red outline: attack surface)</text>
-<path d="M840,971 L898,971" class="flow" marker-end="url(#ag)"/>
-<path d="M840,1011 L898,1011" class="atk" marker-end="url(#ar)"/>
-<rect x="868.4" y="1042" width="29.6" height="17" rx="8" class="badge"/>
-<text x="883.2" y="1055" class="bt" text-anchor="middle">AVn</text>
-<text x="912" y="976" class="lg" text-anchor="start">Legitimate data or control flow</text>
-<text x="912" y="1016" class="lg" text-anchor="start">Attack path</text>
-<text x="912" y="1056" class="lg" text-anchor="start">Attack vectors that target this surface</text>
-<text x="1380" y="976" class="lg" text-anchor="start">Toolkit ports on all interfaces (firewall them): 2080-2088, 4000, 6379</text>
-<text x="1380" y="1010" class="lg" text-anchor="start">Everything else listens on 127.0.0.1 only</text>
-<text x="1380" y="1044" class="lg" text-anchor="start">AV3 path in full: see indirect prompt injection sequence diagram</text>
+<rect width="1900" height="1252" class="bg"/>
+<rect x="20" y="114" width="300" height="214" rx="10" class="domu"/>
+<text x="36" y="146" class="dt" text-anchor="start">TD0 Internet &amp; suppliers</text>
+<rect x="20" y="614" width="300" height="138" rx="10" class="domu"/>
+<text x="36" y="646" class="dt" text-anchor="start">TD8 Untrusted media</text>
+<rect x="20" y="20" width="300" height="64" rx="26" class="actor"/>
+<text x="170" y="47" class="nt" text-anchor="middle">ADV6 Malicious</text>
+<text x="170" y="71" class="nt" text-anchor="middle">Employee</text>
+<rect x="38" y="160" width="264" height="44" rx="6" class="comp"/>
+<text x="170" y="189" class="nt" text-anchor="middle">Hugging Face</text>
+<rect x="38" y="214" width="264" height="44" rx="6" class="comp"/>
+<text x="170" y="243" class="nt" text-anchor="middle">Container registries</text>
+<rect x="38" y="268" width="264" height="44" rx="6" class="comp"/>
+<text x="170" y="297" class="nt" text-anchor="middle">GitHub</text>
+<rect x="20" y="358" width="300" height="86" rx="26" class="actor"/>
+<text x="170" y="385" class="nt" text-anchor="middle">ADV5 Network</text>
+<text x="170" y="408" class="nt" text-anchor="middle">Adversary</text>
+<text x="170" y="431" class="nd" text-anchor="middle">TD1 browser / LAN</text>
+<rect x="38" y="668" width="264" height="68" rx="6" class="comp"/>
+<text x="170" y="697" class="nt" text-anchor="middle">Video &amp; audio</text>
+<text x="170" y="721" class="nt" text-anchor="middle">files</text>
+<rect x="20" y="788" width="300" height="72" rx="26" class="actor"/>
+<text x="170" y="819" class="nt" text-anchor="middle">ADV2 / ADV3</text>
+<text x="170" y="843" class="nt" text-anchor="middle">Media &amp; ML</text>
+<rect x="420" y="20" width="1440" height="1004" rx="14" class="host"/>
+<text x="444" y="60" class="ht" text-anchor="start">Single-Host Deployment</text>
+<rect x="440" y="114" width="424" height="138" rx="10" class="dom"/>
+<text x="456" y="146" class="dt" text-anchor="start">TD2 Operator</text>
+<rect x="884" y="114" width="276" height="138" rx="10" class="dom"/>
+<text x="900" y="146" class="dt" text-anchor="start">TD3 AI Agent</text>
+<rect x="1180" y="114" width="636" height="138" rx="10" class="dom"/>
+<text x="1196" y="146" class="dt" text-anchor="start">TD4 Management UIs</text>
+<rect x="440" y="350" width="1376" height="162" rx="10" class="dom"/>
+<text x="456" y="382" class="dt" text-anchor="start">TD5 MCP Services</text>
+<rect x="440" y="614" width="688" height="396" rx="10" class="dom"/>
+<text x="456" y="646" class="dt" text-anchor="start">TD7 Data at Rest</text>
+<rect x="1152" y="614" width="664" height="396" rx="10" class="dom"/>
+<text x="1168" y="646" class="dt" text-anchor="start">TD6 Model Serving</text>
+<rect x="456" y="162" width="186" height="76" rx="6" class="comp"/>
+<text x="549" y="194.5" class="nt" text-anchor="middle">Installer</text>
+<text x="549" y="219.5" class="nd" text-anchor="middle">installation.sh</text>
+<rect x="596.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="619.1" y="167" class="bt" text-anchor="middle">AV7</text>
+<rect x="658" y="162" width="190" height="76" rx="6" class="comp"/>
+<text x="753" y="194.5" class="nt" text-anchor="middle">Operator</text>
+<text x="753" y="219.5" class="nt" text-anchor="middle">Browser</text>
+<rect x="900" y="162" width="244" height="76" rx="6" class="comp"/>
+<text x="1022" y="194.5" class="nt" text-anchor="middle">AI Agent /</text>
+<text x="1022" y="219.5" class="nt" text-anchor="middle">MCP Client</text>
+<rect x="1098.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1121.1" y="167" class="bt" text-anchor="middle">AV3</text>
+<rect x="1198" y="162" width="290" height="76" rx="6" class="surf"/>
+<text x="1343" y="194.5" class="nt" text-anchor="middle">AS10 Langflow</text>
+<text x="1343" y="219.5" class="nd" text-anchor="middle">:7860</text>
+<rect x="1442.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1465.1" y="167" class="bt" text-anchor="middle">AV5</text>
+<rect x="1391.4" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1414.3" y="167" class="bt" text-anchor="middle">AV3</text>
+<rect x="1340.6" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1363.5" y="167" class="bt" text-anchor="middle">AV1</text>
+<rect x="1508" y="162" width="290" height="76" rx="6" class="surf"/>
+<text x="1653" y="194.5" class="nt" text-anchor="middle">AS4 Control Plane</text>
+<text x="1653" y="219.5" class="nd" text-anchor="middle">:8080</text>
+<rect x="1752.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1775.1" y="167" class="bt" text-anchor="middle">AV5</text>
+<rect x="1701.4" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1724.3" y="167" class="bt" text-anchor="middle">AV1</text>
+<rect x="456" y="398" width="226" height="98" rx="6" class="surf"/>
+<text x="569" y="441.5" class="nt" text-anchor="middle">AS5 Media</text>
+<text x="569" y="466.5" class="nt" text-anchor="middle">parsers</text>
+<rect x="636.2" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="659.1" y="403" class="bt" text-anchor="middle">AV2</text>
+<rect x="724" y="398" width="306" height="98" rx="6" class="surf"/>
+<text x="877" y="441.5" class="nt" text-anchor="middle">AS1 media-processing</text>
+<text x="877" y="466.5" class="nd" text-anchor="middle">:8765</text>
+<rect x="984.2" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1007.1" y="403" class="bt" text-anchor="middle">AV4</text>
+<rect x="933.4" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="956.3" y="403" class="bt" text-anchor="middle">AV1</text>
+<rect x="1100" y="398" width="294" height="98" rx="6" class="surf"/>
+<text x="1247" y="441.5" class="nt" text-anchor="middle">AS2 media-curation</text>
+<text x="1247" y="466.5" class="nd" text-anchor="middle">:8766</text>
+<rect x="1348.2" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1371.1" y="403" class="bt" text-anchor="middle">AV4</text>
+<rect x="1297.4" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1320.3" y="403" class="bt" text-anchor="middle">AV1</text>
+<rect x="1502" y="398" width="298" height="98" rx="6" class="surf"/>
+<text x="1651" y="429" class="nt" text-anchor="middle">AS3 video-</text>
+<text x="1651" y="454" class="nt" text-anchor="middle">curation-search</text>
+<text x="1651" y="479" class="nd" text-anchor="middle">:8000</text>
+<rect x="1754.2" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1777.1" y="403" class="bt" text-anchor="middle">AV4</text>
+<rect x="1703.4" y="385" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1726.3" y="403" class="bt" text-anchor="middle">AV1</text>
+<path class="stores" d="M456,674 a144,12 0 0,0 288,0 v78 a144,12 0 0,1 -288,0 z"/>
+<ellipse class="stores" cx="600" cy="674" rx="144" ry="12"/>
+<text x="600" y="716.5" class="nt" text-anchor="middle">AS7 Media</text>
+<text x="600" y="741.5" class="nt" text-anchor="middle">Workspace</text>
+<rect x="698.2" y="649" width="45.8" height="25" rx="12" class="badge"/>
+<text x="721.1" y="667" class="bt" text-anchor="middle">AV3</text>
+<rect x="647.4" y="649" width="45.8" height="25" rx="12" class="badge"/>
+<text x="670.3" y="667" class="bt" text-anchor="middle">AV2</text>
+<path class="store" d="M456,792 a144,12 0 0,0 288,0 v72 a144,12 0 0,1 -288,0 z"/>
+<ellipse class="store" cx="600" cy="792" rx="144" ry="12"/>
+<text x="600" y="831.5" class="nt" text-anchor="middle">OpenVINO</text>
+<text x="600" y="856.5" class="nt" text-anchor="middle">Model Cache</text>
+<path class="stores" d="M456,904 a144,12 0 0,0 288,0 v74 a144,12 0 0,1 -288,0 z"/>
+<ellipse class="stores" cx="600" cy="904" rx="144" ry="12"/>
+<text x="600" y="944.5" class="nt" text-anchor="middle">AS9 Secrets</text>
+<text x="600" y="969.5" class="nt" text-anchor="middle">on disk</text>
+<rect x="698.2" y="879" width="45.8" height="25" rx="12" class="badge"/>
+<text x="721.1" y="897" class="bt" text-anchor="middle">AV6</text>
+<path class="store" d="M780,674 a166,12 0 0,0 332,0 v190 a166,12 0 0,1 -332,0 z"/>
+<ellipse class="store" cx="946" cy="674" rx="166" ry="12"/>
+<text x="946" y="720.5" class="nt" text-anchor="middle">PostgreSQL + pgvector</text>
+<text x="946" y="745.5" class="nd" text-anchor="middle">:5432</text>
+<rect x="798" y="776" width="296" height="84" rx="6" class="surf"/>
+<text x="946" y="812.5" class="nt" text-anchor="middle">AS6 Model &amp;</text>
+<text x="946" y="837.5" class="nt" text-anchor="middle">OCR output</text>
+<rect x="1048.2" y="763" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1071.1" y="781" class="bt" text-anchor="middle">AV3</text>
+<path class="store" d="M780,904 a166,12 0 0,0 332,0 v74 a166,12 0 0,1 -332,0 z"/>
+<ellipse class="store" cx="946" cy="904" rx="166" ry="12"/>
+<text x="946" y="944.5" class="nt" text-anchor="middle">Model Weight</text>
+<text x="946" y="969.5" class="nt" text-anchor="middle">Volumes</text>
+<rect x="1172" y="662" width="384" height="110" rx="6" class="comp"/>
+<text x="1364" y="711.5" class="nt" text-anchor="middle">LiteLLM Gateway</text>
+<text x="1364" y="736.5" class="nd" text-anchor="middle">:4000</text>
+<path class="store" d="M1588,674 a105,12 0 0,0 210,0 v86 a105,12 0 0,1 -210,0 z"/>
+<ellipse class="store" cx="1693" cy="674" rx="105" ry="12"/>
+<text x="1693" y="720.5" class="nt" text-anchor="middle">Redis</text>
+<text x="1693" y="745.5" class="nd" text-anchor="middle">:6379</text>
+<rect x="1172" y="858" width="384" height="132" rx="6" class="comp"/>
+<text x="1364" y="918.5" class="nt" text-anchor="middle">vLLM CPU Servers</text>
+<text x="1364" y="943.5" class="nd" text-anchor="middle">:2080-2088</text>
+<rect x="1588" y="858" width="210" height="132" rx="6" class="comp"/>
+<text x="1693" y="918.5" class="nt" text-anchor="middle">Florence-2</text>
+<text x="1693" y="943.5" class="nd" text-anchor="middle">:2089</text>
+<path d="M753,162 L753,88 L1653,88 L1653,158" class="flow" marker-end="url(#ab)"/>
+<path d="M1343,88 L1343,158" class="flow" marker-end="url(#ab)"/>
+<path d="M1022,238 L1022,326 L877,326 L877,394" class="flow" marker-end="url(#ab)"/>
+<path d="M1022,326 L1651,326 L1651,394" class="flow" marker-end="url(#ab)"/>
+<path d="M1247,326 L1247,394" class="flow" marker-end="url(#ab)"/>
+<path d="M1343,238 L1343,326" class="flow"/>
+<path d="M1460,238 L1460,268 L1838,268 L1838,594 L1360,594 L1360,658" class="flow" marker-end="url(#ab)"/>
+<path d="M1740,238 L1740,268" class="flow"/>
+<path d="M1100,447 L1034,447" class="flow" marker-end="url(#ab)"/>
+<path d="M1394,447 L1498,447" class="flow" marker-end="url(#ab)"/>
+<path d="M724,447 L686,447" class="flow" marker-end="url(#ab)"/>
+<path d="M569,496 L569,658" class="flow-data" marker-end="url(#ag)"/>
+<path d="M794,496 L794,592 L682,592 L682,658" class="flow-data" marker-end="url(#ag)"/>
+<path d="M742,496 L742,540 L430,540 L430,828 L452,828" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1247,496 L1247,534 L946,534 L946,658" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1572,496 L1572,534 L1247,534" class="flow-data"/>
+<path d="M970,496 L970,564 L1255,564 L1255,658" class="flow" marker-end="url(#ab)"/>
+<path d="M1696,496 L1696,564 L1310,564 L1310,658" class="flow" marker-end="url(#ab)"/>
+<path d="M1172,717 L1116,717" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1556,717 L1584,717" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1364,772 L1364,854" class="flow" marker-end="url(#ab)"/>
+<path d="M1464,772 L1464,816 L1693,816 L1693,854" class="flow" marker-end="url(#ab)"/>
+<path d="M1172,940 L1116,940" class="flow-data" marker-end="url(#ag)"/>
+<path d="M1693,990 L1693,1002 L1138,1002 L1138,964 L1116,964" class="flow-data" marker-end="url(#ag)"/>
+<text x="1140" y="79" class="fl" text-anchor="middle">HTTP</text>
+<text x="1138" y="317" class="fl" text-anchor="middle">MCP (HTTP)</text>
+<text x="1067" y="434" class="fl" text-anchor="middle">MCP</text>
+<text x="1448" y="434" class="fl" text-anchor="middle">index_chunk</text>
+<text x="1816" y="585" class="fl" text-anchor="end">status / OpenAI</text>
+<text x="569" y="578" class="fld" text-anchor="middle">read inputs</text>
+<text x="748" y="583" class="fld" text-anchor="middle">artifacts</text>
+<text x="1120" y="555" class="fl" text-anchor="middle">vision / ASR</text>
+<text x="1525" y="555" class="fl" text-anchor="middle">embed / rerank</text>
+<text x="1275" y="824" class="fl" text-anchor="middle">OpenAI HTTP</text>
+<text x="1602" y="807" class="fl" text-anchor="middle">OpenAI HTTP</text>
+<path d="M170,84 L170,110" class="atk" marker-end="url(#ar)"/>
+<path d="M456,200 L324,200" class="atk" marker-end="url(#ar)"/>
+<path d="M320,401 L356,401 L356,296 L1572,296 L1572,242" class="atk" marker-end="url(#ar)"/>
+<path d="M1260,296 L1260,242" class="atk" marker-end="url(#ar)"/>
+<path d="M812,296 L812,394" class="atk" marker-end="url(#ar)"/>
+<path d="M1174,296 L1174,394" class="atk" marker-end="url(#ar)"/>
+<path d="M1560,296 L1560,394" class="atk" marker-end="url(#ar)"/>
+<path d="M170,788 L170,756" class="atk" marker-end="url(#ar)"/>
+<path d="M320,710 L452,710" class="atk" marker-end="url(#ar)"/>
+<path d="M762,496 L762,940 L748,940" class="atk" marker-end="url(#ar)"/>
+<path d="M1090,238 L1090,378 L1292,378 L1292,394" class="atk" marker-end="url(#ar)"/>
+<text x="242" y="104" class="al" text-anchor="middle">compromise</text>
+<text x="388" y="188" class="al" text-anchor="middle">AV7</text>
+<text x="596" y="286" class="al" text-anchor="middle">AV1 DNS rebinding</text>
+<text x="1425" y="286" class="al" text-anchor="middle">AV1, AV5</text>
+<text x="388" y="696" class="al" text-anchor="middle">AV2, AV3</text>
+<text x="762" y="896" class="al" text-anchor="middle">AV6</text>
+<text x="1190" y="371" class="al" text-anchor="middle">AV4</text>
+<rect x="20" y="1044" width="1860" height="186" rx="10" fill="none" stroke="#c9ccd1"/>
+<text x="42" y="1076" class="lt" text-anchor="start">Legend</text>
+<rect x="40" y="1092" width="48" height="28" rx="6" class="dom"/>
+<text x="100" y="1113" class="lg" text-anchor="start">Trust domain (TDn)</text>
+<rect x="40" y="1136" width="48" height="28" rx="6" class="domu"/>
+<text x="100" y="1157" class="lg" text-anchor="start">Untrusted domain</text>
+<rect x="40" y="1180" width="48" height="28" rx="6" class="comp"/>
+<text x="100" y="1201" class="lg" text-anchor="start">Component</text>
+<rect x="380" y="1092" width="48" height="28" rx="6" class="surf"/>
+<text x="440" y="1113" class="lg" text-anchor="start">Attack surface (ASn)</text>
+<rect x="380" y="1180" width="48" height="28" rx="14" class="actor"/>
+<text x="440" y="1201" class="lg" text-anchor="start">Adversary (ADVn)</text>
+<path class="store" d="M380,1146 a24,12 0 0,0 48,0 v8 a24,12 0 0,1 -48,0 z"/>
+<ellipse class="store" cx="404" cy="1146" rx="24" ry="12"/>
+<text x="440" y="1157" class="lg" text-anchor="start">Data store (red: surface)</text>
+<path d="M745,1106 L812,1106" class="flow" marker-end="url(#ab)"/>
+<path d="M745,1150 L812,1150" class="flow-data" marker-end="url(#ag)"/>
+<path d="M745,1194 L812,1194" class="atk" marker-end="url(#ar)"/>
+<rect x="1202.2" y="1093" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1225.1" y="1111" class="bt" text-anchor="middle">AVn</text>
+<text x="826" y="1113" class="lg" text-anchor="start">MCP / HTTP / API call</text>
+<text x="826" y="1157" class="lg" text-anchor="start">File / DB / cache access</text>
+<text x="826" y="1201" class="lg" text-anchor="start">Attack (initiator -&gt; target)</text>
+<text x="1264" y="1113" class="lg" text-anchor="start">Attack vectors on surface</text>
+<text x="1188" y="1157" class="lg" text-anchor="start">Firewall ports: 2080-2088, 4000, 6379</text>
+<text x="1188" y="1201" class="lg" text-anchor="start">Full AV3: prompt-injection flow chart</text>
 </svg>

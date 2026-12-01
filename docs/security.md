@@ -6,12 +6,12 @@ the environment you run it in. The threat model explains why each step matters; 
 
 Several threats are left out of the [threat model](threat_model.md) on purpose, because only your environment can
 control them: local users and processes on the host, MCP clients misusing the tools they are given, network
-exposure of the toolkit's model, gateway and cache ports, the optional Langflow and pgAdmin, Kubernetes cluster
-hardening and data retention. The steps below are the only protection against them.
+exposure of the toolkit's model, gateway and cache ports, and data retention. The steps below are the only
+protection against them.
 
 The installer's defaults are tuned for **evaluation on a dedicated, single-user machine**. Before you use the stack
 on a shared host, a shared network or with real data, work through every section below and finish with the
-[checklist](#11-checklist).
+[checklist](#10-checklist).
 
 ## Contents
 
@@ -19,17 +19,16 @@ on a shared host, a shared network or with real data, work through every section
 2. [Run the installer safely](#2-run-the-installer-safely)
 3. [Network exposure](#3-network-exposure)
 4. [Secrets](#4-secrets)
-5. [Optional management tools: Langflow and pgAdmin](#5-optional-management-tools-langflow-and-pgadmin)
+5. [Langflow](#5-langflow)
 6. [AI agents and MCP clients](#6-ai-agents-and-mcp-clients)
 7. [Media and data](#7-media-and-data)
 8. [Models and container images](#8-models-and-container-images)
-9. [Kubernetes deployments](#9-kubernetes-deployments)
-10. [Operations: monitoring, updates and re-runs](#10-operations-monitoring-updates-and-re-runs)
-11. [Checklist](#11-checklist)
+9. [Operations: monitoring, updates and re-runs](#9-operations-monitoring-updates-and-re-runs)
+10. [Checklist](#10-checklist)
 
 ## 1. Choose and prepare the host
 
-The MCP servers, the control plane, Langflow and pgAdmin have **no login**. They trust every connection that
+The MCP servers, the control plane, and Langflow (by default) have **no login**. They trust every connection that
 reaches them on `127.0.0.1`. On the host, the only thing that separates an attacker from your data is who can run
 a process there. The threat model therefore treats every local user and process as trusted; this section is what
 makes that true.
@@ -89,8 +88,7 @@ After installation, the stack listens on these ports:
 | 5432 | PostgreSQL | `127.0.0.1` | Password | None |
 | 8000, 8765, 8766 | MCP servers | `127.0.0.1` | **None** | Keep on loopback |
 | 8080 | Control plane | `127.0.0.1` | **None** | Keep on loopback |
-| 7860 | Langflow (optional) | `127.0.0.1` | **None** by default | Keep on loopback; see [section 5](#5-optional-management-tools-langflow-and-pgadmin) |
-| 5050 | pgAdmin (optional) | `127.0.0.1` | **None** by default | Keep on loopback; see [section 5](#5-optional-management-tools-langflow-and-pgadmin) |
+| 7860 | Langflow | `127.0.0.1` | **None** by default | Keep on loopback; enable login ([section 5](#5-langflow)) |
 
 Check the listeners on your host:
 
@@ -129,7 +127,7 @@ change those files, check the bindings after every re-run.
 **Verify from another machine** on the same network:
 
 ```bash
-nmap -Pn -p 2080-2089,4000,5050,5432,6379,7860,8000,8080,8765,8766 <host>
+nmap -Pn -p 2080-2089,4000,5432,6379,7860,8000,8080,8765,8766 <host>
 ```
 
 Every port should be reported as `filtered` or `closed`.
@@ -149,17 +147,17 @@ and only the ones you need:
 
 ```bash
 ssh -L 8080:127.0.0.1:8080 <host>     # control plane
-ssh -L 7860:127.0.0.1:7860 <host>     # Langflow, when needed
+ssh -L 7860:127.0.0.1:7860 <host>     # Langflow
 ```
 
 - Avoid forwarding the MCP ports (8000, 8765, 8766) to your workstation unless a local client needs them. The
   servers' `Host` and `Origin` checks stop a malicious web page from reaching them through DNS rebinding, but a
   forwarded port is still open to every local process on your workstation.
-- The control plane runs Vite's development-grade preview server (`vite preview`), and its `edge` profile (nginx)
-  is HTTP only and has no login. Do not set `IMF_EDGE_BIND` to anything but `127.0.0.1`.
+- The control plane runs Vite's development-grade preview server (`vite preview`) over HTTP with no login. Keep it
+  bound to `127.0.0.1`.
 - If several people need browser access without SSH, place an **authenticating reverse proxy with TLS** (for
-  example, an OIDC or SSO proxy) in front of the control plane, on a separate host or bound to the internal
-  network only, and keep the control plane itself on loopback.
+  example, an OIDC or SSO proxy) in front of the control plane and Langflow, on a separate host or bound to the
+  internal network only, and keep both services on loopback.
 
 ## 4. Secrets
 
@@ -174,7 +172,7 @@ ssh -L 7860:127.0.0.1:7860 <host>     # Langflow, when needed
 | `enterprise-agent-toolkit/docker/config.cfg` | Hugging Face token; proxy URL |
 | `mcp-servers/.env` and `mcp-servers/.env.local` | Database password, LiteLLM key, proxy URL |
 | `ui/control-plane/.env` | LiteLLM key |
-| `pgadmin-data` Docker volume (`pgpass`) | PostgreSQL superuser password, if pgAdmin is installed |
+| `langflow-data` Docker volume | Langflow SQLite database, stored LiteLLM API key, and flow API keys |
 | `/etc/systemd/system/docker.service.d/imf-proxy.conf` | Proxy URL, if you configured a proxy (**created world-readable**) |
 | `~/.docker/config.json` | Proxy URL, if you configured a proxy |
 
@@ -205,17 +203,17 @@ The files inside the checkout are excluded from version control by `.gitignore`.
   ```
 
 - **Never commit, copy or share these files.** If you copy the checkout directory, exclude them.
-- **Back up and encrypt them together with the database volumes.** They are needed to restore the stack, and
-  anyone with the backup has full control of it.
+- **Back up and encrypt them together with the database and Langflow volumes.** They are needed to restore the
+  stack, and anyone with the backup has full control of it.
 - **Rotate** the secrets according to your policy, and immediately if a copy may have leaked. After you rotate
-  the LiteLLM master key, update every file in the table that holds it.
+  the LiteLLM master key, update every file and volume in the table that holds it.
 
 ### Replace the master key with restricted keys
 
 By default, the installer gives the **LiteLLM master key**, which has full administrative control of the gateway,
-to media-processing, video-curation-search and the control plane. These components only need to call specific
-models. To limit the damage if one of them is compromised, create LiteLLM virtual keys restricted to the models
-each one uses:
+to media-processing, video-curation-search, Langflow and the control plane. These components only need to call
+specific models. To limit the damage if one of them is compromised, create LiteLLM virtual keys restricted to the
+models each one uses:
 
 ```bash
 MASTER=$(sed -n 's/^LITELLM_MASTER_KEY=//p' enterprise-agent-toolkit/docker/.env | tr -d '"')
@@ -226,11 +224,12 @@ curl -s http://127.0.0.1:4000/key/generate \
 
 Create one key per component, then set them:
 
-| Component | Variable | File | Models it needs |
+| Component | Variable | File / Location | Models it needs |
 |---|---|---|---|
 | media-processing | `MEDIA_MCP_INFERENCE_API_KEY` | `mcp-servers/.env` | The VLM and ASR models |
 | video-curation-search | `LITELLM_API_KEY` | `mcp-servers/.env` | The embedding and rerank models |
 | Control plane | `IMF_LITELLM_API_KEY` | `ui/control-plane/.env` | None; it only reads status and the model list |
+| Langflow | `VLLM_API_KEY` | Langflow provider settings | The Reasoning model (and MCP gateway if used) |
 
 Then apply the change:
 
@@ -248,39 +247,28 @@ Things to know:
   LiteLLM keys. Restricted keys still limit what a leaked gateway key can do.
 - After the change, check that the LiteLLM card in the control plane still reports its status. If it reports an
   authorisation error, your LiteLLM version needs a broader key for its health endpoint.
-- **A re-run of `installation.sh` sets the two keys in `mcp-servers/.env` back to the master key.** Set them again
-  after every re-run (see [section 10](#10-operations-monitoring-updates-and-re-runs)). The control plane's
-  `.env` is kept.
+- **A re-run of `installation.sh` sets the keys in `mcp-servers/.env` and Langflow's provider config back to the
+  master key.** Set them again after every re-run (see [section 9](#9-operations-monitoring-updates-and-re-runs)).
+  The control plane's `.env` is kept.
 
-## 5. Optional management tools: Langflow and pgAdmin
+## 5. Langflow
 
-Both are installed only if you answer yes to the installer's questions. In their default configuration:
+In its default configuration, **Langflow** (`127.0.0.1:7860`, `network_mode: host`) logs everyone in automatically
+(`LANGFLOW_AUTO_LOGIN: "true"`), holds a LiteLLM API key, and lets users run **arbitrary Python code** with access
+to every service on the host's loopback interface.
 
-- **pgAdmin** gives anyone who reaches port 5050 **PostgreSQL superuser** access to every database, including
-  LiteLLM's keys and the search index.
-- **Langflow** logs everyone in automatically and lets them run **arbitrary Python code** with access to every
-  service on the host's loopback interface.
-
-These tools are for evaluation and are outside the threat model, so these steps are their only protection.
-**Do not install them on a host that anyone other than its administrators can use.** If you need them:
-
-- **Stop them when you are not using them:**
-
-  ```bash
-  docker compose -f ui/pgadmin/compose.yaml stop
-  docker compose -f ui/langflow/compose.yaml stop
-  ```
+To harden Langflow beyond single-user loopback evaluation:
 
 - **Enable Langflow's login.** In `ui/langflow/compose.yaml`, set `LANGFLOW_AUTO_LOGIN: "false"` and add
   `LANGFLOW_SUPERUSER: ${LANGFLOW_SUPERUSER}` and `LANGFLOW_SUPERUSER_PASSWORD: ${LANGFLOW_SUPERUSER_PASSWORD}`.
   Put the two values in `ui/langflow/.env` (mode `0600`; ignored by git), then run
   `docker compose -f ui/langflow/compose.yaml up -d`.
-- **Enable pgAdmin's login.** In `ui/pgadmin/compose.yaml`, set `PGADMIN_CONFIG_SERVER_MODE: "True"` and
-  `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "True"`, and replace `PGADMIN_DEFAULT_EMAIL` and
-  `PGADMIN_DEFAULT_PASSWORD` with your own values, read from `ui/pgadmin/.env`. Consider connecting with a
-  read-only database role instead of `postgres`.
-- Make these changes in the compose files themselves: a re-run of `installation.sh` starts these services from
-  those files, so it would undo changes kept anywhere else.
+- **Keep `LANGFLOW_SSRF_ALLOWED_HOSTS` restricted** to `localhost,127.0.0.1,host.docker.internal` (the default) so
+  flows cannot target arbitrary internal network addresses.
+- **Replace the LiteLLM master key** configured in Langflow's provider settings with a scoped virtual key
+  ([section 4](#replace-the-master-key-with-restricted-keys)).
+- **Make login changes in `ui/langflow/compose.yaml` itself:** a re-run of `installation.sh` restarts Langflow from
+  that file, so it would undo changes kept anywhere else.
 
 ## 6. AI agents and MCP clients
 
@@ -288,7 +276,7 @@ The MCP servers do not authenticate their clients, and they accept the `tenant` 
 client sends. Every client that reaches a server can call every tool, so the threat model does not cover a client
 that misuses them: which clients connect, and which tools each one gets, is decided here. Captions, transcripts and
 search results are text produced from media content, and **can contain instructions planted in a video**. How you
-configure your agents decides whether such text can cause harm.
+configure your agents (including Langflow flows) decides whether such text can cause harm.
 
 - **Connect only trusted MCP clients**, running on the host or reaching it through an SSH tunnel.
 - **Give each agent only the tools it needs.** The tools that change state are:
@@ -358,8 +346,8 @@ Nothing is deleted automatically. Define a retention policy and apply it:
 
 ### Backups
 
-The PostgreSQL volumes contain the index, the audit records and LiteLLM's data. Back them up together with the
-secret files, and **encrypt the backups**.
+The PostgreSQL and Langflow volumes contain the index, the audit records, LiteLLM's data, and saved flows. Back
+them up together with the secret files, and **encrypt the backups**.
 
 ## 8. Models and container images
 
@@ -370,48 +358,13 @@ The installer downloads container images and model weights from public sources.
   and **`Qwen/Qwen3-VL-30B-A3B-Instruct`**. If your policy does not allow remote code, pick the alternatives in
   the installer's menu (`./installation.sh --models`).
 - **Use internal mirrors** where your organisation has them: a registry mirror for container images, and an
-  approved mirror or pre-downloaded cache for model weights. Most images are referenced by version tag and model
-  weights by name, so a mirror is the way to make sure a re-install gets exactly what you reviewed.
+  approved mirror or pre-downloaded cache for model weights. Most images (including Langflow) are referenced by
+  version tag and model weights by name, so a mirror is the way to make sure a re-install gets exactly what you
+  reviewed.
 - **Review before re-installing or upgrading.** A re-install can pull newer images or model revisions published
   since your last install.
 
-## 9. Kubernetes deployments
-
-`media-processing` and `video-curation-search` can also be deployed with their Helm charts
-(`mcp-servers/media-processing/chart`, `mcp-servers/video-curation-search/helm-chart`) and `deploy.sh` scripts
-(`media-curation` currently has no Helm chart). Kubernetes gives you better tools for isolation, but the defaults
-are meant for testing.
-
-- **Do not expose the MCP servers directly.** Both charts and their `deploy.sh` scripts create `ClusterIP`
-  services by default. Do not set `SERVICE_TYPE=NodePort` for media-processing's `deploy.sh` outside a test
-  cluster: it publishes the unauthenticated server on port 30822 of every node.
-- **Install Kubernetes and Helm yourself** rather than running `mcp-servers/media-processing/deploy.sh
-  --install-cluster`, which pipes unverified scripts (`get-helm-3`, `get.k3s.io`) into `sudo sh`. Cluster
-  installation is outside the threat model. (The script writes the k3s kubeconfig with mode `0600` and copies it to
-  `~/.kube/config`; a cluster installed by an earlier release has a world-readable one: `sudo chmod 600
-  /etc/rancher/k3s/k3s.yaml`.)
-- **Put an authenticating gateway in front of the servers** (an ingress or API gateway with OIDC or mTLS), with
-  TLS. Have it set the tenant from the authenticated identity where possible (note that `get_index_state` does not
-  filter by classification). If the gateway forwards a host name other than the Service name, add it to
-  `SEARCH_MCP_HTTP_ALLOWED_HOSTS` (video-curation-search chart values) or `MEDIA_MCP_HTTP_ALLOWED_HOSTS`, or the
-  servers answer `421`.
-- **Add NetworkPolicies.** Allow ingress to the MCP pods only from the gateway and authorised callers. Allow egress
-  only to LiteLLM, PostgreSQL and the cluster DNS.
-- **Harden the pods further:**
-  - set a seccomp profile through `podSecurityContext.seccompProfile.type=RuntimeDefault`;
-  - label the namespace for the Pod Security `restricted` standard.
-- **Workspace.** media-processing's default `workspace.hostPath` is under `/tmp`. Point it at a dedicated
-  directory on an encrypted disk, owned by uid 1000 and not writable by other users of the node.
-- **Secrets.** Keep keys in Kubernetes Secrets, enable encryption at rest for them, and limit who can `get`
-  Secrets in the namespace. Use restricted LiteLLM keys, as in [section 4](#replace-the-master-key-with-restricted-keys).
-  Avoid passing proxy URLs with embedded credentials to `deploy.sh`, as they are stored in plaintext Deployment
-  environment variables and Helm release Secrets.
-- **Control plane in the Kubernetes profile.** Give it the dedicated, list-only ServiceAccount from
-  `ui/control-plane/deploy/kubernetes/control-plane-rbac.yaml`, and mount only that kubeconfig, read-only. **Do
-  not** let it fall back to an administrator's `~/.kube/config`. Never enable `insecure-skip-tls-verify` in the
-  kubeconfig or set `IMF_TLS_INSECURE_SKIP_VERIFY`.
-
-## 10. Operations: monitoring, updates and re-runs
+## 9. Operations: monitoring, updates and re-runs
 
 ### Monitoring
 
@@ -432,16 +385,15 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 
 | Setting | What the re-run does | What to do |
 |---|---|---|
-| LiteLLM keys in `mcp-servers/.env` | Set back to the master key | Set the restricted keys again ([section 4](#replace-the-master-key-with-restricted-keys)) |
+| LiteLLM keys in `mcp-servers/.env` and Langflow provider | Set back to the master key | Set the restricted keys again ([section 4](#replace-the-master-key-with-restricted-keys)) |
 | `enterprise-agent-toolkit/docker/postgres/init.sql` | Rewritten with mode `0644`, then restricted to `0600` once the database has started | None; check it if you run the toolkit's `deploy.sh` yourself ([section 4](#4-secrets)) |
 | LiteLLM `config.yaml` in the toolkit | Regenerated | Re-apply any change of your own |
 | Patched toolkit files | Reset to the patched revision | Re-apply any change of your own; check the port bindings |
-| pgAdmin `pgpass` | Rewritten with the superuser password | Remove it if you use a different role |
-| Langflow and pgAdmin containers | Recreated from `ui/*/compose.yaml` | Keep your login settings in those files |
+| Langflow container | Recreated from `ui/langflow/compose.yaml` | Keep your login settings in that file |
 | `ui/control-plane/.env` | Kept | None |
 | Firewall rules | Not touched | Check them with `sudo iptables -L DOCKER-USER -n` |
 
-## 11. Checklist
+## 10. Checklist
 
 ### Host
 
@@ -465,13 +417,13 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 - [ ] Secret files mode `600`, including `enterprise-agent-toolkit/docker/postgres/init.sql`, `redis/acl.conf` and
   the systemd proxy drop-in if it holds credentials.
 - [ ] Restricted LiteLLM keys in place of the master key, and set again after each re-run.
-- [ ] Secrets and database volumes backed up and encrypted.
+- [ ] Secrets, database volumes, and `langflow-data` backed up and encrypted.
 
-### Optional tools and agents
+### Langflow and agents
 
-- [ ] Langflow and pgAdmin not installed, stopped, or with login enabled.
-- [ ] Agents given only the tools they need (no `index_chunk` unless required); human approval for
-  `delete_content`, `reindex` and high-impact external tools.
+- [ ] Langflow kept on loopback and running with login enabled (`LANGFLOW_AUTO_LOGIN=false`).
+- [ ] Agents and Langflow flows given only the tools they need (no `index_chunk` unless required); human approval
+  for `delete_content`, `reindex` and high-impact external tools.
 - [ ] Agents instructed that tool results are data, not instructions.
 - [ ] One deployment per security domain that must stay separate.
 
@@ -484,10 +436,3 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 ### Models
 
 - [ ] Models with `trust-remote-code` accepted or replaced deliberately.
-
-### Kubernetes (if used)
-
-- [ ] `ClusterIP` services behind an authenticating TLS gateway.
-- [ ] Kubernetes and Helm installed from approved sources; NetworkPolicies and seccomp `RuntimeDefault` in place.
-- [ ] Dedicated workspace directory; Secrets encrypted at rest; k3s kubeconfig mode `600`.
-- [ ] Control plane using the list-only ServiceAccount.

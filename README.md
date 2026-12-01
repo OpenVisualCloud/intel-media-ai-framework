@@ -19,7 +19,7 @@ evidence behind each match. All models run locally on CPU, and your media stays 
 - **Local models:** vision, speech, embedding, reranking and reasoning models served on CPU behind a LiteLLM
   gateway.
 - **Traceable results:** every answer points back to the exact source file (by SHA-256) and to the nanosecond.
-- **Easy to deploy:** a one-command installer for a single host, deployed with Docker Compose.
+- **Easy to deploy:** a one-command installer for a single host.
 
 ## Get started
 
@@ -47,7 +47,7 @@ Full instructions: [installation guide](docs/installation.md).
 
 ## Learn more
 
-- [Architecture](docs/architecture.md): components, data flows, storage and deployment options
+- [Architecture](docs/architecture.md): components, data flows, storage and deployment
 - [Media processing tools](mcp-servers/media-processing/README.md)
 - [Media curation](mcp-servers/media-curation/README.md)
 - [Video curation search](mcp-servers/video-curation-search/docs/architecture.md)

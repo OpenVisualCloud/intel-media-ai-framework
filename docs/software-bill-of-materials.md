@@ -36,5 +36,4 @@ where applicable; the installed configuration depends on the options selected du
 | **Control plane** | Repository source | Platform management | Included in installer |
 | **Demo UI** | Repository source | Interactive media curation | Installed with Langflow |
 | **Node.js** | node:22-alpine | Control plane and demo UI | Image tag; patch not pinned |
-| **Langflow** | 1.12.0 | Agent workflows | Optional; image tag |
-| **pgAdmin** | 9.18.0 | Database administration | Optional; image tag |
+| **Langflow** | 1.12.0 | Agent workflows | Image tag |

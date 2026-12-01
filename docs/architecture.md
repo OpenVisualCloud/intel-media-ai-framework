@@ -15,7 +15,7 @@ the links in [section 8](#8-related-documentation).
 4. [Core subsystems](#4-core-subsystems)
 5. [Typical data flows](#5-typical-data-flows)
 6. [Storage and state](#6-storage-and-state)
-7. [Deployment topologies](#7-deployment-topologies)
+7. [Deployment topology](#7-deployment-topology)
 8. [Related documentation](#8-related-documentation)
 
 ## 1. Overview
@@ -28,8 +28,8 @@ The stack combines two layers:
 
 - **Framework components (this repository):** three decoupled MCP servers (`media-processing`, `media-curation`,
   `video-curation-search`), published JSON Schema contracts (`contracts/media-mcp/`), a Florence-2 vision-language
-  adapter (`plugins/florence2/`), an administration Control Plane (`ui/control-plane/`), optional developer UIs
-  (`ui/langflow/`, `ui/pgadmin/`), and the single-host installer (`installation.sh`).
+  adapter (`plugins/florence2/`), an administration Control Plane (`ui/control-plane/`), the Langflow visual
+  agent-flow builder (`ui/langflow/`), and the single-host installer (`installation.sh`).
 - **Platform foundation ([Enterprise Agent Toolkit](https://github.com/intel/enterprise-agent-toolkit)):**
   fetched at a pinned commit and patched via `plugins/enterprise-agentic-toolkit.patch` to provide the LiteLLM
   model gateway, vLLM CPU model servers, PostgreSQL with `pgvector`, and Redis.
@@ -48,15 +48,14 @@ A core design principle is **decoupling between MCP services**:
 |---|---|
 | [`installation.sh`](../installation.sh) | Single-host installer: fetches and patches the Enterprise Agent Toolkit, builds images, generates configuration, and starts the stack |
 | [`mcp-servers/`](../mcp-servers/docker-compose.yaml) | Docker Compose orchestration (`docker-compose.yaml`, `docker-compose.override.yaml`, `up.sh`) and the three MCP servers |
-| [`mcp-servers/media-processing/`](../mcp-servers/media-processing/README.md) | Media Processing MCP server (GStreamer, DL Streamer, OpenVINO models, LiteLLM vision/ASR client) |
+| [`mcp-servers/media-processing/`](../mcp-servers/media-processing/README.md) | Media Processing MCP server (GStreamer, DL Streamer, native media parsers, OpenVINO models, LiteLLM vision/ASR client) |
 | [`mcp-servers/media-curation/`](../mcp-servers/media-curation/README.md) | Media Curation MCP server (background job queue, PostgreSQL job store, pipeline orchestrator) |
 | [`mcp-servers/video-curation-search/`](../mcp-servers/video-curation-search/) | Video Curation Search MCP server (hybrid dense/sparse search, reranking, indexing, auditing) |
 | [`contracts/media-mcp/`](../contracts/media-mcp/README.md) | Generated, sealed JSON Schema contracts (`identity`, `time`, `artifact`, `evidence`, `provenance`, `error`) owned by `media-processing` |
 | [`plugins/florence2/`](../plugins/florence2/) | Lightweight FastAPI + Transformers OpenAI-compatible server for `florence-community/Florence-2-base` |
 | [`plugins/enterprise-agentic-toolkit.patch`](../plugins/enterprise-agentic-toolkit.patch) | Patch applied to the pinned Enterprise Agent Toolkit checkout (model configs, vLLM cache volumes, Postgres binding, rerank routing) |
-| [`ui/control-plane/`](../ui/control-plane/README.md) | Read-only administration dashboard (React SPA + serving proxy for `/config.json`, `/proxy/*`, optional nginx edge) |
-| [`ui/langflow/`](../ui/langflow/compose.yaml) | Optional Langflow visual agent-flow builder |
-| [`ui/pgadmin/`](../ui/pgadmin/compose.yaml) | Optional pgAdmin PostgreSQL administration UI |
+| [`ui/control-plane/`](../ui/control-plane/README.md) | Read-only administration dashboard (React SPA + serving proxy for `/config.json` and `/proxy/*`) |
+| [`ui/langflow/`](../ui/langflow/compose.yaml) | Langflow visual agent-flow builder calling LiteLLM and the MCP servers |
 
 ## 3. System architecture
 
@@ -69,17 +68,16 @@ A core design principle is **decoupling between MCP services**:
 
 | Component | Role | Endpoint / Port | Network |
 |---|---|---|---|
-| `media-processing` | 13 MCP tools for probing, sampling, clipping, chunking, object detection, tracking, OCR, captioning, and transcription | `127.0.0.1:8765` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
+| `media-processing` | 13 MCP tools for probing, sampling, clipping, chunking, object detection, tracking, OCR, captioning, and transcription (with GStreamer/MP4/WAV media parsers) | `127.0.0.1:8765` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
 | `media-curation` | 4 MCP tools for asynchronous end-to-end video curation jobs | `127.0.0.1:8766` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
 | `video-curation-search` | 7 MCP tools for hybrid search, evidence retrieval, indexing, re-indexing, deletion, and text embeddings | `127.0.0.1:8000` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
-| `agentic-postgres` | PostgreSQL 16 + `pgvector` hosting `agentdb` (search index + `curation` job schema) and `litellm` | `127.0.0.1:5432` | `agentic-net` |
+| `agentic-postgres` | PostgreSQL 16 + `pgvector` hosting `agentdb` (search index, persisted model output, and `curation` job schema) and `litellm` | `127.0.0.1:5432` | `agentic-net` |
 | `agentic-litellm` | OpenAI-compatible model gateway routing chat, embeddings, reranking, transcription, and vision requests; admin UI at `/ui` | `:4000` | `agentic-net` |
-| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and optional VLM) | `:2080-2088` | `agentic-net` |
+| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and vision) | `:2080-2088` | `agentic-net` |
 | `agentic-florence2-base` | Default lightweight vision-language model server | `:2089` | `agentic-net` |
 | `agentic-redis` | Redis Stack routing cache for LiteLLM | `:6379` | `agentic-net` |
 | Control Plane | Read-only platform status dashboard and service launcher | `127.0.0.1:8080` | Host network |
-| Langflow *(optional)* | Visual agent-flow builder calling LiteLLM and MCP servers | `127.0.0.1:7860` | Host network |
-| pgAdmin *(optional)* | Database administration UI pre-registered with `agentic-postgres` | `127.0.0.1:5050` | Host network |
+| Langflow | Visual agent-flow builder and runtime calling LiteLLM and the MCP servers | `127.0.0.1:7860` | Host network |
 
 ## 4. Core subsystems
 
@@ -88,6 +86,8 @@ A core design principle is **decoupling between MCP services**:
 `mcp-servers/media-processing` provides deterministic media inspection, transformation, and model-assisted analysis
 over GStreamer and Intel DL Streamer (`intel/dlstreamer` base image).
 
+- **Media parsers:** Native GStreamer demuxers/decoders and MP4/WAV header parsers inspect and decode source files
+  read from verified read-only snapshots inside the workspace.
 - **Tool surface (13 tools):**
   - *Read-only (6):* `list_workspace_inputs`, `probe_video`, `probe_audio`, `run_frame_ocr`, `track_objects`,
     `caption_image`.
@@ -130,7 +130,7 @@ lookup (`search`, `retrieve_evidence`, `get_index_state`, `index_chunk`, `delete
   requests 1024-dimensional embeddings from LiteLLM, and stores vectors and structured observations in PostgreSQL
   (`agentdb`).
 - **Hybrid retrieval & reranking:** `search` combines dense vector similarity (pgvector HNSW) with sparse full-text
-  search (`tsvector`), merges candidates via Reciprocal Rank Fusion (RRF), and optionally refines ranking with a
+  search (`tsvector`), merges candidates via Reciprocal Rank Fusion (RRF), and refines ranking with a
   cross-encoder reranker via LiteLLM (`/v1/rerank`). Every search writes a `search_trace` record; evidence and
   state reads write `read_audit` records.
 - **Lifecycle management:** `reindex` re-embeds existing chunks when switching embedding models; `delete_content`
@@ -140,7 +140,7 @@ lookup (`search`, `retrieve_evidence`, `get_index_state`, `index_chunk`, `delete
 
 All model inference flows through LiteLLM (`:4000`), which routes requests by model name to CPU-hosted backends:
 
-| Category | Default model | Optional alternative | Backend |
+| Category | Default model | Alternative | Backend |
 |---|---|---|---|
 | Reasoning | `Qwen/Qwen3.5-9B` | `Qwen/Qwen3-30B-A3B` | vLLM CPU (`:2080+`) |
 | Embedding | `BAAI/bge-m3` | `BAAI/bge-large-en-v1.5` | vLLM CPU (`:2080+`) |
@@ -157,11 +157,9 @@ registered in LiteLLM.
 
 - **Control Plane (`ui/control-plane`):** A React SPA backed by a server-side serving layer (`vite.proxy.ts`) that
   renders runtime configuration at `/config.json` from an allowlist and exposes read-only `GET`/`HEAD` proxies
-  under `/proxy/<service>/*` (attaching the LiteLLM key server-side). It supports `docker` and `simulated` modes
-  plus an optional nginx `edge` profile.
-- **Langflow (`ui/langflow`) & pgAdmin (`ui/pgadmin`):** Optional containers deployed on host networking when
-  selected during `installation.sh`, giving operators a visual agent-flow workspace and direct PostgreSQL
-  inspection.
+  under `/proxy/<service>/*` (attaching the LiteLLM key server-side).
+- **Langflow (`ui/langflow`):** Deployed on host networking (`127.0.0.1:7860`), providing a visual agent-flow
+  builder and runtime pre-configured with LiteLLM and all three MCP servers.
 
 ## 5. Typical data flows
 
@@ -180,9 +178,9 @@ without passing intermediate frames, captions, or transcripts through the callin
 3. **Probing:** The worker calls `probe_video` on `media-processing` to verify source identity, duration, stream
    layout, and seekability.
 4. **Visual pipeline:** For each frame window (up to 128 frames), the worker invokes `sample_frames` (writing
-   frame JPEGs to `workspace/artifacts/`), optionally `detect_objects` (local OpenVINO inference), and
-   `caption_image` (forwarding frames through LiteLLM to Florence-2 or Qwen3-VL). `media-curation` slices the
-   results into per-moment bundles and sends batches of up to 30 to `video-curation-search`'s `index_chunk`.
+   frame JPEGs to `workspace/artifacts/`), `detect_objects` (local OpenVINO inference), and `caption_image`
+   (forwarding frames through LiteLLM to Florence-2 or Qwen3-VL). `media-curation` slices the results into
+   per-moment bundles and sends batches of up to 30 to `video-curation-search`'s `index_chunk`.
 5. **Speech pipeline:** If the plan includes transcription, the worker calls `extract_audio` once, before the first
    frame window, to split the audio track into pieces. It then runs `transcribe_audio` (via LiteLLM to Whisper) per
    piece and sends transcript bundles to `index_chunk`, beside the visual pipeline, so speech is searchable while
@@ -202,15 +200,15 @@ analysis.
 1. **Query embedding:** The agent calls `search` on `video-curation-search` with query text, tenant, and allowed
    classifications. The server embeds the query through LiteLLM (`/v1/embeddings`).
 2. **Hybrid retrieval & reranking:** `video-curation-search` executes dense vector search (`pgvector` HNSW) and
-   sparse full-text search (`tsvector`) against `agentdb`, fuses the candidate sets with RRF, and optionally
-   reranks top candidates via LiteLLM (`/v1/rerank`). It logs a `search_trace` row and returns ranked moments with
-   nanosecond time spans and scores.
+   sparse full-text search (`tsvector`) against `agentdb`, fuses the candidate sets with RRF, and reranks top
+   candidates via LiteLLM (`/v1/rerank`). It logs a `search_trace` row and returns ranked moments with nanosecond
+   time spans and scores.
 3. **Evidence lookup:** The agent calls `retrieve_evidence` for a matched `chunk_id` or time window to fetch full
    captions, object detections, overlapping transcript segments, and `workspace://artifacts/...` references (logged
    in `read_audit`).
-4. **Optional on-demand inspection:** Using the returned source ID and timestamps, the agent can call
-   `media-processing` directly — for example `clip_video` to cut a shareable clip, `run_frame_ocr` to extract
-   on-screen text, or `track_objects` to follow subjects over a short span.
+4. **On-demand inspection:** Using the returned source ID and timestamps, the agent can call `media-processing`
+   directly — for example `clip_video` to cut a shareable clip, `run_frame_ocr` to extract on-screen text, or
+   `track_objects` to follow subjects over a short span.
 
 ### Direct media analysis
 
@@ -223,15 +221,17 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
 
 | Store | Backing medium | Owner(s) | Contents |
 |---|---|---|---|
-| `agentdb` (`public` schema) | PostgreSQL volume (`postgres-data`) | `video-curation-search` | Source assets, fused chunks, 1024-dim `pgvector` embeddings, captions, detections, transcripts, `search_trace`, `read_audit`, `indexing_record`, `deletion_record`, `reindex_run` |
+| `agentdb` (`public` schema) | PostgreSQL volume (`postgres-data`) | `video-curation-search` | Source assets, fused chunks, 1024-dim `pgvector` embeddings, persisted model output (captions, detections, transcripts), `search_trace`, `read_audit`, `indexing_record`, `deletion_record`, `reindex_run` |
 | `agentdb` (`curation` schema) | PostgreSQL volume (`postgres-data`) | `media-curation` | `curation.job` queue/progress rows and `curation.schema_baseline` |
 | `litellm` database | PostgreSQL volume (`postgres-data`) | `agentic-litellm` | Gateway configuration, virtual keys, and usage state |
 | Media Workspace | Host bind mount (`MEDIA_WORKSPACE_HOST_PATH`) | `media-processing` (RW) | `inputs/` (operator-supplied source media) and `artifacts/` (hash-addressed frames, crops, clips, chunks, WAV audio, WebVTT subtitles, provenance JSON) |
 | OpenVINO Model Cache | Host bind mount (`MEDIA_MODEL_CACHE_HOST_PATH`) | `media-processing` (RO) | Verified OpenVINO IR profiles for detection, pose, person ReID, and OCR |
 | Model Weight Volumes | Docker named volumes (`vllm-model-cache-*`, `florence2-model-cache`) | `agentic-vllm-*`, `agentic-florence2-base` | Cached Hugging Face model weights (one volume per vLLM model) |
+| Secrets on disk | Mode-`0600` files in checkout (`enterprise-agent-toolkit/docker/.env`, `vault.yml`, `postgres/init.sql`, `mcp-servers/.env`, `ui/control-plane/.env`) | Installer & stack services | Generated database passwords, LiteLLM keys, Redis ACLs, Hugging Face token, and proxy settings |
+| Langflow data | Docker named volume (`langflow-data`) | `imf-langflow` | Langflow SQLite database, imported flows, provider config, and API keys |
 | Redis | Docker named volume (`redis-data`) | `agentic-redis` / `agentic-litellm` | LiteLLM routing cache |
 
-## 7. Deployment topologies
+## 7. Deployment topology
 
 ### Single-host Docker Compose (`installation.sh`)
 
@@ -239,14 +239,14 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
 
 - **Toolkit stack (`enterprise-agent-toolkit/docker/`):** Creates the `docker_agentic-net` bridge network running
   `agentic-postgres`, `agentic-redis`, `agentic-litellm`, one `agentic-vllm-*` container per selected vLLM model,
-  and optionally `agentic-florence2-base`.
+  and `agentic-florence2-base`.
 - **MCP stack (`mcp-servers/`):** `docker-compose.yaml` defines `mcp-net` and the three MCP services plus a
   standalone `pgvector-db` for isolated development (`docker compose -f docker-compose.yaml ...`). By default,
   `docker-compose.override.yaml` disables `pgvector-db`, attaches all three MCP services to both `mcp-net` and
   `docker_agentic-net`, and points `video-curation-search` and `media-curation` at `agentic-postgres` (`agentdb`)
   and `agentic-litellm`.
-- **UI stack (`ui/`):** Control Plane (plus optional Langflow and pgAdmin) runs with `network_mode: host` bound to
-  `127.0.0.1` so both the browser and server-side probes can reach loopback-bound services over the same URLs.
+- **UI stack (`ui/`):** Control Plane and Langflow run with `network_mode: host` bound to `127.0.0.1` so both the
+  browser and server-side probes/flows can reach loopback-bound services over the same URLs.
 
 ## 8. Related documentation
 

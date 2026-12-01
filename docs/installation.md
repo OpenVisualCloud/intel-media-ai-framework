@@ -2,7 +2,7 @@
 
 `installation.sh`, in the repository root, installs the whole platform on one host. That covers a
 LiteLLM model gateway with local CPU models, the MCP servers in `mcp-servers/`, the control plane,
-and optionally Langflow (with the demo UI) and pgAdmin. This guide covers what the host needs, how to run the script,
+and Langflow (with the demo UI). This guide covers what the host needs, how to run the script,
 and what a good install looks like. Use it to check that a change still installs.
 
 The model choices and the MCP tools change over time. The script itself lists the current models
@@ -42,8 +42,6 @@ On the first run the script asks for:
 
 - the proxy;
 - a Hugging Face token (Enter skips);
-- whether to install Langflow;
-- whether to install pgAdmin;
 - the models, one checkbox menu per category: ↑/↓ to move, Space to check, Enter when done. Each
   category needs at least one model, so 5 to 10 models in all. The first option is the default. When
   a category has two, the MCP servers use the first one.
@@ -190,7 +188,7 @@ does not limit memory: plan about 40 GB for the reasoning model and up to 32 GB 
   `x-litellm-api-key: Bearer <master key>`). LiteLLM prefixes each tool with the server name, for
   example `media_processing-list_workspace_inputs`. Tool calls time out after 720 s
   (`LITELLM_MCP_CLIENT_TIMEOUT`). Other MCP servers you add to LiteLLM are left alone.
-- **Langflow defaults** (when Langflow is installed): the three MCP servers are registered twice.
+- **Langflow defaults:** the three MCP servers are registered twice.
   `mcp-search`, `mcp-media` and `media-curation` connect directly. `mcp-search-litellm`,
   `mcp-media-litellm` and `media-curation-litellm` go through LiteLLM, and the default flow uses
   these. Langflow also limits each tool call to 720 s (`LANGFLOW_MCP_TOOL_EXECUTION_TIMEOUT`, in
@@ -200,7 +198,7 @@ does not limit memory: plan about 40 GB for the reasoning model and up to 32 GB 
   and Langflow's default model (unless you set one) use the first Reasoning model. Every run resets
   the MCP servers and the provider. The flow is imported
   only once, so your edits survive a re-run. Delete the flow to get the default back.
-- **Demo UI** (when Langflow is installed): a container (`imf-demo-ui`, from `ui/demo/`) serves the
+- **Demo UI:** a container (`imf-demo-ui`, from `ui/demo/`) serves the
   demo at `http://127.0.0.1:5173`. It runs `Default_Media_Curation_Flow` through a Langflow API key
   named `imf-demo-ui`, shows the frames indexed in Postgres, and lists LiteLLM's models. Every run
   rewrites the keys it owns in `ui/demo/.env` (flow ID, API keys, Postgres password, tenant). A new
@@ -208,7 +206,7 @@ does not limit memory: plan about 40 GB for the reasoning model and up to 32 GB 
 - **Re-runs:** a re-run asks nothing, keeps all settings and takes a few minutes on a healthy
   host. To pick the models again, run `./installation.sh --models`.
 - **Ports:**
-  - Langflow, pgAdmin, the MCP servers, the control plane and the demo UI listen on `127.0.0.1` only. Reach them
+  - Langflow, the MCP servers, the control plane and the demo UI listen on `127.0.0.1` only. Reach them
     over an SSH tunnel, e.g. `ssh -L 8080:127.0.0.1:8080 <host>`.
   - LiteLLM (4000) and the model ports listen on every interface. The model ports have no
     authentication, so firewall them on a shared network.
