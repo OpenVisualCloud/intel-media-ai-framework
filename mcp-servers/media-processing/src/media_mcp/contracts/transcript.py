@@ -9,20 +9,19 @@ from media_mcp.contracts.caption import (
     validate_no_inline_media_data_uri,
 )
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.constraints import WORKSPACE_ARTIFACT_URI_PATTERN
-
 
 # Three bounds hold a transcript inside the 1 MiB serialized-JSON response ceiling
 # (`docs/using/contract-semantics.md#media-operating-envelope`), which nothing between a reply and a
@@ -211,9 +210,7 @@ class TranscribeAudioExecution(ContractModel):
 
 class TranscribeAudioRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     audio: TranscriptAudioRef
     options: TranscribeAudioOptions = Field(default_factory=TranscribeAudioOptions)
     execution: TranscribeAudioExecution = Field(default_factory=TranscribeAudioExecution)
@@ -317,9 +314,7 @@ class TranscriptSegment(ContractModel):
             "rather than carrying a rescaled guess."
         ),
     )
-    evidence: TranscriptEvidence = Field(
-        description="What to cite when this segment is stored or reported."
-    )
+    evidence: TranscriptEvidence = Field(description="What to cite when this segment is stored or reported.")
 
     @field_validator("text")
     @classmethod
@@ -416,7 +411,7 @@ class ExternalExecutionLineage(ContractModel):
             "vector row**: a revision change invalidates the embedding. Null is reported rather than "
             "a synthesized value, because a made-up revision is worse than an absent one for exactly "
             "the consumer who keys re-embedding on it."
-        )
+        ),
     )
     model_profile: str = Field(
         min_length=1,

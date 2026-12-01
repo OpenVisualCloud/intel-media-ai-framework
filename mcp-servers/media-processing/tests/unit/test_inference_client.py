@@ -5,6 +5,7 @@ reply validation, and failure translation, so a test that replaced it would prov
 required level of evidence for every model-backed tool, and it is deliberately not evidence that the
 real endpoint accepts what we send.
 """
+# pylint: disable=too-many-lines  # one client's behaviour, route by route
 
 import email
 import email.message
@@ -16,10 +17,10 @@ import pytest
 
 from media_mcp.contracts.artifact import ArtifactRef
 from media_mcp.contracts.transcript import (
-    ArtifactTranscriptData,
     MAX_SEGMENT_TEXT_BYTES,
     MAX_TRANSCRIPT_SEGMENTS,
     MAX_TRANSCRIPT_TEXT_BYTES,
+    ArtifactTranscriptData,
 )
 from media_mcp.inference.client import (
     HttpInferenceClient,
@@ -225,9 +226,7 @@ def test_a_providers_error_text_never_reaches_the_failure_message() -> None:
     It also leaks the provider's vocabulary into our contract, which is the thing one client behind one
     boundary exists to prevent. The text may only appear in bounded redacted diagnostics.
     """
-    recorder = _Recorder(
-        httpx2.Response(400, json={"error": {"message": "unsupported image dimensions 4096x4096"}})
-    )
+    recorder = _Recorder(httpx2.Response(400, json={"error": {"message": "unsupported image dimensions 4096x4096"}}))
 
     with pytest.raises(InferenceFailure) as raised:
         _describe(_client(recorder))
@@ -360,7 +359,7 @@ def test_an_exhausted_deadline_is_refused_before_an_image_is_sent() -> None:
 
     assert raised.value.code == "DEADLINE_EXCEEDED"
     assert raised.value.retryable is True
-    assert recorder.requests == [], "no image may leave when there is no time to answer"
+    assert not recorder.requests, "no image may leave when there is no time to answer"
 
 
 def test_vision_lineage_records_the_build_the_reply_fingerprints() -> None:
@@ -370,9 +369,7 @@ def test_vision_lineage_records_the_build_the_reply_fingerprints() -> None:
     the same model name has to be visible there — the model name alone cannot show it.
     """
     recorder = _Recorder(
-        httpx2.Response(
-            200, json=_chat_reply("A rim and a ball.") | {"system_fingerprint": "fp_d5f2c1"}
-        )
+        httpx2.Response(200, json=_chat_reply("A rim and a ball.") | {"system_fingerprint": "fp_d5f2c1"})
     )
 
     result = _describe(_client(recorder))
@@ -444,9 +441,7 @@ def test_probe_reports_which_configured_models_are_missing() -> None:
 
 
 def test_probe_reports_no_missing_models_when_both_are_served() -> None:
-    recorder = _Recorder(
-        httpx2.Response(200, json={"data": [{"id": "a-vision-model"}, {"id": "a-speech-model"}]})
-    )
+    recorder = _Recorder(httpx2.Response(200, json={"data": [{"id": "a-vision-model"}, {"id": "a-speech-model"}]}))
 
     report = _probe(_client(recorder))
 
@@ -660,7 +655,7 @@ def test_an_exhausted_deadline_is_refused_before_the_audio_is_sent() -> None:
 
     assert raised.value.code == "DEADLINE_EXCEEDED"
     assert raised.value.retryable is True
-    assert recorder.requests == []
+    assert not recorder.requests
 
 
 def test_transcription_is_sent_as_multipart_asking_for_the_reply_shape_it_requires() -> None:
@@ -702,9 +697,7 @@ def test_a_reply_carrying_only_text_is_refused_rather_than_evidence_without_time
     keeps that reply from becoming a segment-shaped guess, and it is the reply the request above
     exists to avoid asking for.
     """
-    recorder = _Recorder(
-        httpx2.Response(200, json={"text": " A rim and a ball.", "duration": 3.5})
-    )
+    recorder = _Recorder(httpx2.Response(200, json={"text": " A rim and a ball.", "duration": 3.5}))
 
     with pytest.raises(InferenceFailure) as raised:
         _transcribe(_client(recorder))
@@ -760,9 +753,7 @@ def test_the_client_output_is_accepted_by_the_existing_source_time_mapper() -> N
     recorder = _Recorder(
         httpx2.Response(
             200,
-            json=_transcription_reply(
-                segments=[{"id": 0, "start": 0.5, "end": 3.5, "text": " A rim and a ball."}]
-            ),
+            json=_transcription_reply(segments=[{"id": 0, "start": 0.5, "end": 3.5, "text": " A rim and a ball."}]),
         )
     )
 
@@ -774,8 +765,7 @@ def test_the_client_output_is_accepted_by_the_existing_source_time_mapper() -> N
     )
 
     assert [
-        (segment.evidence.source_range.start_ns, segment.evidence.source_range.end_ns)
-        for segment in mapped.segments
+        (segment.evidence.source_range.start_ns, segment.evidence.source_range.end_ns) for segment in mapped.segments
     ] == [(10_500_000_000, 13_500_000_000)]
 
 
@@ -786,9 +776,7 @@ def test_transcription_lineage_records_the_speech_model_the_reply_names() -> Non
     what answered". Without it a proxy quietly serving a different build is invisible in our output,
     and the fallback below would satisfy every other test in this file on its own.
     """
-    recorder = _Recorder(
-        httpx2.Response(200, json=_transcription_reply(model="a-speech-model-20260401"))
-    )
+    recorder = _Recorder(httpx2.Response(200, json=_transcription_reply(model="a-speech-model-20260401")))
 
     result = _transcribe(_client(recorder))
 
@@ -1088,9 +1076,7 @@ def test_silence_from_a_reply_that_names_nothing_falls_back_as_lineage_does() ->
     trail should be is worse than the requested name; a reply reporting no language carries null,
     because that is the fact and nothing here may synthesize one.
     """
-    recorder = _Recorder(
-        httpx2.Response(200, json={"text": "", "duration": 1.0, "segments": []})
-    )
+    recorder = _Recorder(httpx2.Response(200, json={"text": "", "duration": 1.0, "segments": []}))
 
     with pytest.raises(SilentAudio) as raised:
         _transcribe(_client(recorder), duration_ns=1_000_000_000)
@@ -1106,9 +1092,7 @@ def test_a_reply_with_no_segments_key_at_all_is_still_a_broken_reply() -> None:
     in the shape the request asked for, which is the one thing `verbose_json` was requested to
     guarantee. Collapsing both onto one code would make the silence code unfalsifiable.
     """
-    recorder = _Recorder(
-        httpx2.Response(200, json={"text": " A rim and a ball.", "duration": 3.5})
-    )
+    recorder = _Recorder(httpx2.Response(200, json={"text": " A rim and a ball.", "duration": 3.5}))
 
     with pytest.raises(InferenceFailure) as raised:
         _transcribe(_client(recorder))
@@ -1180,9 +1164,7 @@ def test_the_silence_marker_never_reaches_evidence_even_beside_real_speech() -> 
         ("[ BLANK_AUDIO ]", "spaces inside the brackets"),
     ],
 )
-def test_every_spelling_of_the_silence_marker_is_treated_as_silence(
-    marker: str, described: str
-) -> None:
+def test_every_spelling_of_the_silence_marker_is_treated_as_silence(marker: str, described: str) -> None:
     """The marker is recognised as a pattern, because an exact string recognised only one spelling.
 
     `[blank_audio]` and `[BLANK_AUDIO ]` reached published evidence verbatim as speech, which a calling
@@ -1211,18 +1193,16 @@ def test_every_spelling_of_the_silence_marker_is_treated_as_silence(
 @pytest.mark.parametrize(
     ("invisible", "named"),
     [
-        ("​", "zero-width space"),
+        ("\u200b", "zero-width space"),
         ("­", "soft hyphen"),
         ("‍", "zero-width joiner"),
         ("﻿", "byte-order mark"),
     ],
 )
-def test_a_segment_of_only_invisible_characters_is_not_speech(
-    invisible: str, named: str
-) -> None:
+def test_a_segment_of_only_invisible_characters_is_not_speech(invisible: str, named: str) -> None:
     """The emptiness test has to mean "nothing a reader could see", not "nothing str.split finds".
 
-    `" [BLANK_AUDIO]​"` returned success with one segment whose text was a single zero-width
+    `" [BLANK_AUDIO]\u200b"` returned success with one segment whose text was a single zero-width
     space, occupying the full second the provider had marked as silence. The removal path manufactured
     it: the marker went, and what was left passed an emptiness check built on whitespace alone. So the
     provider said "silence" and we published a claim of one second of speech nobody can read.
@@ -1261,7 +1241,7 @@ def test_invisible_characters_among_silence_do_not_flip_the_reply_into_a_transcr
                 duration=2.0,
                 segments=[
                     {"id": 0, "start": 0.0, "end": 1.0, "text": " [BLANK_AUDIO]"},
-                    {"id": 1, "start": 1.0, "end": 2.0, "text": " [BLANK_AUDIO]​"},
+                    {"id": 1, "start": 1.0, "end": 2.0, "text": " [BLANK_AUDIO]\u200b"},
                 ],
             ),
         )
@@ -1280,9 +1260,7 @@ def test_a_reply_of_nothing_but_repeated_silence_markers_is_no_speech() -> None:
             200,
             json=_transcription_reply(
                 duration=1.0,
-                segments=[
-                    {"id": 0, "start": 0.0, "end": 1.0, "text": " [BLANK_AUDIO] [BLANK_AUDIO]"}
-                ],
+                segments=[{"id": 0, "start": 0.0, "end": 1.0, "text": " [BLANK_AUDIO] [BLANK_AUDIO]"}],
             ),
         )
     )
@@ -1441,9 +1419,7 @@ def test_a_reply_at_the_segment_bound_is_still_transcribed() -> None:
         )
     )
 
-    result = _transcribe(
-        _client(recorder), duration_ns=MAX_TRANSCRIPT_SEGMENTS * 2_000_000
-    )
+    result = _transcribe(_client(recorder), duration_ns=MAX_TRANSCRIPT_SEGMENTS * 2_000_000)
 
     segments = result.transcript.segments  # type: ignore[attr-defined]
     assert len(segments) == MAX_TRANSCRIPT_SEGMENTS
@@ -1461,9 +1437,7 @@ def test_a_reply_whose_segment_text_is_too_long_leaves_here_as_a_registered_code
         httpx2.Response(
             200,
             json=_transcription_reply(
-                segments=[
-                    {"id": 0, "start": 0.0, "end": 1.0, "text": " " + "x" * (MAX_SEGMENT_TEXT_BYTES + 1)}
-                ]
+                segments=[{"id": 0, "start": 0.0, "end": 1.0, "text": " " + "x" * (MAX_SEGMENT_TEXT_BYTES + 1)}]
             ),
         )
     )
@@ -1568,7 +1542,7 @@ def test_a_non_positive_artifact_duration_is_our_wiring_error_not_a_provider_fai
         _transcribe(_client(recorder), duration_ns=0)
 
     assert not isinstance(raised.value, InferenceFailure)
-    assert recorder.requests == [], "the audio was sent before its own duration was checked"
+    assert not recorder.requests, "the audio was sent before its own duration was checked"
 
 
 def test_a_blank_artifact_id_is_our_wiring_error_not_a_provider_failure() -> None:
@@ -1585,7 +1559,7 @@ def test_a_blank_artifact_id_is_our_wiring_error_not_a_provider_failure() -> Non
         _transcribe(_client(recorder), artifact_id="")
 
     assert not isinstance(raised.value, InferenceFailure)
-    assert recorder.requests == [], "the audio was sent before our own artifact id was checked"
+    assert not recorder.requests, "the audio was sent before our own artifact id was checked"
 
 
 def test_an_artifact_duration_beyond_signed_nanoseconds_is_refused_before_anything_is_sent() -> None:
@@ -1598,9 +1572,7 @@ def test_an_artifact_duration_beyond_signed_nanoseconds_is_refused_before_anythi
     recorder = _Recorder(
         httpx2.Response(
             200,
-            json=_transcription_reply(
-                segments=[{"id": 0, "start": 0.0, "end": 1e30, "text": " A rim"}]
-            ),
+            json=_transcription_reply(segments=[{"id": 0, "start": 0.0, "end": 1e30, "text": " A rim"}]),
         )
     )
 
@@ -1608,7 +1580,7 @@ def test_an_artifact_duration_beyond_signed_nanoseconds_is_refused_before_anythi
         _transcribe(_client(recorder), duration_ns=MAX_TIME_NS + 1)
 
     assert not isinstance(raised.value, InferenceFailure)
-    assert recorder.requests == []
+    assert not recorder.requests
 
 
 def test_transcribing_without_a_configured_speech_model_never_reaches_the_gateway() -> None:
@@ -1622,4 +1594,4 @@ def test_transcribing_without_a_configured_speech_model_never_reaches_the_gatewa
     with pytest.raises(ValueError):
         _transcribe(_client(recorder, _endpoint(transcribe_model=None)))
 
-    assert recorder.requests == []
+    assert not recorder.requests

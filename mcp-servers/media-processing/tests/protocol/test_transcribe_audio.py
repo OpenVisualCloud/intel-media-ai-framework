@@ -10,12 +10,13 @@ The audio artifacts here are published through the real store, the way `extract_
 because the timeline this tool reports comes from that recorded provenance rather than from anything a
 caller says.
 """
+# pylint: disable=too-many-lines,duplicate-code  # one tool's cases; the truth-table check mirrors caption_image's
 
+import json
+import wave
 from io import BytesIO
 from itertools import product
 from pathlib import Path, PurePosixPath
-import json
-import wave
 
 import anyio
 import httpx2
@@ -26,8 +27,8 @@ from mcp.client import Client
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import (
-    ArtifactPublication,
     PROVENANCE_DIRECTORY,
+    ArtifactPublication,
     WorkspaceArtifactStore,
 )
 from media_mcp.composition import build_server
@@ -63,14 +64,13 @@ SPEECH_MODEL = "a-speech-model"
 PROFILE_ALIAS = "speech-to-text"
 
 
-def _wav_bytes(
-    *, channels: int = 1, sample_rate: int = 16_000, sample_width: int = 2, frames: int = 160
-) -> bytes:
+def _wav_bytes(*, channels: int = 1, sample_rate: int = 16_000, sample_width: int = 2, frames: int = 160) -> bytes:
     """A real WAV header over silence, so a format refusal is decided by a parser and not a guess.
 
     Constructed here rather than committed, because every case is a *degenerate* input — the wrong
     channel count, the wrong rate — and a fixture file cannot be varied one field at a time.
     """
+    # pylint: disable=no-member  # mode "wb" opens a Wave_write, which pylint infers as a Wave_read
     buffer = BytesIO()
     with wave.open(buffer, "wb") as wav:
         wav.setnchannels(channels)
@@ -150,9 +150,7 @@ async def _publish_audio(
                 ),
             ),
         )
-    return TranscriptAudioRef(
-        artifact_uri=stored.uri, expected_sha256=f"sha256:{stored.sha256}"
-    )
+    return TranscriptAudioRef(artifact_uri=stored.uri, expected_sha256=f"sha256:{stored.sha256}")
 
 
 def _reply(*segments: tuple[float, float, str], language: str = "english") -> dict[str, object]:
@@ -162,8 +160,7 @@ def _reply(*segments: tuple[float, float, str], language: str = "english") -> di
         "language": language,
         "duration": AUDIO_DURATION_NS / 1_000_000_000,
         "segments": [
-            {"id": index, "start": start, "end": end, "text": text}
-            for index, (start, end, text) in enumerate(segments)
+            {"id": index, "start": start, "end": end, "text": text} for index, (start, end, text) in enumerate(segments)
         ],
     }
 
@@ -297,8 +294,8 @@ async def test_a_transcript_comes_back_on_the_original_videos_own_timeline(tmp_p
     assert result.audio_artifact.source_range.start_ns == AUDIO_START_NS
     assert result.source is not None
     assert result.source.source_id == _source().source_id
-    assert result.artifacts == []
-    assert result.warnings == []
+    assert not result.artifacts
+    assert not result.warnings
     assert result.metrics.elapsed_ns >= 0
 
     assert result.execution is not None
@@ -361,13 +358,9 @@ async def test_a_language_hint_reaches_the_request_and_is_not_reported_as_a_find
     """A hint is passed on; the language in the result is still the model's own answer."""
     context = _context(tmp_path)
     audio = await _publish_audio(WorkspaceArtifactStore(), context)
-    gateway = _Gateway(
-        httpx2.Response(200, json=_reply((0.0, 1.0, " A rim."), language="french"))
-    )
+    gateway = _Gateway(httpx2.Response(200, json=_reply((0.0, 1.0, " A rim."), language="french")))
 
-    result = await _service(context, gateway).transcribe(
-        _request(context, audio, language="en")
-    )
+    result = await _service(context, gateway).transcribe(_request(context, audio, language="en"))
 
     assert result.status == "ok", result.error
     assert b'name="language"' in gateway.only_request.content
@@ -394,16 +387,14 @@ async def test_audio_with_no_speech_is_a_successful_empty_transcript(tmp_path) -
     """
     context = _context(tmp_path)
     audio = await _publish_audio(WorkspaceArtifactStore(), context)
-    gateway = _Gateway(
-        httpx2.Response(200, json=_reply(language="english") | {"model": "whisper-medium.en"})
-    )
+    gateway = _Gateway(httpx2.Response(200, json=_reply(language="english") | {"model": "whisper-medium.en"}))
 
     result = await _service(context, gateway).transcribe(_request(context, audio))
 
     assert result.status == "ok", result.error
     assert result.error is None
     assert result.data is not None
-    assert result.data.segments == []
+    assert not result.data.segments
     assert result.data.segment_count == 0
     # The model reported a language and no speech, which are two separate facts about one reply.
     assert result.data.language == "english"
@@ -448,9 +439,7 @@ async def test_a_correction_the_client_made_reaches_the_caller_as_a_warning(tmp_
 
     assert result.status == "ok", result.error
     assert result.data is not None
-    assert result.data.segments[0].evidence.source_range.end_ns == (
-        AUDIO_START_NS + AUDIO_DURATION_NS
-    )
+    assert result.data.segments[0].evidence.source_range.end_ns == (AUDIO_START_NS + AUDIO_DURATION_NS)
     assert any("clamped" in warning for warning in result.warnings)
 
 
@@ -474,9 +463,7 @@ async def test_a_webvtt_sidecar_restates_the_segments_in_source_time(tmp_path) -
         )
     )
 
-    result = await _service(context, gateway).transcribe(
-        _request(context, audio, publish_subtitles=True)
-    )
+    result = await _service(context, gateway).transcribe(_request(context, audio, publish_subtitles=True))
 
     assert result.status == "ok", result.error
     (sidecar,) = result.artifacts
@@ -486,9 +473,7 @@ async def test_a_webvtt_sidecar_restates_the_segments_in_source_time(tmp_path) -
     assert sidecar.source_range.start_ns == AUDIO_START_NS
     assert sidecar.source_range.end_ns == AUDIO_START_NS + AUDIO_DURATION_NS
 
-    published = context.workspace_root / "artifacts" / PurePosixPath(
-        sidecar.uri.removeprefix("workspace://artifacts/")
-    )
+    published = context.workspace_root / "artifacts" / PurePosixPath(sidecar.uri.removeprefix("workspace://artifacts/"))
     document = published.read_text(encoding="utf-8")
     assert document.startswith("WEBVTT\n")
     assert "00:00:41.500 --> 00:00:44.200" in document
@@ -523,12 +508,8 @@ async def test_a_second_observation_publishes_a_second_sidecar_rather_than_confl
     )
     service = _service(context, gateway)
 
-    first = await service.transcribe(
-        _request(context, audio, key="observation-1", publish_subtitles=True)
-    )
-    second = await service.transcribe(
-        _request(context, audio, key="observation-2", publish_subtitles=True)
-    )
+    first = await service.transcribe(_request(context, audio, key="observation-1", publish_subtitles=True))
+    second = await service.transcribe(_request(context, audio, key="observation-2", publish_subtitles=True))
 
     assert first.status == "ok", first.error
     assert second.status == "ok", second.error
@@ -540,14 +521,10 @@ async def test_a_second_observation_publishes_a_second_sidecar_rather_than_confl
     assert len(sorted(subtitle_root.iterdir())) == 2
     # Both documents survive, so neither observation overwrote the other.
     assert "And he pulls up." in (
-        context.workspace_root
-        / "artifacts"
-        / PurePosixPath(first_sidecar.uri.removeprefix("workspace://artifacts/"))
+        context.workspace_root / "artifacts" / PurePosixPath(first_sidecar.uri.removeprefix("workspace://artifacts/"))
     ).read_text(encoding="utf-8")
     assert "And he pulls back." in (
-        context.workspace_root
-        / "artifacts"
-        / PurePosixPath(second_sidecar.uri.removeprefix("workspace://artifacts/"))
+        context.workspace_root / "artifacts" / PurePosixPath(second_sidecar.uri.removeprefix("workspace://artifacts/"))
     ).read_text(encoding="utf-8")
 
 
@@ -566,9 +543,7 @@ async def test_the_same_reply_publishes_the_same_sidecar_identity(tmp_path) -> N
     for index, gateway in enumerate(gateways):
         context = _context(tmp_path / f"run-{index}")
         audio = await _publish_audio(WorkspaceArtifactStore(), context)
-        result = await _service(context, gateway).transcribe(
-            _request(context, audio, publish_subtitles=True)
-        )
+        result = await _service(context, gateway).transcribe(_request(context, audio, publish_subtitles=True))
         assert result.status == "ok", result.error
         identifiers.append(result.artifacts[0].artifact_id)
 
@@ -599,9 +574,7 @@ async def test_a_second_observation_of_the_same_speech_republishes_one_sidecar(t
     for result in results:
         assert result.status == "ok", result.error
     assert results[0].artifacts[0].artifact_id == results[1].artifacts[0].artifact_id
-    published = sorted(
-        (context.workspace_root / "artifacts" / "subtitles").iterdir()
-    )
+    published = sorted((context.workspace_root / "artifacts" / "subtitles").iterdir())
     assert len(published) == 1, published
 
 
@@ -613,7 +586,7 @@ async def test_no_sidecar_is_published_unless_it_was_asked_for(tmp_path) -> None
 
     result = await _service(context, gateway).transcribe(_request(context, audio))
 
-    assert result.artifacts == []
+    assert not result.artifacts
     assert not (context.workspace_root / "artifacts" / "subtitles").exists()
 
 
@@ -647,9 +620,9 @@ async def test_a_sidecar_that_cannot_be_written_fails_the_whole_call(tmp_path) -
     assert result.error.category == "artifact"
     assert result.data is None
     subtitle_root = context.workspace_root / "artifacts" / "subtitles"
-    assert not subtitle_root.exists() or list(subtitle_root.iterdir()) == []
+    assert not subtitle_root.exists() or not list(subtitle_root.iterdir())
     staging_root = context.workspace_root / "artifacts" / ".staging"
-    assert not staging_root.exists() or list(staging_root.iterdir()) == []
+    assert not staging_root.exists() or not list(staging_root.iterdir())
 
 
 @pytest.mark.anyio
@@ -683,7 +656,7 @@ async def test_audio_that_is_not_mono_16_khz_pcm_never_reaches_the_endpoint(
     assert result.error.code == "UNSUPPORTED_MEDIA"
     assert result.error.category == "media"
     assert result.error.retryable is False
-    assert gateway.requests == []
+    assert not gateway.requests
     assert gateway.clients_opened == 0
     # The artifact was verified before it was rejected, so the caller can see which one was refused.
     assert result.audio_artifact is not None
@@ -699,9 +672,7 @@ async def test_a_discontinuous_audio_artifact_is_refused_before_the_model_call(
     here is what turns wasted model time into an immediate, explicable refusal.
     """
     context = _context(tmp_path)
-    audio = await _publish_audio(
-        WorkspaceArtifactStore(), context, source_range=_audio_range(discontinuity=True)
-    )
+    audio = await _publish_audio(WorkspaceArtifactStore(), context, source_range=_audio_range(discontinuity=True))
     gateway = _Gateway()
 
     result = await _service(context, gateway).transcribe(_request(context, audio))
@@ -829,9 +800,7 @@ async def test_our_own_expired_deadline_is_not_the_endpoint_failing(tmp_path) ->
     class StalledGateway(_Gateway):
         def open_client(self, endpoint: InferenceEndpoint) -> HttpInferenceClient:
             self.clients_opened += 1
-            return HttpInferenceClient(
-                endpoint, transport=httpx2.MockTransport(never_answer)
-            )
+            return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(never_answer))
 
     gateway = StalledGateway()
     result = await _service(context, gateway).transcribe(
@@ -873,9 +842,7 @@ async def test_the_transports_expired_read_is_the_same_deadline_fact_as_our_own(
     class TimingOutGateway(_Gateway):
         def open_client(self, endpoint: InferenceEndpoint) -> HttpInferenceClient:
             self.clients_opened += 1
-            return HttpInferenceClient(
-                endpoint, transport=httpx2.MockTransport(read_times_out)
-            )
+            return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(read_times_out))
 
     gateway = TimingOutGateway(endpoint=_endpoint(timeout_seconds=60.0))
     request = _request(context, audio, key="read-timeout")
@@ -903,9 +870,7 @@ async def test_a_workspace_that_does_not_match_is_refused_before_anything_is_rea
     gateway = _Gateway()
 
     result = await _service(context, gateway).transcribe(
-        TranscribeAudioRequest.model_validate(
-            {"workspace_id": "another-workspace", **_payload(audio)}
-        )
+        TranscribeAudioRequest.model_validate({"workspace_id": "another-workspace", **_payload(audio)})
     )
 
     assert result.status == "error"
@@ -924,12 +889,8 @@ async def test_a_replayed_call_returns_the_recorded_result_without_a_second_mode
     gateway = _Gateway(httpx2.Response(200, json=_reply((0.0, 1.0, " A rim."))))
     service = _service(context, gateway)
 
-    first = await service.transcribe(
-        _request(context, audio, key="same", publish_subtitles=True)
-    )
-    second = await service.transcribe(
-        _request(context, audio, key="same", publish_subtitles=True)
-    )
+    first = await service.transcribe(_request(context, audio, key="same", publish_subtitles=True))
+    second = await service.transcribe(_request(context, audio, key="same", publish_subtitles=True))
 
     assert first.status == second.status == "ok"
     assert first.operation_id == second.operation_id
@@ -942,9 +903,7 @@ async def test_one_key_reused_with_different_arguments_is_refused(tmp_path) -> N
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     audio = await _publish_audio(store, context)
-    other = await _publish_audio(
-        store, context, name="audio-2", source_range=_audio_range(start_ns=0)
-    )
+    other = await _publish_audio(store, context, name="audio-2", source_range=_audio_range(start_ns=0))
     gateway = _Gateway(httpx2.Response(200, json=_reply((0.0, 1.0, " A rim."))))
     service = _service(context, gateway)
 
@@ -966,14 +925,10 @@ async def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(
     audio = await _publish_audio(WorkspaceArtifactStore(), context)
     reply = httpx2.Response(200, json=_reply((3.5, 6.2, " And he pulls up.")))
 
-    direct = await _service(context, _Gateway(reply)).transcribe(
-        _request(context, audio, key="direct")
-    )
+    direct = await _service(context, _Gateway(reply)).transcribe(_request(context, audio, key="direct"))
 
     async with Client(_server(context, _Gateway(reply)), mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "transcribe_audio", _payload(audio, key="through-mcp")
-        )
+        response = await client.call_tool("transcribe_audio", _payload(audio, key="through-mcp"))
 
     through_mcp = TranscriptResult.model_validate(response.structured_content)
     assert response.is_error is False
@@ -1019,9 +974,7 @@ async def test_transcribe_audio_is_discoverable_and_its_schema_is_honest(tmp_pat
     assert set(schema["required"]) == {"idempotency_key", "audio"}
     assert "workspace_id" not in schema.get("required", [])
     definitions = schema["$defs"]
-    assert definitions["TranscribeAudioExecution"]["properties"]["timeout_seconds"][
-        "maximum"
-    ] == 120
+    assert definitions["TranscribeAudioExecution"]["properties"]["timeout_seconds"]["maximum"] == 120
     assert (
         definitions["TranscriptAudioRef"]["properties"]["artifact_uri"]["pattern"]
         == r"^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$"
@@ -1041,9 +994,7 @@ async def test_no_transcription_tool_is_advertised_without_a_configured_speech_m
     context = _context(tmp_path)
 
     async with Client(
-        create_server(
-            execution_context=context, source_resolver=WorkspaceSourceResolver()
-        ),
+        create_server(execution_context=context, source_resolver=WorkspaceSourceResolver()),
         mode=PROTOCOL_VERSION,
     ) as client:
         unconfigured = {tool.name for tool in (await client.list_tools()).tools}
@@ -1080,9 +1031,7 @@ async def test_the_configured_endpoint_reaches_the_assembled_server(tmp_path) ->
 
     async with Client(
         build_server(
-            ServerConfiguration.from_environment(
-                environment | {"MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL": SPEECH_MODEL}
-            )
+            ServerConfiguration.from_environment(environment | {"MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL": SPEECH_MODEL})
         ),
         mode=PROTOCOL_VERSION,
     ) as client:
@@ -1159,9 +1108,7 @@ async def test_the_advertised_schema_enforces_the_result_truth_table(tmp_path) -
         ("cancelled", False, True),
         ("error", False, True),
     }
-    for status, has_data, has_error in product(
-        ("ok", "partial", "cancelled", "error"), (False, True), (False, True)
-    ):
+    for status, has_data, has_error in product(("ok", "partial", "cancelled", "error"), (False, True), (False, True)):
         example = payload | {
             "status": status,
             "data": data if has_data else None,
@@ -1176,9 +1123,7 @@ async def test_the_advertised_schema_enforces_the_result_truth_table(tmp_path) -
     # A transcript may not claim determinism, and the schema is where a consumer reads that.
     with pytest.raises(JsonSchemaValidationError):
         execution = dict(payload["execution"])  # type: ignore[arg-type]
-        validator.validate(
-            payload | {"execution": execution | {"reproducibility": "deterministic"}}
-        )
+        validator.validate(payload | {"execution": execution | {"reproducibility": "deterministic"}})
 
 
 @pytest.mark.anyio
@@ -1233,10 +1178,9 @@ async def test_two_concurrent_transcriptions_do_not_run_at_once(tmp_path) -> Non
     gateway = HoldingGateway()
     service = _service(context, gateway)
 
+    refused = None
     async with anyio.create_task_group() as task_group:
-        task_group.start_soon(
-            lambda: service.transcribe(_request(context, audio, key="active"))
-        )
+        task_group.start_soon(lambda: service.transcribe(_request(context, audio, key="active")))
         # A deadlock breaker, not a timing assertion. The first call reaching the transport is what
         # holds the slot, so a first call that fails for an unrelated reason would otherwise leave
         # this waiting forever and take the whole suite with it — which it has already done once.
@@ -1245,6 +1189,7 @@ async def test_two_concurrent_transcriptions_do_not_run_at_once(tmp_path) -> Non
         refused = await service.transcribe(_request(context, audio, key="excess"))
         release.set()
 
+    assert refused is not None
     assert refused.status == "error"
     assert refused.error is not None
     assert refused.error.code == "CAPACITY_EXCEEDED"
@@ -1265,18 +1210,11 @@ async def test_the_sidecar_and_its_provenance_are_recorded_together(tmp_path) ->
     audio = await _publish_audio(WorkspaceArtifactStore(), context)
     gateway = _Gateway(httpx2.Response(200, json=_reply((0.0, 1.0, " A rim."))))
 
-    result = await _service(context, gateway).transcribe(
-        _request(context, audio, publish_subtitles=True)
-    )
+    result = await _service(context, gateway).transcribe(_request(context, audio, publish_subtitles=True))
 
     (sidecar,) = result.artifacts
     relative = Path(sidecar.uri.removeprefix("workspace://artifacts/"))
-    record = (
-        context.workspace_root
-        / "artifacts"
-        / PROVENANCE_DIRECTORY
-        / f"{relative.as_posix()}.json"
-    )
+    record = context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / f"{relative.as_posix()}.json"
     provenance = json.loads(record.read_text(encoding="utf-8"))
     assert provenance["tool_contract"] == TOOL_CONTRACT
     assert provenance["media_type"] == "text/vtt"

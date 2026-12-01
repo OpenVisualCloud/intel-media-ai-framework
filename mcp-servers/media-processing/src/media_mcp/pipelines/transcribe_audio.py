@@ -20,16 +20,16 @@ No GStreamer graph is built anywhere here, which is why the result carries no pi
 outcome, and why this tool holds a bound of its own rather than the shared media capacity gate.
 """
 
+import json
+import wave
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
-import json
 from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
-import wave
 
 from anyio import current_time, fail_after, to_thread
 
@@ -52,10 +52,10 @@ from media_mcp.contracts.transcript import (
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
 from media_mcp.inference.client import (
+    TRANSCRIPTION_CONTRACT_VERSION,
     HttpInferenceClient,
     InferenceFailure,
     SilentAudio,
-    TRANSCRIPTION_CONTRACT_VERSION,
     TranscriptionRequest,
     TranscriptionResult,
 )
@@ -115,9 +115,7 @@ class TranscriptionDependencies:
 
     endpoint: InferenceEndpoint
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient
-    artifact_reader: WorkspaceArtifactReader = field(
-        default_factory=WorkspaceArtifactReader
-    )
+    artifact_reader: WorkspaceArtifactReader = field(default_factory=WorkspaceArtifactReader)
 
 
 @dataclass(frozen=True)
@@ -236,9 +234,7 @@ class TranscribeAudioService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, operation_id, lineage, started_ns
-            ),
+            execute=lambda operation_id: self._execute(request, operation_id, lineage, started_ns),
             error_result=error_result,
             # This operation owns no pipeline, so it has no cancellation of its own to name. The base
             # is passed because the protocol requires a type; a caller's cancel is handled by the
@@ -285,18 +281,16 @@ class TranscribeAudioService:
             # here means the reply still cannot be read as a timeline over this artifact. That is a
             # reply we cannot use rather than a fact about the media, and refusing it is what stops
             # evidence that looks correct and is not.
-            failure = OperationFailure.external_stage(
-                MediaOperationError("EXTERNAL_CONTRACT_INVALID", str(error))
-            )
+            failure = OperationFailure.external_stage(MediaOperationError("EXTERNAL_CONTRACT_INVALID", str(error)))
         # `TimeoutError` is a subclass of `OSError`, so it is caught first or not at all — ordered the
         # other way round an expired deadline is reported as bytes that could not be persisted.
         except TimeoutError:
             failure = OperationFailure.deadline_exceeded()
         except (ArtifactStoreError, OSError) as error:
             failure = OperationFailure.artifact_write_error(error)
-        return self._error_result(
-            operation_id, lineage, started_ns, failure, verified=verified
-        )
+        # Every except arm above assigns it, and the try returns.
+        # pylint: disable-next=used-before-assignment
+        return self._error_result(operation_id, lineage, started_ns, failure, verified=verified)
 
     @staticmethod
     async def _verified_audio(resolved: ResolvedArtifact) -> bytes:
@@ -305,20 +299,14 @@ class TranscribeAudioService:
         Read in a worker thread because the file is up to tens of megabytes and this coroutine holds
         the event loop for every other request while it runs.
         """
-        audio_bytes = await to_thread.run_sync(
-            resolved.path.read_bytes, abandon_on_cancel=False
-        )
+        audio_bytes = await to_thread.run_sync(resolved.path.read_bytes, abandon_on_cancel=False)
         require_transcribable_audio(audio_bytes)
         return audio_bytes
 
-    async def _transcribed(
-        self, run: _Run, lineage: ExternalExecutionLineage, started_ns: int
-    ) -> TranscriptResult:
+    async def _transcribed(self, run: _Run, lineage: ExternalExecutionLineage, started_ns: int) -> TranscriptResult:
         duration_ns = require_mappable_audio(run.audio)
         outcome = await self._ask_for_speech(run, duration_ns)
-        transcript = map_transcript_to_source_time(
-            run.audio, outcome.transcript, language=outcome.language
-        )
+        transcript = map_transcript_to_source_time(run.audio, outcome.transcript, language=outcome.language)
         artifacts = await self._publish_subtitles(run, transcript)
         return TranscriptResult(
             status="ok",
@@ -332,6 +320,7 @@ class TranscribeAudioService:
             # asked for. Lineage records what answered, not what was requested.
             execution=lineage.model_copy(update={"model": outcome.model}),
             metrics=ExecutionMetrics(elapsed_ns=monotonic_ns() - started_ns),
+            error=None,
         )
 
     async def _ask_for_speech(self, run: _Run, duration_ns: int) -> TranscriptionResult:
@@ -386,9 +375,7 @@ class TranscribeAudioService:
             warnings=(NO_SPEECH_WARNING,),
         )
 
-    async def _publish_subtitles(
-        self, run: _Run, transcript: TranscriptData
-    ) -> list[ArtifactRef]:
+    async def _publish_subtitles(self, run: _Run, transcript: TranscriptData) -> list[ArtifactRef]:
         """Write the sidecar, or fail the call. There is no third outcome.
 
         A transcript returned beside a sidecar that was asked for and is missing would be
@@ -502,6 +489,7 @@ class TranscribeAudioService:
             source=None if verified is None else verified.provenance.source,
             audio_artifact=None if verified is None else verified.reference,
             data=None,
+            warnings=[],
             execution=lineage,
             metrics=ExecutionMetrics(elapsed_ns=monotonic_ns() - started_ns),
             error=failure.structured_error,
@@ -509,6 +497,4 @@ class TranscribeAudioService:
 
 
 def _canonical(payload: object) -> bytes:
-    return json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

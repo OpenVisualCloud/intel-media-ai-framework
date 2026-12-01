@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines  # every tool's registration, in one factory
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TypeVar, cast
@@ -38,6 +39,13 @@ from media_mcp.contracts.common import (
     IdempotencyKeyArgument,
     WorkspaceIdArgument,
 )
+from media_mcp.contracts.detections import (
+    DetectionImagesArgument,
+    DetectObjectsExecution,
+    DetectObjectsOptions,
+    DetectObjectsRequest,
+    DetectObjectsResult,
+)
 from media_mcp.contracts.events import (
     DetectVideoEventsExecution,
     DetectVideoEventsOptions,
@@ -50,6 +58,12 @@ from media_mcp.contracts.frames import (
     SampleFramesRequest,
     SampleFramesResult,
 )
+from media_mcp.contracts.ocr import (
+    RunFrameOcrExecution,
+    RunFrameOcrOptions,
+    RunFrameOcrRequest,
+    RunFrameOcrResult,
+)
 from media_mcp.contracts.probe import (
     ProbeAudioRequest,
     ProbeAudioResult,
@@ -58,19 +72,6 @@ from media_mcp.contracts.probe import (
     ProbeVideoResult,
 )
 from media_mcp.contracts.source import SourceRef
-from media_mcp.contracts.detections import (
-    DetectionImagesArgument,
-    DetectObjectsExecution,
-    DetectObjectsOptions,
-    DetectObjectsRequest,
-    DetectObjectsResult,
-)
-from media_mcp.contracts.ocr import (
-    RunFrameOcrExecution,
-    RunFrameOcrOptions,
-    RunFrameOcrRequest,
-    RunFrameOcrResult,
-)
 from media_mcp.contracts.tracks import (
     TrackObjectsExecution,
     TrackObjectsOptions,
@@ -88,20 +89,19 @@ from media_mcp.contracts.workspace import ListWorkspaceInputsResult
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository
 from media_mcp.pipelines.audio import AudioExtractor
-from media_mcp.pipelines.caption_image import CaptionDependencies, CaptionImageService
 from media_mcp.pipelines.capacity import MediaOperationCapacity
+from media_mcp.pipelines.caption_image import CaptionDependencies, CaptionImageService
 from media_mcp.pipelines.chunk import VideoChunker
 from media_mcp.pipelines.chunk_video import ChunkVideoService
 from media_mcp.pipelines.clip import VideoClipper
 from media_mcp.pipelines.clip_video import ClipVideoService
-from media_mcp.pipelines.extract_audio import ExtractAudioService
-from media_mcp.pipelines.frames import FrameSampler
-from media_mcp.pipelines.sample_frames import SampleFramesService
+from media_mcp.pipelines.detect_objects import DetectObjectsService
 from media_mcp.pipelines.detect_video_events import DetectVideoEventsService
+from media_mcp.pipelines.detections import ImageDetector
 from media_mcp.pipelines.discover import MediaDiscoverer
 from media_mcp.pipelines.events import AnalysisProfile, VideoEventAnalyzer
-from media_mcp.pipelines.detect_objects import DetectObjectsService
-from media_mcp.pipelines.detections import ImageDetector
+from media_mcp.pipelines.extract_audio import ExtractAudioService
+from media_mcp.pipelines.frames import FrameSampler
 from media_mcp.pipelines.models import ModelProfileResolver
 from media_mcp.pipelines.probe import ProbeAudioService, ProbeVideoService
 from media_mcp.pipelines.run_frame_ocr import (
@@ -109,6 +109,7 @@ from media_mcp.pipelines.run_frame_ocr import (
     RunFrameOcrService,
     SourceAccess,
 )
+from media_mcp.pipelines.sample_frames import SampleFramesService
 from media_mcp.pipelines.track_objects import TrackingModels, TrackObjectsService
 from media_mcp.pipelines.transcribe_audio import (
     TranscribeAudioService,
@@ -157,9 +158,7 @@ class DetectionDependencies:
 
     profiles: Mapping[tuple[str, int], ModelProfileResolver]
     detector: ImageDetector
-    artifact_reader: WorkspaceArtifactReader = field(
-        default_factory=WorkspaceArtifactReader
-    )
+    artifact_reader: WorkspaceArtifactReader = field(default_factory=WorkspaceArtifactReader)
 
 
 @dataclass(frozen=True)
@@ -218,9 +217,7 @@ def instructions_for(context: LocalExecutionContext | None) -> str:
     )
 
 
-def _addressed_workspace(
-    workspace_id: str | None, context: LocalExecutionContext
-) -> str:
+def _addressed_workspace(workspace_id: str | None, context: LocalExecutionContext) -> str:
     """The workspace a request addresses: the one supplied, or the one this server serves.
 
     A server serves exactly one workspace, so an absent argument is unambiguous rather than a value
@@ -399,7 +396,7 @@ def _register_probe_audio(
     )
 
 
-def _register_extract_audio(
+def _register_extract_audio(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -415,9 +412,7 @@ def _register_extract_audio(
     if artifact_store is None or idempotency_repository is None:
         raise ValueError("extract_audio dependencies must be configured together")
     if execution_context is None or source_resolver is None or media_discoverer is None:
-        raise ValueError(
-            "extract_audio requires execution context, source resolver, and discoverer"
-        )
+        raise ValueError("extract_audio requires execution context, source resolver, and discoverer")
     audio_service = ExtractAudioService(
         execution_context=execution_context,
         source_resolver=source_resolver,
@@ -428,7 +423,7 @@ def _register_extract_audio(
         capacity=capacity,
     )
 
-    async def extract_audio(
+    async def extract_audio(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the tool's advertised arguments
         idempotency_key: IdempotencyKeyArgument,
         source: SourceRef,
         context: Context,
@@ -475,7 +470,7 @@ def _register_extract_audio(
     )
 
 
-def _register_sample_frames(
+def _register_sample_frames(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -491,9 +486,7 @@ def _register_sample_frames(
     if artifact_store is None or idempotency_repository is None:
         raise ValueError("sample_frames dependencies must be configured together")
     if execution_context is None or source_resolver is None or media_discoverer is None:
-        raise ValueError(
-            "sample_frames requires execution context, source resolver, and discoverer"
-        )
+        raise ValueError("sample_frames requires execution context, source resolver, and discoverer")
     frame_service = SampleFramesService(
         execution_context=execution_context,
         source_resolver=source_resolver,
@@ -504,7 +497,7 @@ def _register_sample_frames(
         capacity=capacity,
     )
 
-    async def sample_frames(
+    async def sample_frames(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the tool's advertised arguments
         idempotency_key: IdempotencyKeyArgument,
         source: SourceRef,
         options: SampleFramesOptions,
@@ -550,7 +543,7 @@ def _register_sample_frames(
     )
 
 
-def _register_clip_video(
+def _register_clip_video(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -566,9 +559,7 @@ def _register_clip_video(
     if artifact_store is None or idempotency_repository is None:
         raise ValueError("clip_video dependencies must be configured together")
     if execution_context is None or source_resolver is None or media_discoverer is None:
-        raise ValueError(
-            "clip_video requires execution context, source resolver, and discoverer"
-        )
+        raise ValueError("clip_video requires execution context, source resolver, and discoverer")
     clip_service = ClipVideoService(
         execution_context=execution_context,
         source_resolver=source_resolver,
@@ -579,7 +570,7 @@ def _register_clip_video(
         capacity=capacity,
     )
 
-    async def clip_video(
+    async def clip_video(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the tool's advertised arguments
         idempotency_key: IdempotencyKeyArgument,
         source: SourceRef,
         options: ClipVideoOptions,
@@ -623,7 +614,7 @@ def _register_clip_video(
     )
 
 
-def _register_chunk_video(
+def _register_chunk_video(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -639,9 +630,7 @@ def _register_chunk_video(
     if artifact_store is None or idempotency_repository is None:
         raise ValueError("chunk_video dependencies must be configured together")
     if execution_context is None or source_resolver is None or media_discoverer is None:
-        raise ValueError(
-            "chunk_video requires execution context, source resolver, and discoverer"
-        )
+        raise ValueError("chunk_video requires execution context, source resolver, and discoverer")
     chunk_service = ChunkVideoService(
         execution_context=execution_context,
         source_resolver=source_resolver,
@@ -652,7 +641,7 @@ def _register_chunk_video(
         capacity=capacity,
     )
 
-    async def chunk_video(
+    async def chunk_video(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the tool's advertised arguments
         idempotency_key: IdempotencyKeyArgument,
         source: SourceRef,
         context: Context,
@@ -697,7 +686,7 @@ def _register_chunk_video(
     )
 
 
-def _register_detect_video_events(
+def _register_detect_video_events(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -755,7 +744,7 @@ def _register_detect_video_events(
     )
 
 
-def _register_detect_objects(
+def _register_detect_objects(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -801,10 +790,7 @@ def _register_detect_objects(
     server.add_tool(
         detect_objects,
         name="detect_objects",
-        description=(
-            "Detect objects in frame artifacts this server published, using an installed "
-            "detection profile."
-        ),
+        description=("Detect objects in frame artifacts this server published, using an installed detection profile."),
         annotations=ToolAnnotations(
             # Publishes crop artifacts when asked, so it is not read-only.
             read_only_hint=False,
@@ -816,7 +802,7 @@ def _register_detect_objects(
     )
 
 
-def _register_run_frame_ocr(
+def _register_run_frame_ocr(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -829,9 +815,7 @@ def _register_run_frame_ocr(
     if frame_ocr is None:
         return
     if execution_context is None or source_resolver is None or media_discoverer is None:
-        raise ValueError(
-            "run_frame_ocr requires execution context, source resolver and media discoverer"
-        )
+        raise ValueError("run_frame_ocr requires execution context, source resolver and media discoverer")
     if idempotency_repository is None:
         raise ValueError("run_frame_ocr requires an idempotency repository")
     ocr_service = RunFrameOcrService(
@@ -881,7 +865,7 @@ def _register_run_frame_ocr(
     )
 
 
-def _register_track_objects(
+def _register_track_objects(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     server: MCPServer,
     *,
     execution_context: LocalExecutionContext | None,
@@ -1098,7 +1082,7 @@ def _register_caption_image(
     )
 
 
-def create_server(
+def create_server(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     *,
     execution_context: LocalExecutionContext | None = None,
     source_resolver: WorkspaceSourceResolver | None = None,

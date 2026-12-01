@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-
 DEFAULT_TIMEOUT_SECONDS = 60.0
 
 #: What a transcript's lineage reports when the operator names no alias of their own: the capability

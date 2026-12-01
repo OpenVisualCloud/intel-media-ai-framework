@@ -8,10 +8,11 @@ that the real endpoint accepts any of it. Faked-transport and real-endpoint evid
 The frames are published through the real artifact store, the way `sample_frames` publishes one, because
 the instant each description cites comes from that recorded provenance rather than from the request.
 """
+# pylint: disable=duplicate-code  # the result truth-table check deliberately mirrors transcribe_audio's
 
+import json
 from itertools import product
 from pathlib import PurePosixPath
-import json
 
 import anyio
 import httpx2
@@ -26,23 +27,23 @@ from media_mcp.composition import build_server
 from media_mcp.configuration import ServerConfiguration
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.caption import (
+    MAX_CAPTION_IMAGES_PER_REQUEST,
+    MAX_CAPTION_TIMEOUT_SECONDS,
     CaptionImageRef,
     CaptionImageRequest,
     CaptionImageResult,
-    MAX_CAPTION_IMAGES_PER_REQUEST,
-    MAX_CAPTION_TIMEOUT_SECONDS,
 )
 from media_mcp.contracts.common import SourceIdentity
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
-from media_mcp.inference.client import HttpInferenceClient, VISION_CONTRACT_VERSION
+from media_mcp.inference.client import VISION_CONTRACT_VERSION, HttpInferenceClient
 from media_mcp.inference.endpoint import InferenceEndpoint
 from media_mcp.mcp.server import InferenceDependencies, create_server
 from media_mcp.pipelines.caption_image import (
-    CaptionDependencies,
-    CaptionImageService,
     MODEL_PROFILE,
     TOOL_CONTRACT,
+    CaptionDependencies,
+    CaptionImageService,
 )
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
@@ -94,9 +95,7 @@ async def _publish_frame(
                     origin=ArtifactOrigin(
                         artifact_id=name,
                         media_type=media_type,
-                        source_range=SourceTimeRange(
-                            start_ns=start_ns, end_ns=start_ns + FRAME_DURATION_NS
-                        ),
+                        source_range=SourceTimeRange(start_ns=start_ns, end_ns=start_ns + FRAME_DURATION_NS),
                         source=source or _source(),
                         tool_contract="sample_frames@0.1.0",
                     ),
@@ -134,9 +133,7 @@ def _endpoint(**overrides: object) -> InferenceEndpoint:
 class _Gateway:
     """A faked HTTP transport plus the factory that puts a real client in front of it."""
 
-    def __init__(
-        self, *responses: httpx2.Response, endpoint: InferenceEndpoint | None = None
-    ) -> None:
+    def __init__(self, *responses: httpx2.Response, endpoint: InferenceEndpoint | None = None) -> None:
         self._responses = list(responses) or [httpx2.Response(200, json=_reply("A rim and a ball."))]
         self.endpoint = endpoint or _endpoint()
         self.requests: list[httpx2.Request] = []
@@ -246,9 +243,7 @@ async def test_a_partial_batch_reaches_a_client_as_a_handled_call_carrying_both_
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     first = await _publish_frame(store, context)
-    second = await _publish_frame(
-        store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS
-    )
+    second = await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS)
     gateway = _Gateway(
         httpx2.Response(200, json=_reply("A jump shot from the right side of the key.")),
         httpx2.Response(429, json={"error": "provider text nobody may read"}),
@@ -268,7 +263,7 @@ async def test_a_partial_batch_reaches_a_client_as_a_handled_call_carrying_both_
     assert failed.frame_artifact.artifact_id == "af_frame_0002"
     assert failed.observation_id is None
     assert result.error.code == "EXTERNAL_RATE_LIMITED"
-    assert result.artifacts == []
+    assert not result.artifacts
 
 
 @pytest.mark.anyio
@@ -291,14 +286,10 @@ async def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(
         httpx2.Response(429, json={"error": "down"}),
     )
 
-    direct = await _service(context, _Gateway(*replies)).caption(
-        _request(context, first, second, key="direct")
-    )
+    direct = await _service(context, _Gateway(*replies)).caption(_request(context, first, second, key="direct"))
 
     async with Client(_server(context, _Gateway(*replies)), mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "caption_image", _payload(first, second, key="through-mcp")
-        )
+        response = await client.call_tool("caption_image", _payload(first, second, key="through-mcp"))
 
     through_mcp = CaptionImageResult.model_validate(response.structured_content)
     assert direct.status == "partial"
@@ -410,9 +401,7 @@ async def test_the_advertised_schema_enforces_the_result_truth_table(tmp_path) -
         ("cancelled", False, True),
         ("error", False, True),
     }
-    for status, has_data, has_error in product(
-        ("ok", "partial", "cancelled", "error"), (False, True), (False, True)
-    ):
+    for status, has_data, has_error in product(("ok", "partial", "cancelled", "error"), (False, True), (False, True)):
         example = payload | {
             "status": status,
             "data": data if has_data else None,
@@ -427,9 +416,7 @@ async def test_the_advertised_schema_enforces_the_result_truth_table(tmp_path) -
     # A description may not claim determinism, and the schema is where a consumer reads that.
     with pytest.raises(JsonSchemaValidationError):
         execution = dict(payload["execution"])  # type: ignore[arg-type]
-        validator.validate(
-            payload | {"execution": execution | {"reproducibility": "deterministic"}}
-        )
+        validator.validate(payload | {"execution": execution | {"reproducibility": "deterministic"}})
 
     # This tool publishes nothing, and the published document says so rather than leaving a caller to
     # discover it.
@@ -460,7 +447,7 @@ async def test_an_unapproved_prompt_profile_is_refused_before_a_client_exists(
     assert result.error.category == "inference"
     assert result.error.retryable is False
     assert gateway.clients_opened == 0
-    assert gateway.requests == []
+    assert not gateway.requests
     # Lineage cannot name a prompt it could not resolve, so this is the one result that carries none.
     assert result.execution is None
     assert result.data is None
@@ -486,9 +473,7 @@ async def test_images_from_two_videos_are_refused_before_any_model_call(tmp_path
     )
     gateway = _Gateway()
 
-    result = await _service(context, gateway).caption(
-        _request(context, first, other_video)
-    )
+    result = await _service(context, gateway).caption(_request(context, first, other_video))
 
     assert result.status == "error"
     assert result.error is not None
@@ -502,9 +487,7 @@ async def test_images_from_two_videos_are_refused_before_any_model_call(tmp_path
 async def test_an_artifact_that_is_not_an_image_never_reaches_the_endpoint(tmp_path) -> None:
     """Refused on the recorded media type, so a relabelled artifact cannot buy a model call."""
     context = _context(tmp_path)
-    frame = await _publish_frame(
-        WorkspaceArtifactStore(), context, name="audio-1", media_type="audio/wav"
-    )
+    frame = await _publish_frame(WorkspaceArtifactStore(), context, name="audio-1", media_type="audio/wav")
     gateway = _Gateway()
 
     result = await _service(context, gateway).caption(_request(context, frame))
@@ -571,9 +554,7 @@ async def test_a_workspace_that_does_not_match_is_refused_before_anything_is_rea
     gateway = _Gateway()
 
     result = await _service(context, gateway).caption(
-        CaptionImageRequest.model_validate(
-            {"workspace_id": "another-workspace", **_payload(frame)}
-        )
+        CaptionImageRequest.model_validate({"workspace_id": "another-workspace", **_payload(frame)})
     )
 
     assert result.status == "error"
@@ -592,9 +573,7 @@ async def test_a_replayed_partial_batch_replays_as_the_same_partial(tmp_path) ->
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     first = await _publish_frame(store, context)
-    second = await _publish_frame(
-        store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS
-    )
+    second = await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS)
     gateway = _Gateway(
         httpx2.Response(200, json=_reply("A jump shot from the right side of the key.")),
         httpx2.Response(429, json={"error": "slow down"}),
@@ -628,9 +607,7 @@ async def test_each_model_call_is_bounded_by_what_is_left_of_the_batchs_budget(
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
     first = await _publish_frame(store, context)
-    second = await _publish_frame(
-        store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS
-    )
+    second = await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS)
     gateway = _Gateway(httpx2.Response(200, json=_reply("A rim and a ball.")))
 
     result = await _service(context, gateway).caption(
@@ -677,10 +654,9 @@ async def test_two_concurrent_batches_do_not_run_at_once(tmp_path) -> None:
     gateway = HoldingGateway()
     service = _service(context, gateway)
 
+    refused = None
     async with anyio.create_task_group() as task_group:
-        task_group.start_soon(
-            lambda: service.caption(_request(context, frame, key="active"))
-        )
+        task_group.start_soon(lambda: service.caption(_request(context, frame, key="active")))
         # A deadlock breaker, not a timing assertion: the first call reaching the transport is what
         # holds the slot.
         with anyio.fail_after(30):
@@ -688,6 +664,7 @@ async def test_two_concurrent_batches_do_not_run_at_once(tmp_path) -> None:
         refused = await service.caption(_request(context, frame, key="excess"))
         release.set()
 
+    assert refused is not None
     assert refused.status == "error"
     assert refused.error is not None
     assert refused.error.code == "CAPACITY_EXCEEDED"

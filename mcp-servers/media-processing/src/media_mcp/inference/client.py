@@ -10,6 +10,7 @@ Failures leave here as `InferenceFailure`, already carrying a code from the regi
 *server* never sees a provider's error text — see `_failure_for_status` for why that is a rule rather
 than a courtesy.
 """
+# pylint: disable=too-many-lines  # one client for both routes and the reply checks they share
 
 from __future__ import annotations
 
@@ -25,17 +26,16 @@ from types import TracebackType
 import httpx2
 
 from media_mcp.contracts.transcript import (
+    MAX_TRANSCRIPT_SEGMENTS,
     ArtifactTimeRange,
     ArtifactTranscriptData,
     ArtifactTranscriptEvidence,
     ArtifactTranscriptSegment,
-    MAX_TRANSCRIPT_SEGMENTS,
     require_within_transcript_text_budget,
     validate_segment_text,
 )
 from media_mcp.inference.endpoint import InferenceEndpoint
 from media_mcp.transcripts import MAX_TIME_NS
-
 
 CHAT_COMPLETIONS_PATH = "chat/completions"
 MODELS_PATH = "models"
@@ -283,9 +283,7 @@ class HttpInferenceClient:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def describe_image(
-        self, request: VisionRequest, *, timeout_seconds: float | None = None
-    ) -> VisionResult:
+    async def describe_image(self, request: VisionRequest, *, timeout_seconds: float | None = None) -> VisionResult:
         """Send one image and its prompt, and return the text the model produced.
 
         Every vision tool — captioning, frame analysis, visual question answering, document and
@@ -297,9 +295,7 @@ class HttpInferenceClient:
         under a transport bound that knows nothing about the other sixty-three.
         """
         payload = _vision_payload(self._endpoint, request)
-        response = await self._post(
-            CHAT_COMPLETIONS_PATH, payload, timeout_seconds=timeout_seconds
-        )
+        response = await self._post(CHAT_COMPLETIONS_PATH, payload, timeout_seconds=timeout_seconds)
         body = _decoded_body(response)
         model = _reported_model(body, self._endpoint.vision_model)
         return VisionResult(
@@ -326,9 +322,7 @@ class HttpInferenceClient:
         _require_usable_artifact_id(request.artifact_id)
         _require_usable_duration(request.duration_ns)
         timeout = self._request_timeout(timeout_seconds)
-        http_request = _transcription_http_request(
-            self._client, self._endpoint, request, model, timeout
-        )
+        http_request = _transcription_http_request(self._client, self._endpoint, request, model, timeout)
         response = await self._send(http_request)
         return _transcription_result(_decoded_body(response), request, model)
 
@@ -754,8 +748,7 @@ def _clamped_end_ns(end_ns: int, duration_ns: int, index: int) -> tuple[int, str
     if end_ns <= duration_ns:
         return end_ns, None
     return duration_ns, (
-        f"segment {index} ended at {end_ns} ns, past the {duration_ns} ns audio artifact, "
-        "and was clamped to it"
+        f"segment {index} ended at {end_ns} ns, past the {duration_ns} ns audio artifact, and was clamped to it"
     )
 
 
@@ -795,7 +788,7 @@ def _segment_text(entry: dict[str, object]) -> str | None:
 def _carries_speech(text: str) -> bool:
     """Whether any character here is one a reader could see.
 
-    **Emptiness has to mean this rather than "no whitespace left".** `" [BLANK_AUDIO]​"` became a
+    **Emptiness has to mean this rather than "no whitespace left".** `" [BLANK_AUDIO]\u200b"` became a
     zero-width space after the marker was removed, which is not whitespace to `str.split`, so it
     returned success with a segment claiming a full second of unreadable speech — a provider that said
     "silence" turned into our own claim that something was said. A soft hyphen and a byte-order mark
@@ -857,9 +850,7 @@ def _reports_silence_throughout(entries: list[object]) -> bool:
     A malformed entry among the silence still raises from `_segment_text`, which is correct: a reply
     is not silent audio because one of its segments is unreadable.
     """
-    return all(
-        isinstance(entry, dict) and _segment_text(entry) is None for entry in entries
-    )
+    return all(isinstance(entry, dict) and _segment_text(entry) is None for entry in entries)
 
 
 def _no_speech_detected(*, model: str, language: str | None) -> SilentAudio:
@@ -982,9 +973,7 @@ def _advertised_models(body: dict[str, object]) -> tuple[str, ...]:
     if not isinstance(data, list):
         return ()
     return tuple(
-        entry["id"]
-        for entry in data
-        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]
+        entry["id"] for entry in data if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"]
     )
 
 

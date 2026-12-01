@@ -1,12 +1,12 @@
-from pathlib import Path
-
 import socket
+from pathlib import Path
 
 import pytest
 
 from media_mcp.configuration import ConfigurationError, ServerConfiguration
 from media_mcp.idempotency.memory import DEFAULT_MAX_TERMINAL_RECORDS
 from media_mcp.inference.endpoint import DEFAULT_TRANSCRIBE_PROFILE
+from media_mcp.pipelines.models import profiles_directory
 
 
 def _environment(workspace_root: Path, **overrides: str) -> dict[str, str]:
@@ -72,9 +72,7 @@ def test_configuration_rejects_an_unusable_source_ceiling(tmp_path: Path, value:
     workspace_root.mkdir()
 
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_MAX_SOURCE_BYTES"):
-        ServerConfiguration.from_environment(
-            _environment(workspace_root, MEDIA_MCP_MAX_SOURCE_BYTES=value)
-        )
+        ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_MAX_SOURCE_BYTES=value))
 
 
 def test_configuration_defaults_one_media_operation_and_a_day_of_replay(tmp_path: Path) -> None:
@@ -115,9 +113,7 @@ def test_configuration_reads_media_capacity_and_idempotency_retention(tmp_path: 
     ],
 )
 @pytest.mark.parametrize("value", ["", "not-a-number", "0", "-1", "nan", "inf"])
-def test_configuration_rejects_an_unusable_runtime_bound(
-    tmp_path: Path, name: str, value: str
-) -> None:
+def test_configuration_rejects_an_unusable_runtime_bound(tmp_path: Path, name: str, value: str) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
 
@@ -130,9 +126,7 @@ def test_configuration_refuses_a_fractional_media_capacity(tmp_path: Path) -> No
     workspace_root.mkdir()
 
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_MEDIA_CAPACITY"):
-        ServerConfiguration.from_environment(
-            _environment(workspace_root, MEDIA_MCP_MEDIA_CAPACITY="1.5")
-        )
+        ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_MEDIA_CAPACITY="1.5"))
 
 
 @pytest.mark.parametrize(
@@ -155,9 +149,7 @@ def test_configuration_refuses_a_fractional_media_capacity(tmp_path: Path) -> No
         "pose_estimation:32,pose_estimation:16",
     ],
 )
-def test_configuration_refuses_inference_threads_it_cannot_apply(
-    tmp_path: Path, value: str
-) -> None:
+def test_configuration_refuses_inference_threads_it_cannot_apply(tmp_path: Path, value: str) -> None:
     """Refused at startup, naming the variable, rather than as a pipeline that will not start.
 
     `gvadetect` refuses an engine key it does not know only when the instance is created, so a typo
@@ -167,9 +159,7 @@ def test_configuration_refuses_inference_threads_it_cannot_apply(
     workspace_root.mkdir()
 
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_INFERENCE_THREADS"):
-        ServerConfiguration.from_environment(
-            _environment(workspace_root, MEDIA_MCP_INFERENCE_THREADS=value)
-        )
+        ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_INFERENCE_THREADS=value))
 
 
 def test_configuration_reads_inference_threads_per_role(tmp_path: Path) -> None:
@@ -179,9 +169,7 @@ def test_configuration_reads_inference_threads_per_role(tmp_path: Path) -> None:
     configuration = ServerConfiguration.from_environment(
         _environment(
             workspace_root,
-            MEDIA_MCP_INFERENCE_THREADS=(
-                "pose_estimation:32, person_reidentification:32,object_detection:16"
-            ),
+            MEDIA_MCP_INFERENCE_THREADS=("pose_estimation:32, person_reidentification:32,object_detection:16"),
         )
     )
 
@@ -195,16 +183,12 @@ def test_configuration_reads_inference_threads_per_role(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])
-def test_configuration_leaves_every_role_at_the_plugin_default_by_default(
-    tmp_path: Path, value: str | None
-) -> None:
+def test_configuration_leaves_every_role_at_the_plugin_default_by_default(tmp_path: Path, value: str | None) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     overrides = {} if value is None else {"MEDIA_MCP_INFERENCE_THREADS": value}
 
-    configuration = ServerConfiguration.from_environment(
-        _environment(workspace_root, **overrides)
-    )
+    configuration = ServerConfiguration.from_environment(_environment(workspace_root, **overrides))
 
     for role in (
         "object_detection",
@@ -221,16 +205,12 @@ def test_the_tracking_feature_interval_defaults_to_every_third_frame(tmp_path: P
     workspace_root.mkdir()
 
     for overrides in ({}, {"MEDIA_MCP_TRACKING_FEATURE_INTERVAL": ""}):
-        configuration = ServerConfiguration.from_environment(
-            _environment(workspace_root, **overrides)
-        )
+        configuration = ServerConfiguration.from_environment(_environment(workspace_root, **overrides))
         assert configuration.tracking_feature_interval == 3
 
 
 @pytest.mark.parametrize("value", ["1", "2", "3"])
-def test_the_tracking_feature_interval_reads_each_measured_value(
-    tmp_path: Path, value: str
-) -> None:
+def test_the_tracking_feature_interval_reads_each_measured_value(tmp_path: Path, value: str) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
 
@@ -242,17 +222,13 @@ def test_the_tracking_feature_interval_reads_each_measured_value(
 
 
 @pytest.mark.parametrize("value", ["0", "4", "-1", "2.5", "three", " 3x"])
-def test_the_tracking_feature_interval_refuses_a_value_nobody_measured(
-    tmp_path: Path, value: str
-) -> None:
+def test_the_tracking_feature_interval_refuses_a_value_nobody_measured(tmp_path: Path, value: str) -> None:
     """1 to 3 is the range a measurement spike and the identity labels covered; past it is a guess."""
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
 
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_TRACKING_FEATURE_INTERVAL"):
-        ServerConfiguration.from_environment(
-            _environment(workspace_root, MEDIA_MCP_TRACKING_FEATURE_INTERVAL=value)
-        )
+        ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_TRACKING_FEATURE_INTERVAL=value))
 
 
 def test_the_model_cache_root_is_the_whole_local_model_configuration(tmp_path: Path) -> None:
@@ -344,11 +320,8 @@ def test_an_operator_profile_root_the_server_cannot_list_is_refused(tmp_path: Pa
         "containing_the_profiles_package",
     ],
 )
-def test_an_operator_profile_root_overlapping_another_root_is_refused(
-    tmp_path: Path, placement: str
-) -> None:
+def test_an_operator_profile_root_overlapping_another_root_is_refused(tmp_path: Path, placement: str) -> None:
     """Overlap would let one tree's files pass for another's: bytes as documents, documents as package data."""
-    from media_mcp.pipelines.models import profiles_directory
 
     outer = tmp_path / "outer"
     workspace_root = tmp_path / "workspace"
@@ -391,9 +364,7 @@ def test_configuration_rejects_a_model_cache_root_that_is_not_a_directory(
 
     for value in (tmp_path / "absent", regular_file):
         with pytest.raises(ConfigurationError, match="MEDIA_MCP_MODEL_CACHE_ROOT"):
-            ServerConfiguration.from_environment(
-                _environment(workspace_root, MEDIA_MCP_MODEL_CACHE_ROOT=str(value))
-            )
+            ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_MODEL_CACHE_ROOT=str(value)))
 
 
 def test_configuration_reads_the_inference_endpoint(tmp_path: Path) -> None:
@@ -502,9 +473,7 @@ def test_configuration_reads_the_transcription_capability_alias(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])
-def test_configuration_defaults_the_transcription_alias_when_it_says_nothing(
-    tmp_path: Path, value: str | None
-) -> None:
+def test_configuration_defaults_the_transcription_alias_when_it_says_nothing(tmp_path: Path, value: str | None) -> None:
     """An unset alias is a deployment that has not renamed the capability, not a broken one.
 
     A blank value reads as unset for the same reason an empty one does — a shell exports both the
@@ -533,9 +502,7 @@ def test_configuration_defaults_the_transcription_alias_when_it_says_nothing(
     "value",
     ["https://gateway.invalid/v1", "http://gateway.invalid", "ftp://gateway.invalid"],
 )
-def test_configuration_refuses_a_transcription_alias_that_is_a_url(
-    tmp_path: Path, value: str
-) -> None:
+def test_configuration_refuses_a_transcription_alias_that_is_a_url(tmp_path: Path, value: str) -> None:
     """The published description promises a capability name, never a URL or raw model identifier.
 
     This value becomes `execution.model_profile` in every transcript result, so an endpoint URL
@@ -594,7 +561,7 @@ def test_configuration_serves_stdio_on_loopback_by_default(tmp_path: Path) -> No
     )
     # No browser origin is allowed until an operator names one. A server-side client sends no Origin
     # at all, so this refuses a browser without refusing the clients that exist today.
-    assert configuration.http.allowed_origins == ()
+    assert not configuration.http.allowed_origins
 
 
 def test_configuration_selects_the_http_transport_and_its_endpoint(tmp_path: Path) -> None:
@@ -626,9 +593,7 @@ def test_configuration_defaults_the_allowed_hosts_to_the_configured_port(tmp_pat
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
 
-    configuration = ServerConfiguration.from_environment(
-        _environment(workspace_root, MEDIA_MCP_HTTP_PORT="9100")
-    )
+    configuration = ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_HTTP_PORT="9100"))
 
     assert configuration.http.allowed_hosts == (
         "127.0.0.1:9100",
@@ -643,9 +608,7 @@ def test_configuration_rejects_an_unknown_transport(tmp_path: Path, value: str) 
     workspace_root.mkdir()
 
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_TRANSPORT"):
-        ServerConfiguration.from_environment(
-            _environment(workspace_root, MEDIA_MCP_TRANSPORT=value)
-        )
+        ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_TRANSPORT=value))
 
 
 @pytest.mark.parametrize("value", ["not-a-number", "0", "65536", "-1", "80.5"])
@@ -656,9 +619,7 @@ def test_configuration_rejects_an_unusable_http_port(tmp_path: Path, value: str)
     workspace_root.mkdir()
 
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_HTTP_PORT"):
-        ServerConfiguration.from_environment(
-            _environment(workspace_root, MEDIA_MCP_HTTP_PORT=value)
-        )
+        ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_HTTP_PORT=value))
 
 
 @pytest.mark.parametrize(
@@ -669,9 +630,7 @@ def test_configuration_rejects_an_unusable_http_port(tmp_path: Path, value: str)
         ("MEDIA_MCP_HTTP_ALLOWED_ORIGINS", ",http://langflow.internal"),
     ],
 )
-def test_configuration_rejects_an_empty_entry_in_an_allowed_list(
-    tmp_path: Path, name: str, value: str
-) -> None:
+def test_configuration_rejects_an_empty_entry_in_an_allowed_list(tmp_path: Path, name: str, value: str) -> None:
     # An empty entry reaches the SDK as a name no client can send, so it is an operator error worth
     # reporting rather than a value to drop quietly.
     workspace_root = tmp_path / "workspace"
@@ -711,7 +670,6 @@ def test_the_default_allowed_hosts_cover_this_machine_s_own_name(tmp_path) -> No
     a browser resolving an attacker's domain to a local address, and this machine's own name is not
     attacker-controlled.
     """
-    import socket
 
     workspace = tmp_path / "workspace"
     (workspace / "inputs").mkdir(parents=True)
