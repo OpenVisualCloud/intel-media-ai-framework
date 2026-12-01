@@ -126,6 +126,25 @@ class McpClient:
             for tool in listed.tools
         }
 
+    def tool_descriptions(self) -> dict[str, str]:
+        """Return ``{tool name: description}`` from ``tools/list``: the text a calling model reads."""
+
+        async def work(client: Any) -> Any:
+            return await client.list_tools()
+
+        return {tool.name: tool.description or "" for tool in asyncio.run(self._session(work)).tools}
+
+    def read_resource(self, uri: str) -> str:
+        """Return the text of the MCP resource at ``uri``, which must be text."""
+
+        async def work(client: Any) -> Any:
+            return await client.read_resource(uri)
+
+        contents = asyncio.run(self._session(work)).contents
+        if not contents or not hasattr(contents[0], "text"):
+            raise AssertionError(f"resource {uri!r} returned no text: {contents!r}")
+        return str(contents[0].text)
+
 
 def _event(line: str) -> Mapping[str, Any]:
     line = line.strip().removeprefix("data:").strip()

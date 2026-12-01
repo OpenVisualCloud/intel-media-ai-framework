@@ -57,6 +57,10 @@ def _server() -> MCPServer:
     def unknown_plan() -> _Echo:
         raise ToolError("unknown plan 'bogus'")
 
+    @server.resource("selftest://document", mime_type="application/json")
+    def document() -> str:
+        return json.dumps({"answer": 42})
+
     return server
 
 
@@ -75,6 +79,12 @@ def test_mcp_client_covers_both_error_styles() -> None:
     )
     raised = client.call("unknown_plan")
     assert raised.is_error and "unknown plan" in raised.text
+
+
+def test_mcp_client_reads_descriptions_and_resources() -> None:
+    client = McpClient("http://in-process/mcp", server=_server())
+    assert set(client.tool_descriptions()) == {"echo", "items", "busy", "unknown_plan"}
+    assert json.loads(client.read_resource("selftest://document")) == {"answer": 42}
 
 
 def test_redact() -> None:
