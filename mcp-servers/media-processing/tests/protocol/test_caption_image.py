@@ -1063,3 +1063,43 @@ def test_each_family_has_its_own_checksum_and_the_first_profile_keeps_its_own() 
     )
     assert vision_family("microsoft/Florence-2-base") == "florence"
     assert vision_family("Qwen/Qwen3-VL-30B-A3B-Instruct") == "chat"
+
+
+@pytest.mark.anyio
+async def test_a_retry_replays_its_result_even_after_the_estimate_has_risen(tmp_path) -> None:
+    """Admission is decided after the reservation, so the same key and body replay what the first call
+    returned instead of being refused against measurements that have moved since."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+    service = _measured_service(context, _Gateway(), book)
+    request = CaptionImageRequest.model_validate(
+        {"workspace_id": context.workspace_handle.workspace_id, **_payload(frame), "execution": {"timeout_seconds": 60}}
+    )
+
+    first = await service.caption(request)
+    for _ in range(10):
+        book.record(_caption_key(), Observation(1, 500.0))
+    replayed = await service.caption(request)
+
+    assert first.status == "ok", first.error
+    assert replayed.status == "ok"
+    assert replayed.operation_id == first.operation_id
+
+
+@pytest.mark.anyio
+async def test_images_the_endpoint_refused_at_once_are_not_counted_as_work(tmp_path) -> None:
+    context = _context(tmp_path)
+    store = WorkspaceArtifactStore()
+    frames = [
+        await _publish_frame(store, context),
+        await _publish_frame(store, context, name="af_frame_0002", start_ns=SECOND_FRAME_NS),
+    ]
+    book = SpeedBook()
+    gateway = _Gateway(httpx2.Response(200, json=_reply("A rim.")), httpx2.Response(429, json={"error": "slow down"}))
+
+    result = await _measured_service(context, gateway, book).caption(_request(context, *frames))
+
+    assert result.status == "partial"
+    calls = book._calls[_caption_key()]  # pylint: disable=protected-access
+    assert [call.units for call in calls] == [1], "only the described image measured the model"

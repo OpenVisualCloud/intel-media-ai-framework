@@ -926,3 +926,14 @@ def test_configuration_reads_the_warm_up_switch(tmp_path: Path, value: str, expe
 def test_configuration_refuses_a_warm_up_switch_it_cannot_read(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match="MEDIA_MCP_INFERENCE_WARMUP must be 1 or 0"):
         _configuration(tmp_path, MEDIA_MCP_INFERENCE_WARMUP="sometimes")
+
+
+def test_configuration_refuses_a_speech_alias_a_caller_could_not_send_back(tmp_path: Path) -> None:
+    """The single speech model is offered under its alias, so the alias must be a name a caller can send."""
+    with pytest.raises(ConfigurationError, match="MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE must be lowercase"):
+        _endpoint_from(
+            tmp_path,
+            MEDIA_MCP_INFERENCE_VISION_MODEL="a-vision-model",
+            MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL="a-speech-model",
+            MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE="Speech-Large",
+        )

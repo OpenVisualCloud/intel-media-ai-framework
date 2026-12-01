@@ -336,6 +336,11 @@ def _transcribe_profile(environment: Mapping[str, str]) -> str:
         return DEFAULT_TRANSCRIBE_PROFILE
     if _URL_SCHEME_SEPARATOR in value:
         raise ConfigurationError(f"{INFERENCE_TRANSCRIBE_PROFILE} must be a capability name, never a URL: {value!r}")
+    if not PROFILE_NAME_PATTERN.fullmatch(value):
+        # It is offered as the model's name, so it must be one a caller can send back as options.model_profile.
+        raise ConfigurationError(
+            f"{INFERENCE_TRANSCRIBE_PROFILE} must be lowercase letters, digits, '.', '_' or '-', at most 64: {value!r}"
+        )
     return value
 
 

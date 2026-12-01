@@ -67,7 +67,7 @@ def estimate(observations: Iterable[Observation]) -> Estimate | None:
     takes rather than an average one. A call that timed out must then be predicted at least
     `TIMED_OUT_INFLATION` times as long as it ran, which raises the estimate when the margin was too small.
     """
-    calls = [o for o in observations if o.units > 0 and o.seconds > 0]
+    calls = [o for o in observations if 0 < o.units < math.inf and 0 < o.seconds < math.inf]
     if not calls:
         return None
     finished = [o for o in calls if o.finished]
@@ -75,7 +75,8 @@ def estimate(observations: Iterable[Observation]) -> Estimate | None:
     slow = 1.0
     if finished:
         ratios = sorted(o.seconds / max(overhead + o.units * cost, 1e-9) for o in finished)
-        slow = max(1.0, ratios[-1] if len(ratios) < 4 else quantiles(ratios, n=10)[-1])
+        # Inclusive, so a small sample's 90th percentile stays within what was actually measured.
+        slow = max(1.0, ratios[-1] if len(ratios) < 4 else quantiles(ratios, n=10, method="inclusive")[-1])
     for timed_out in (o for o in calls if not o.finished):
         needed = timed_out.seconds * TIMED_OUT_INFLATION
         predicted = (overhead + timed_out.units * cost) * slow
@@ -224,7 +225,14 @@ def _loaded(path: Path) -> dict[str, deque[Observation]]:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
         return {
-            key: deque((Observation(float(u), float(s), bool(f)) for u, s, f in calls), maxlen=WINDOW)
+            key: deque(
+                (
+                    Observation(float(u), float(s), bool(f))
+                    for u, s, f in calls
+                    if math.isfinite(float(u)) and math.isfinite(float(s))
+                ),
+                maxlen=WINDOW,
+            )
             for key, calls in document.get("calls", {}).items()
         }
     except (OSError, ValueError, TypeError, AttributeError):

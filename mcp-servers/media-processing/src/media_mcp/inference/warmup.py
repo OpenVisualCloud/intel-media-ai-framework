@@ -63,6 +63,8 @@ async def warm_up_vision(
     speed: SpeedBook,
     concurrency_for: Callable[[str], int],
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient,
+    *,
+    timeout_seconds: float = 3600.0,
 ) -> None:
     """Time one batch per vision model that has no measurement yet, as many images as it takes at once."""
     for choice in endpoint.vision_choices:
@@ -75,7 +77,7 @@ async def warm_up_vision(
         try:
             async with open_client(endpoint) as client, create_task_group() as group:
                 for seed in range(concurrency):
-                    group.start_soon(_describe, client, choice, profile, seed)
+                    group.start_soon(_describe, client, choice, profile, seed, timeout_seconds)
         except Exception as error:  # pylint: disable=broad-exception-caught  # a warm-up must never fail startup
             _report(choice, error)
             continue
@@ -86,6 +88,8 @@ async def warm_up_speech(
     endpoint: InferenceEndpoint,
     speed: SpeedBook,
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient,
+    *,
+    timeout_seconds: float = 3600.0,
 ) -> None:
     """Time one short transcription per speech model that has no measurement yet."""
     audio = synthetic_wav()
@@ -102,7 +106,8 @@ async def warm_up_speech(
         started = current_time()
         try:
             async with open_client(endpoint) as client:
-                await client.transcribe(request)
+                # Up to the deadline ceiling: a cold large model is exactly the slow first call this measures.
+                await client.transcribe(request, timeout_seconds=timeout_seconds)
         except SilentAudio:
             pass  # Noise holds no speech, and hearing none took as long as listening.
         except Exception as error:  # pylint: disable=broad-exception-caught  # a warm-up must never fail startup
@@ -111,7 +116,9 @@ async def warm_up_speech(
         speed.record(key, Observation(WARMUP_AUDIO_SECONDS, current_time() - started))
 
 
-async def _describe(client: HttpInferenceClient, choice: HostedModel, profile, seed: int) -> None:
+async def _describe(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # one task's inputs
+    client: HttpInferenceClient, choice: HostedModel, profile, seed: int, timeout_seconds: float
+) -> None:
     await client.describe_image(
         VisionRequest(
             prompt=profile.text,
@@ -120,7 +127,8 @@ async def _describe(client: HttpInferenceClient, choice: HostedModel, profile, s
             model=choice.model,
             max_tokens=profile.max_tokens,
             temperature=profile.temperature,
-        )
+        ),
+        timeout_seconds=timeout_seconds,
     )
 
 

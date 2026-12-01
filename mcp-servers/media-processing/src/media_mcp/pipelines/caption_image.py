@@ -144,8 +144,7 @@ class _Asked:
 
     profile: PromptProfile
     model: HostedModel
-    #: The deadline admission computed, how many images go in flight at once, and where the time is kept.
-    deadline_seconds: float
+    #: How many images go in flight at once, and where their time is kept.
     concurrency: int
     speed_key: str
 
@@ -346,6 +345,10 @@ def _not_reached() -> InferenceFailure:
 #: How long before a batch's deadline its model calls stop, so what was described can still be returned.
 CLOSE_OUT_SECONDS = 1.0
 
+#: A request that timed out with less than this left of the batch ran into the batch's deadline. With more
+#: left, it ran into the operator's per-request cap: that image's own failure, and the batch goes on.
+_OUT_OF_TIME = 0.5
+
 
 class CaptionImageService:
     def __init__(
@@ -386,19 +389,6 @@ class CaptionImageService:
         lineage = self._lineage(profile, model)
         concurrency = self._caption.concurrency_for(model.name)
         key = speed_key("caption_image", model.model, concurrency=concurrency)
-        admission = admit(
-            self._caption.deadlines,
-            self._caption.speed.estimate(key),
-            len(request.images),
-            request.execution.timeout_seconds,
-            unit_name="images",
-        )
-        if admission.refusal is not None:
-            # Refused before any reservation: nothing ran, and the same batch under a longer budget or in
-            # smaller pieces is a different request.
-            return self._error_result(
-                token_urlsafe(18), lineage, started_ns, OperationFailure.deadline_too_short(admission.refusal)
-            )
 
         def error_result(operation_id: str, failure: OperationFailure) -> CaptionImageResult:
             return self._error_result(operation_id, lineage, started_ns, failure)
@@ -416,7 +406,7 @@ class CaptionImageService:
             capacity=self._capacity,
             execute=lambda operation_id: self._execute(
                 request,
-                _Asked(profile, model, admission.deadline_seconds, concurrency, key),
+                _Asked(profile, model, concurrency, key),
                 operation_id,
                 lineage,
                 started_ns,
@@ -443,11 +433,22 @@ class CaptionImageService:
         def failed(failure: OperationFailure) -> CaptionImageResult:
             return self._error_result(operation_id, lineage, started_ns, failure, source=verified)
 
+        # Decided after the reservation, so a retry under the same key replays what the first call returned
+        # rather than being judged again against measurements that have moved since.
+        admission = admit(
+            self._caption.deadlines,
+            self._caption.speed.estimate(asked.speed_key),
+            len(request.images),
+            request.execution.timeout_seconds,
+            unit_name="images",
+        )
+        if admission.refusal is not None:
+            return failed(OperationFailure.deadline_too_short(admission.refusal))
         try:
             # The model phase ends a moment before the call does, so the images already described can still
             # be returned when time runs out rather than lost with the rest.
-            close_out = min(CLOSE_OUT_SECONDS, asked.deadline_seconds / 20)
-            with fail_after(asked.deadline_seconds) as deadline:
+            close_out = min(CLOSE_OUT_SECONDS, admission.deadline_seconds / 20)
+            with fail_after(admission.deadline_seconds) as deadline:
                 async with AsyncExitStack() as stack:
                     images = tuple(
                         [
@@ -479,20 +480,23 @@ class CaptionImageService:
                         started_ns,
                     )
         except SourcePolicyError as error:
-            return failed(OperationFailure.source_policy(error.code, str(error)))
+            failure = OperationFailure.source_policy(error.code, str(error))
         except MediaOperationError as error:
-            return failed(OperationFailure.media_stage(error))
+            failure = OperationFailure.media_stage(error)
         except InferenceFailure as error:
             # Only a whole-batch failure reaches here: a per-image one became that image's own entry.
-            return failed(OperationFailure.external_stage(error))
+            failure = OperationFailure.external_stage(error)
         # `TimeoutError` is a subclass of `OSError`, so it is caught first or not at all — ordered the
         # other way round an expired deadline is reported as an unreadable image.
         except TimeoutError:
-            return failed(OperationFailure.deadline_exceeded())
+            failure = OperationFailure.deadline_exceeded()
         except OSError:
             # A verified artifact whose bytes then could not be read is the same answer the reader
             # gives for one that was never published: this workspace cannot serve it.
-            return failed(OperationFailure.source_unavailable())
+            failure = OperationFailure.source_unavailable()
+        # Every except arm above assigns it, and the try returns.
+        # pylint: disable-next=used-before-assignment
+        return failed(failure)
 
     async def _described(self, run: _Run, lineage: VisualExecutionLineage, started_ns: int) -> CaptionImageResult:
         observations, answers = await self._observations(run)
@@ -555,8 +559,8 @@ class CaptionImageService:
         pairs = list(zip(run.images, run.request.images, strict=True))
         started = current_time()
         async with self._caption.open_client(self._caption.endpoint) as client:
-            replies = await self._replies(client, run, pairs)
-        self._measured(run, replies, current_time() - started)
+            replies, out_of_time = await self._replies(client, run, pairs)
+        self._measured(run, replies, current_time() - started, out_of_time=out_of_time)
         for index, ((image, submitted), reply) in enumerate(zip(pairs, replies, strict=True)):
             try:
                 if isinstance(reply, BaseException):
@@ -578,8 +582,8 @@ class CaptionImageService:
         client: HttpInferenceClient,
         run: _Run,
         pairs: list[tuple[ResolvedArtifact, CaptionImageRef]],
-    ) -> list[VisionResult | BaseException]:
-        """Each image's reply or its `InferenceFailure`, in submitted order.
+    ) -> tuple[list[VisionResult | BaseException], bool]:
+        """Each image's reply or its `InferenceFailure`, in submitted order, and whether time ran out.
 
         Images are sent in submitted order, at most `concurrency` at once; at the default of 1 that is
         one after another. Two events stop the batch: an error that is not an `InferenceFailure`, which
@@ -612,7 +616,7 @@ class CaptionImageService:
                 with scope:
                     replies[index] = await self._reply(client, run, image, submitted)
                 del open_calls[index]
-                if index < timed_out and _out_of_time(replies[index]):
+                if index < timed_out and _out_of_time(replies[index]) and run.remaining_seconds() <= _OUT_OF_TIME:
                     # No later image can be answered in time either: none is sent, open ones are let go.
                     timed_out = index
                     abandon_after(index)
@@ -620,28 +624,39 @@ class CaptionImageService:
                     decided = index
                     abandon_after(index)
 
-        with move_on_after(max(run.remaining_seconds(), 0)):
+        with move_on_after(max(run.remaining_seconds(), 0)) as phase:
             async with create_task_group() as group:
                 for _ in range(min(run.concurrency, len(pairs))):
                     group.start_soon(worker)
+        # An image still unanswered when the phase ended is the first time ran out for, even when a later
+        # image had already failed the call: in submitted order, the deadline came first.
+        if phase.cancelled_caught:
+            timed_out = min(timed_out, next((i for i, reply in enumerate(replies) if reply is None), len(pairs)))
         if decided < timed_out:
             raise cast(BaseException, replies[decided])
         # What was described is kept. An image with no reply, or one past the deadline whose reply would
         # fail the call, is one time ran out for: kept in place, retryable.
-        return [
+        kept = [
             _not_reached() if reply is None or (index > timed_out and _fails_the_call(reply)) else reply
             for index, reply in enumerate(replies)
         ]
+        return kept, timed_out < len(pairs)
 
-    def _measured(self, run: _Run, replies: Sequence[VisionResult | BaseException], seconds: float) -> None:
+    def _measured(
+        self, run: _Run, replies: Sequence[VisionResult | BaseException], seconds: float, *, out_of_time: bool
+    ) -> None:
         """Keep how long this batch took, so the next deadline for this model on this machine follows it.
 
-        A batch that ran out of time is kept as "at least this long". One where every image failed fast for
-        another reason measured the endpoint refusing, not the model working, so it is not kept.
+        A batch that ran out of time is kept as "at least this long" for all its images. A finished one counts
+        only the images described: an image the endpoint refused at once measured the refusal, not the model,
+        and counting it would make the next batch look far faster than it is.
         """
-        timed_out = any(_out_of_time(reply) for reply in replies)
-        if timed_out or any(isinstance(reply, VisionResult) for reply in replies):
-            self._caption.speed.record(run.speed_key, Observation(len(replies), seconds, finished=not timed_out))
+        if out_of_time:
+            self._caption.speed.record(run.speed_key, Observation(len(replies), seconds, finished=False))
+            return
+        described = sum(isinstance(reply, VisionResult) for reply in replies)
+        if described:
+            self._caption.speed.record(run.speed_key, Observation(described, seconds))
 
     async def _reply(
         self,
@@ -669,11 +684,12 @@ class CaptionImageService:
         record beside those bytes, so what we tell the endpoint the payload is cannot disagree with
         what this server measured it to be.
         """
-        image_bytes = await to_thread.run_sync(image.path.read_bytes, abandon_on_cancel=False)
+        # Abandoned on cancel: both are pure, and a deadline must not wait for a read whose result is discarded.
+        image_bytes = await to_thread.run_sync(image.path.read_bytes, abandon_on_cancel=True)
         if run.profile.crops_regions and submitted.region is not None:
             # The region's own pixels, so every model describes the same thing, whether or not it reads
             # an instruction about where to look.
-            image_bytes = await to_thread.run_sync(cropped_jpeg, image_bytes, submitted.region, abandon_on_cancel=False)
+            image_bytes = await to_thread.run_sync(cropped_jpeg, image_bytes, submitted.region, abandon_on_cancel=True)
         return await client.describe_image(
             VisionRequest(
                 prompt=run.profile.instruction(submitted.region),

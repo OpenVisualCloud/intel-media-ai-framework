@@ -1416,3 +1416,30 @@ async def test_a_transcription_that_ran_out_of_time_raises_the_next_estimate(tmp
     assert result.error is not None and result.error.code == "DEADLINE_EXCEEDED"
     known = book.estimate(SPEECH_KEY)
     assert known is not None and known.observations == 1
+
+
+@pytest.mark.anyio
+async def test_running_out_of_the_callers_own_budget_raises_the_next_estimate(tmp_path) -> None:
+    """The caller's budget starts before the audio is read, so it ends the call before the model's own
+    deadline does; that is running out of time all the same, and it is measured."""
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    book = SpeedBook()
+
+    async def never_answers(request: httpx2.Request) -> httpx2.Response:
+        await anyio.sleep_forever()
+        raise AssertionError("unreachable")
+
+    class HangingGateway(_Gateway):
+        def open_client(self, endpoint: InferenceEndpoint) -> HttpInferenceClient:
+            return HttpInferenceClient(endpoint, transport=httpx2.MockTransport(never_answers))
+
+    request = TranscribeAudioRequest.model_validate(
+        {"workspace_id": context.workspace_handle.workspace_id, **_payload(audio), "execution": {"timeout_seconds": 1}}
+    )
+    with anyio.fail_after(10):
+        result = await _measured_service(context, HangingGateway(), book).transcribe(request)
+
+    assert result.error is not None and result.error.code == "DEADLINE_EXCEEDED"
+    known = book.estimate(SPEECH_KEY)
+    assert known is not None and known.observations == 1

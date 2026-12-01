@@ -186,3 +186,22 @@ def test_the_cpu_set_is_written_as_compact_ranges(monkeypatch) -> None:
     assert speed_key("caption_image", "a-model", concurrency=4) == (
         "caption_image|a-model|concurrency=4|cpus=0-3,8,128-129"
     )
+
+
+def test_a_small_samples_slow_end_never_exceeds_what_was_measured() -> None:
+    calls = [Observation(10, 10.0), Observation(10, 10.0), Observation(10, 10.0), Observation(10, 20.0)]
+
+    known = estimate(calls)
+
+    assert known is not None
+    assert known.seconds_for(10) <= 20.0
+
+
+def test_non_finite_numbers_in_the_speed_file_are_ignored(tmp_path) -> None:
+    path = tmp_path / "inference-speed.json"
+    path.write_text('{"calls": {"key": [[1, Infinity, true], [1, 2.0, true]]}}', encoding="utf-8")
+
+    known = SpeedBook(path).estimate("key")
+
+    assert known is not None
+    assert known.seconds_for(1) == pytest.approx(2.0)

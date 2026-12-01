@@ -897,32 +897,42 @@ async def test_a_failed_image_keeps_its_place_when_calls_run_concurrently(tmp_pa
 
 @pytest.mark.anyio
 async def test_running_out_of_time_stops_sending_and_abandons_later_calls(tmp_path) -> None:
-    """Once one image runs out of time, the images after it cannot be answered in time either: none not
-    yet sent is sent, and calls already open for later images are cancelled rather than awaited. Images
-    before it still finish, and what they described is kept."""
+    """When the batch's deadline ends the model phase, nothing more is sent, calls still open are let go,
+    and what was described is kept. Frame 0 answers; frames 1 and 2 never do; the budget is one second."""
     context = _context(tmp_path)
-    # Frame 2's read expires at once; 0 and 1 answer shortly after; 3 never answers.
-    gateway = _ScriptedGateway(
-        concurrency=4,
-        script={
-            "af_frame_0000": (0.05, "ok"),
-            "af_frame_0001": (0.05, "ok"),
-            "af_frame_0002": (0.0, "timeout"),
-        },
-    )
+    gateway = _ScriptedGateway(concurrency=2, script={"af_frame_0000": (0.05, "ok")})
 
-    # A deadlock breaker: a batch that waited for frame 3 would never end.
     with anyio.fail_after(10):
-        result = await _service(context, gateway).caption(_request(context, *await _frames(context, 8)))
+        result = await _service(context, gateway).caption(
+            _budgeted(context, *await _frames(context, 6), timeout_seconds=1)
+        )
 
     assert result.status == "partial"
     assert result.error is not None
     assert result.error.code == "DEADLINE_EXCEEDED"
     assert result.data is not None
-    assert [entry.status for entry in result.data.observations] == ["ok", "ok"] + ["error"] * 6
-    assert all(entry.error.retryable for entry in result.data.observations[2:] if entry.error is not None)
-    assert sorted(gateway.sent) == [f"af_frame_000{index}" for index in range(4)], "nothing after it was sent"
-    assert gateway.abandoned == ["af_frame_0003"]
+    assert [entry.status for entry in result.data.observations] == ["ok"] + ["error"] * 5
+    assert all(entry.error.retryable for entry in result.data.observations[1:] if entry.error is not None)
+    assert sorted(gateway.sent) == ["af_frame_0000", "af_frame_0001", "af_frame_0002"], "nothing sent after it"
+    assert sorted(gateway.abandoned) == ["af_frame_0001", "af_frame_0002"]
+
+
+@pytest.mark.anyio
+async def test_a_request_that_hits_its_own_cap_fails_only_its_image(tmp_path) -> None:
+    """A read that expires with most of the batch's time left ran into the operator's per-request cap, not
+    the batch's deadline: that image carries DEADLINE_EXCEEDED and every other image is still described."""
+    context = _context(tmp_path)
+    gateway = _ScriptedGateway(
+        concurrency=1,
+        script={f"af_frame_000{index}": (0.0, "timeout" if index == 1 else "ok") for index in range(4)},
+    )
+
+    result = await _service(context, gateway).caption(_request(context, *await _frames(context, 4)))
+
+    assert result.status == "partial"
+    assert result.data is not None
+    assert [entry.status for entry in result.data.observations] == ["ok", "error", "ok", "ok"]
+    assert len(gateway.sent) == 4
 
 
 @pytest.mark.parametrize("concurrency", [1, 4])
@@ -930,15 +940,14 @@ async def test_running_out_of_time_stops_sending_and_abandons_later_calls(tmp_pa
 async def test_the_failure_reported_is_the_first_in_submitted_order_not_the_first_to_arrive(
     tmp_path, concurrency: int
 ) -> None:
-    """Frame 3's connection breaks at once and frame 1's read expires later. Frame 1's deadline decides,
-    as it would one image at a time, whatever order the two failures arrived in: frame 3 is past the
-    deadline, so its failure is one time would never have reached, and the batch keeps frame 0."""
+    """Frame 3's connection breaks at once; frame 1 never answers, and the one-second budget runs out on it.
+    In submitted order the deadline came first, so the batch keeps frame 0 and is partial, whatever the
+    concurrency and whichever event arrived first."""
     context = _context(tmp_path)
     gateway = _ScriptedGateway(
         concurrency=concurrency,
         script={
             "af_frame_0000": (0.05, "ok"),
-            "af_frame_0001": (0.1, "timeout"),
             "af_frame_0002": (0.05, "ok"),
             "af_frame_0003": (0.0, "broken"),
             "af_frame_0004": (0.0, "ok"),
@@ -947,7 +956,9 @@ async def test_the_failure_reported_is_the_first_in_submitted_order_not_the_firs
     )
 
     with anyio.fail_after(10):
-        result = await _service(context, gateway).caption(_request(context, *await _frames(context, 6)))
+        result = await _service(context, gateway).caption(
+            _budgeted(context, *await _frames(context, 6), timeout_seconds=1)
+        )
 
     assert result.status == "partial"
     assert result.error is not None
@@ -956,6 +967,16 @@ async def test_the_failure_reported_is_the_first_in_submitted_order_not_the_firs
     statuses = [entry.status for entry in result.data.observations]
     assert statuses[:2] == ["ok", "error"] and statuses[3:] == ["error"] * 3
     assert "af_frame_0004" not in gateway.sent and "af_frame_0005" not in gateway.sent
+
+
+def _budgeted(context, *images: CaptionImageRef, timeout_seconds: int) -> CaptionImageRequest:
+    return CaptionImageRequest.model_validate(
+        {
+            "workspace_id": context.workspace_handle.workspace_id,
+            **_payload(*images),
+            "execution": {"timeout_seconds": timeout_seconds},
+        }
+    )
 
 
 @pytest.mark.anyio

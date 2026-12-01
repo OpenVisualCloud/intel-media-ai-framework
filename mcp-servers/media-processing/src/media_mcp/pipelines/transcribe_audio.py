@@ -31,7 +31,7 @@ from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
 
-from anyio import current_time, fail_after, to_thread
+from anyio import current_time, fail_after, get_cancelled_exc_class, to_thread
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.read import ResolvedArtifact, WorkspaceArtifactReader
@@ -365,6 +365,12 @@ class TranscribeAudioService:
                 )
         except TimeoutError:
             speed.record(key, Observation(audio_seconds, current_time() - started, finished=False))
+            raise
+        except get_cancelled_exc_class():
+            # The caller's own budget, which started before the audio was read, can end the call first: that
+            # is running out of time too, and it must raise the next estimate as the inner deadline would.
+            if run.remaining_seconds() <= 0:
+                speed.record(key, Observation(audio_seconds, current_time() - started, finished=False))
             raise
         except InferenceFailure as failure:
             if failure.code == DEADLINE_EXCEEDED:

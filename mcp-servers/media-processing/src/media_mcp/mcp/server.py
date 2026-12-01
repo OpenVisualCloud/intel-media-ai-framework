@@ -1191,10 +1191,21 @@ def _warm_up_lifespan(inference: InferenceDependencies):
     async def warm_up_all() -> None:
         if inference.caption is not None:
             caption = inference.caption
-            await warm_up_vision(caption.endpoint, caption.speed, caption.concurrency_for, caption.open_client)
+            await warm_up_vision(
+                caption.endpoint,
+                caption.speed,
+                caption.concurrency_for,
+                caption.open_client,
+                timeout_seconds=caption.deadlines.ceiling_seconds,
+            )
         if inference.transcription is not None and inference.transcription.endpoint.transcribe_choices:
             transcription = inference.transcription
-            await warm_up_speech(transcription.endpoint, transcription.speed, transcription.open_client)
+            await warm_up_speech(
+                transcription.endpoint,
+                transcription.speed,
+                transcription.open_client,
+                timeout_seconds=transcription.deadlines.ceiling_seconds,
+            )
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
