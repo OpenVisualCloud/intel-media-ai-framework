@@ -260,6 +260,7 @@ def build_server(
         # several lanes at once while one shared with an interactive client stays at the default.
         media_capacity=MediaOperationCapacity(configuration.media_capacity),
         inference=InferenceDependencies(
+            warm_up=configuration.inference_warm_up,
             event_analysis=event_analysis,
             detection=detection_dependencies(installed, configuration.inference_threads),
             # The configured endpoint reaching the factory is what makes a hosted-model tool

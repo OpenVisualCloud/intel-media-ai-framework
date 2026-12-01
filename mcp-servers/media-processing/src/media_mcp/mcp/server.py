@@ -1,9 +1,11 @@
 # pylint: disable=too-many-lines  # every tool's registration, in one factory
 import json
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TypeVar, cast
 
+from anyio import create_task_group
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
@@ -91,6 +93,7 @@ from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository
 from media_mcp.inference.endpoint import HostedModel
 from media_mcp.inference.speed import SpeedBook, speed_key
+from media_mcp.inference.warmup import warm_up_speech, warm_up_vision
 from media_mcp.pipelines.audio import AudioExtractor
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.caption_image import CaptionDependencies, CaptionImageService
@@ -182,6 +185,8 @@ class InferenceDependencies:
     caption: CaptionDependencies | None = None
     frame_ocr: FrameOcrDependencies | None = None
     tracking: TrackingModels | None = None
+    #: Measure each hosted model once at startup, in the background (`MEDIA_MCP_INFERENCE_WARMUP`).
+    warm_up: bool = False
 
 
 def instructions_for(context: LocalExecutionContext | None) -> str:
@@ -1177,6 +1182,30 @@ def _register_model_profiles(
         return json.dumps(document, sort_keys=True)
 
 
+def _warm_up_lifespan(inference: InferenceDependencies):
+    """Measure each hosted model once in the background while the server serves, and stop with it.
+
+    Entered once per process: by the streamable-HTTP manager at startup, or by stdio's single connection.
+    """
+
+    async def warm_up_all() -> None:
+        if inference.caption is not None:
+            caption = inference.caption
+            await warm_up_vision(caption.endpoint, caption.speed, caption.concurrency_for, caption.open_client)
+        if inference.transcription is not None and inference.transcription.endpoint.transcribe_choices:
+            transcription = inference.transcription
+            await warm_up_speech(transcription.endpoint, transcription.speed, transcription.open_client)
+
+    @asynccontextmanager
+    async def lifespan(_server: MCPServer):
+        async with create_task_group() as group:
+            group.start_soon(warm_up_all)
+            yield {}
+            group.cancel_scope.cancel()
+
+    return lifespan
+
+
 def create_server(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     *,
     execution_context: LocalExecutionContext | None = None,
@@ -1188,16 +1217,17 @@ def create_server(  # pylint: disable=too-many-arguments  # keyword-only collabo
     media_capacity: MediaOperationCapacity | None = None,
     inference: InferenceDependencies | None = None,
 ) -> MCPServer:
+    inference_dependencies = inference or InferenceDependencies()
     server = MCPServer(
         SERVER_NAME,
         version=SERVER_VERSION,
         instructions=instructions_for(execution_context),
+        lifespan=_warm_up_lifespan(inference_dependencies) if inference_dependencies.warm_up else None,
     )
     if (execution_context is None) != (source_resolver is None):
         raise ValueError("execution context and source resolver must be configured together")
     operation_capacity = media_capacity or MediaOperationCapacity(1)
     adapters = media_adapters or MediaAdapters()
-    inference_dependencies = inference or InferenceDependencies()
 
     # First, because the instructions and its own description both tell a caller to start here: a
     # client that reads the list top down meets the tool that makes the rest callable.

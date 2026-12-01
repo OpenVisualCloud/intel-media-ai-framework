@@ -631,6 +631,8 @@ kv_set "$MCP/.env" CURATION_CALL_LOG "$CALL_LOG"   # .env.example has it comment
 # Set by name, because a .env kept from an install before these lists existed has no line to substitute.
 kv_set "$MCP/.env" MEDIA_MCP_INFERENCE_VISION_PROFILES "$VISION_PROFILES"
 kv_set "$MCP/.env" MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES "$TRANSCRIBE_PROFILES"
+# Each picked model is measured once when media-processing starts, so its first call's deadline fits this machine.
+kv_set "$MCP/.env" MEDIA_MCP_INFERENCE_WARMUP 1
 # env_file hands the MCP containers the kept .env's proxy settings, not this shell's: the gateway must bypass the proxy.
 for v in no_proxy NO_PROXY; do
   cur=$(envval "$v"); [[ -n $cur ]] || continue

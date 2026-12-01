@@ -916,3 +916,13 @@ def test_configuration_leaves_one_request_bounded_only_by_its_calls_deadline_by_
 
     assert endpoint is not None
     assert endpoint.timeout_seconds is None
+
+
+@pytest.mark.parametrize(("value", "expected"), [("", False), ("0", False), ("1", True), ("yes", True)])
+def test_configuration_reads_the_warm_up_switch(tmp_path: Path, value: str, expected: bool) -> None:
+    assert _configuration(tmp_path, MEDIA_MCP_INFERENCE_WARMUP=value).inference_warm_up is expected
+
+
+def test_configuration_refuses_a_warm_up_switch_it_cannot_read(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="MEDIA_MCP_INFERENCE_WARMUP must be 1 or 0"):
+        _configuration(tmp_path, MEDIA_MCP_INFERENCE_WARMUP="sometimes")

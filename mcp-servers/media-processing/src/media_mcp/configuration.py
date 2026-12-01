@@ -71,6 +71,7 @@ DEADLINE_FLOOR_SECONDS = "MEDIA_MCP_DEADLINE_FLOOR_SECONDS"
 DEADLINE_CEILING_SECONDS = "MEDIA_MCP_DEADLINE_CEILING_SECONDS"
 INFERENCE_TRANSCRIBE_PROFILES = "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES"
 INFERENCE_TIMEOUT_SECONDS = "MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS"
+INFERENCE_WARMUP = "MEDIA_MCP_INFERENCE_WARMUP"
 TRANSPORT = "MEDIA_MCP_TRANSPORT"
 HTTP_HOST = "MEDIA_MCP_HTTP_HOST"
 HTTP_PORT = "MEDIA_MCP_HTTP_PORT"
@@ -154,6 +155,8 @@ class ServerConfiguration:
     # Left as None where no endpoint is configured, so a deployment that serves only media mechanics
     # is a valid one rather than a broken one. The server factory gates the model-backed tools on it.
     inference_endpoint: InferenceEndpoint | None
+    # Whether each hosted model is measured once at startup, so its first call has a measured deadline.
+    inference_warm_up: bool
     # Always resolved, whichever transport is selected, so a stdio deployment carrying a malformed
     # port still fails at startup instead of the next time somebody switches transport.
     transport: Transport
@@ -186,6 +189,7 @@ class ServerConfiguration:
             inference_threads=_inference_threads(environment),
             tracking_feature_interval=_tracking_feature_interval(environment),
             inference_endpoint=endpoint,
+            inference_warm_up=_switch(environment, INFERENCE_WARMUP),
             transport=_transport(environment),
             http=_http_transport(environment),
         )
@@ -362,6 +366,16 @@ def _caption_concurrency(
         else:
             per_profile[name.strip()] = int(count)
     return default, per_profile
+
+
+def _switch(environment: Mapping[str, str], name: str) -> bool:
+    """`1` or `0` (also `true`/`false`, `yes`/`no`), off when unset; anything else stops startup."""
+    raw = (environment.get(name) or "").strip().lower()
+    if raw in ("", "0", "false", "no"):
+        return False
+    if raw in ("1", "true", "yes"):
+        return True
+    raise ConfigurationError(f"{name} must be 1 or 0: {raw!r}")
 
 
 def _deadline_policy(environment: Mapping[str, str]) -> DeadlinePolicy:

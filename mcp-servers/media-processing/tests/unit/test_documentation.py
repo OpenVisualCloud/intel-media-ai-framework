@@ -90,6 +90,7 @@ NON_FAILURE_CODE_LITERALS: dict[str, str] = {
         "environment variable naming the speech capability alias a transcript's lineage reports"
     ),
     "MEDIA_MCP_INFERENCE_VISION_PROFILES": "environment variable listing the vision models a caller may choose",
+    "MEDIA_MCP_INFERENCE_WARMUP": "environment variable switching on the hosted models' startup measurement",
     "MEDIA_MCP_DEADLINE_FACTOR": "environment variable setting how many times the predicted time a deadline allows",
     "MEDIA_MCP_DEADLINE_SLACK_SECONDS": "environment variable setting the seconds a deadline adds",
     "MEDIA_MCP_DEADLINE_FLOOR_SECONDS": "environment variable setting the shortest computed deadline",
