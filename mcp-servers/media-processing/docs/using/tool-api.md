@@ -1081,22 +1081,25 @@ It publishes nothing. Models offered as options.model_profile: image-captioning 
   sha256, unlike a source's expected_sha256, which carries none. (string, required)
 - `images[].region`: Describe only this part of **this** image, normalized 0 to 1. Per-image rather
   than per-call, so one batch may mix whole frames and object regions: pass a detection's own box
-  here to describe one object without publishing a crop. Omit for the whole image. **The image is
-  not cropped** — the region is sent to the model as an instruction over the whole frame — so a
-  model that disregards it may describe more than the region. (object | null, optional, default
-  `null`)
+  here to describe one object without publishing a crop. Omit for the whole image. Under
+  frame-caption-v2, the default, the region is cut out of the image and only its pixels are sent, so
+  every model describes exactly that part. Under frame-caption-v1 the image is not cropped and the
+  region is an instruction over the whole frame, which a model may disregard. (object | null,
+  optional, default `null`)
 - `images[].region.x_min`: Left edge, 0 to 1, and never greater than x_max. (number, required)
 - `images[].region.y_min`: Top edge, 0 to 1, and never greater than y_max. (number, required)
 - `images[].region.x_max`: Right edge, 0 to 1, and never less than x_min. (number, required)
 - `images[].region.y_max`: Bottom edge, 0 to 1, and never less than y_min. (number, required)
 - `options`: How to describe. One prompt for the whole batch, so lineage is per call. (object,
   optional)
-- `options.prompt_profile`: An installed, approved prompt alias, such as frame-caption-v1. One
-  outside the approved set is refused with ANALYSIS_PROFILE_UNSUPPORTED before any model is called.
-  It applies to every image in the batch: there is no per-image prompt, and **no raw prompt text is
-  accepted** — a caller-supplied prompt would make the result unreproducible and would put prompt
-  injection inside a governed tool. The alias, its version, and the checksum of the exact text come
-  back in the result's lineage. (string, optional, default `"frame-caption-v1"`)
+- `options.prompt_profile`: An installed, approved prompt alias: frame-caption-v2, the default, asks
+  for one dense factual paragraph and cuts a region out of its image before sending it;
+  frame-caption-v1 is the shorter original. One outside the approved set is refused with
+  ANALYSIS_PROFILE_UNSUPPORTED before any model is called. It applies to every image in the batch:
+  there is no per-image prompt, and **no raw prompt text is accepted** — a caller-supplied prompt
+  would make the result unreproducible and would put prompt injection inside a governed tool. The
+  alias, its version, and the checksum of the exact text come back in the result's lineage. (string,
+  optional, default `"frame-caption-v2"`)
 - `options.model_profile`: Which vision model answers, by the name this deployment gives it; this
   tool's description lists the names it offers. Omit for the default. A name outside that list is
   refused with ANALYSIS_PROFILE_UNSUPPORTED before any model is called, and the result's execution

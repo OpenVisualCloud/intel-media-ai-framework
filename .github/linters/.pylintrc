@@ -25,6 +25,11 @@ init-hook='import sys; sys.path[:0] = ["mcp-servers/media-processing/src", "mcp-
 [FORMAT]
 max-line-length=120
 
+[TYPECHECK]
+# OpenCV's Python package loads its compiled module at import time, so pylint cannot see its members and
+# reported every one as missing.
+generated-members=cv2.*
+
 [DESIGN]
 # pylint's defaults (max-args=5, max-branches=12, max-statements=50, ...) apply: they are the limits that
 # mcp-servers/media-processing/pyproject.toml holds new code to.

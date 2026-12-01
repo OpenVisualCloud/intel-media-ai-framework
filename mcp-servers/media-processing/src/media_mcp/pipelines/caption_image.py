@@ -25,6 +25,8 @@ publishes nothing: `artifacts` is always empty.
 """
 
 import json
+import math
+import re
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -33,6 +35,8 @@ from secrets import token_urlsafe
 from time import monotonic_ns
 from typing import cast
 
+import cv2
+import numpy as np
 from anyio import CancelScope, create_task_group, current_time, fail_after, move_on_after, to_thread
 
 from media_mcp.artifacts.read import ResolvedArtifact, WorkspaceArtifactReader
@@ -69,6 +73,7 @@ from media_mcp.inference.prompts import (
     PromptProfile,
     PromptProfileUnsupported,
     caption_prompt_profile,
+    vision_family,
 )
 from media_mcp.inference.speed import DeadlinePolicy, Observation, SpeedBook, admit, speed_key
 from media_mcp.pipelines.capacity import MediaOperationCapacity
@@ -291,6 +296,37 @@ def _batch_failure(failures: Sequence[StructuredError], image_count: int, *, any
     )
 
 
+def plain_caption(text: str) -> str:
+    """A reply as one plain paragraph: list markers, headings and emphasis removed, whitespace collapsed.
+
+    Only the shape changes, never a word, so each model's own description survives while every model's
+    captions read alike to whatever searches them later.
+    """
+    lines = (_MARKUP_LINE_START.sub("", line).strip() for line in text.splitlines())
+    joined = " ".join(line for line in lines if line)
+    return " ".join(_MARKUP_EMPHASIS.sub("", joined).split())
+
+
+_MARKUP_LINE_START = re.compile(r"^\s*(?:#{1,6}\s+|[-*\u2022]\s+|\d+[.)]\s+)")
+_MARKUP_EMPHASIS = re.compile(r"\*\*|__|`")
+
+
+def cropped_jpeg(image_bytes: bytes, region: NormalizedBox) -> bytes:
+    """The part of a JPEG inside `region`, as a JPEG, at least one pixel each way and within the image."""
+    image = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise MediaOperationError("MEDIA_CORRUPT", "A frame could not be decoded to cut out its region.")
+    height, width = image.shape[:2]
+    left = min(int(region.x_min * width), width - 1)
+    top = min(int(region.y_min * height), height - 1)
+    right = max(left + 1, min(width, math.ceil(region.x_max * width)))
+    bottom = max(top + 1, min(height, math.ceil(region.y_max * height)))
+    encoded, data = cv2.imencode(".jpg", image[top:bottom, left:right], [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not encoded:
+        raise MediaOperationError("MEDIA_CORRUPT", "A frame's region could not be encoded.")
+    return data.tobytes()
+
+
 def _fails_the_call(reply: VisionResult | BaseException | None) -> bool:
     """An error that is not the endpoint's answer for this one image, which fails the whole batch."""
     return isinstance(reply, BaseException) and not isinstance(reply, InferenceFailure)
@@ -329,7 +365,14 @@ class CaptionImageService:
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
             return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.source_unavailable())
         try:
-            profile = caption_prompt_profile(request.options.prompt_profile)
+            model = self._caption.endpoint.vision_for(request.options.model_profile)
+        except ModelProfileUnsupported as error:
+            # Refused before any reservation and with no lineage, as a prompt profile is: a name this
+            # deployment does not offer resolves to no model a lineage could truthfully name.
+            return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.inference_stage(error))
+        try:
+            # Written for the chosen model's family: the same caption style, as that model reads it.
+            profile = caption_prompt_profile(request.options.prompt_profile, vision_family(model.model))
         except PromptProfileUnsupported as error:
             # Refused with no client constructed and no lineage: a prompt profile that is not installed
             # has no version and no checksum, and lineage naming an alias it could not resolve would be
@@ -340,12 +383,6 @@ class CaptionImageService:
                 started_ns,
                 OperationFailure.inference_stage(error),
             )
-        try:
-            model = self._caption.endpoint.vision_for(request.options.model_profile)
-        except ModelProfileUnsupported as error:
-            # Refused before any reservation and with no lineage, for the prompt profile's reason: a
-            # name this deployment does not offer resolves to no model a lineage could truthfully name.
-            return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.inference_stage(error))
         lineage = self._lineage(profile, model)
         concurrency = self._caption.concurrency_for(model.name)
         key = speed_key("caption_image", model.model, concurrency=concurrency)
@@ -525,7 +562,7 @@ class CaptionImageService:
                 if isinstance(reply, BaseException):
                     raise reply
                 answer = reply
-                description = _usable_description(answer.text, described)
+                description = _usable_description(plain_caption(answer.text), described)
             except InferenceFailure as failure:
                 # A deadline included: the images already described are kept, and this one says it was not
                 # reached in time, retryable, so a caller resends only what is missing.
@@ -633,12 +670,18 @@ class CaptionImageService:
         what this server measured it to be.
         """
         image_bytes = await to_thread.run_sync(image.path.read_bytes, abandon_on_cancel=False)
+        if run.profile.crops_regions and submitted.region is not None:
+            # The region's own pixels, so every model describes the same thing, whether or not it reads
+            # an instruction about where to look.
+            image_bytes = await to_thread.run_sync(cropped_jpeg, image_bytes, submitted.region, abandon_on_cancel=False)
         return await client.describe_image(
             VisionRequest(
                 prompt=run.profile.instruction(submitted.region),
                 image_bytes=image_bytes,
                 media_type=image.reference.media_type,
                 model=run.model.model,
+                max_tokens=run.profile.max_tokens,
+                temperature=run.profile.temperature,
             ),
             # Recomputed per image rather than once per batch, so one slow image cannot silently
             # consume the whole operation's budget and leave the rest unreported.

@@ -102,7 +102,10 @@ MAX_CAPTION_TIMEOUT_SECONDS = 3600
 #: than with the registry that holds the text, because the alias is caller-visible request vocabulary
 #: and this is the model whose advertised schema states its default; `media_mcp.inference.prompts`
 #: owns the text, the version, and the checksum that alias resolves to.
-DEFAULT_CAPTION_PROMPT_PROFILE = "frame-caption-v1"
+DEFAULT_CAPTION_PROMPT_PROFILE = "frame-caption-v2"
+
+#: The first approved alias, kept so a caller that names it keeps the captions it had.
+FIRST_CAPTION_PROMPT_PROFILE = "frame-caption-v1"
 
 
 def validate_no_inline_media_data_uri(value: str) -> str:
@@ -175,8 +178,9 @@ class CaptionImageRef(DetectionImageRef):
             "Describe only this part of **this** image, normalized 0 to 1. Per-image rather than "
             "per-call, so one batch may mix whole frames and object regions: pass a detection's own "
             "box here to describe one object without publishing a crop. Omit for the whole image. "
-            "**The image is not cropped** — the region is sent to the model as an instruction over "
-            "the whole frame — so a model that disregards it may describe more than the region."
+            "Under frame-caption-v2, the default, the region is cut out of the image and only its pixels "
+            "are sent, so every model describes exactly that part. Under frame-caption-v1 the image is not "
+            "cropped and the region is an instruction over the whole frame, which a model may disregard."
         ),
     )
 
@@ -205,7 +209,9 @@ class CaptionImageOptions(ContractModel):
         default=DEFAULT_CAPTION_PROMPT_PROFILE,
         min_length=1,
         description=(
-            "An installed, approved prompt alias, such as frame-caption-v1. One outside the approved "
+            "An installed, approved prompt alias: frame-caption-v2, the default, asks for one dense factual "
+            "paragraph and cuts a region out of its image before sending it; frame-caption-v1 is the shorter "
+            "original. One outside the approved "
             "set is refused with ANALYSIS_PROFILE_UNSUPPORTED before any model is called. It applies "
             "to every image in the batch: there is no per-image prompt, and **no raw prompt text is "
             "accepted** — a caller-supplied prompt would make the result unreproducible and would put "

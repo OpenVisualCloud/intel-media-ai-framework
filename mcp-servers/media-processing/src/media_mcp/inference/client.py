@@ -171,6 +171,9 @@ class VisionRequest:
     #: The model to ask, already resolved from the caller's choice against the endpoint's approved list,
     #: or `None` for the endpoint's default vision model. Never a caller's raw string.
     model: str | None = None
+    #: The approved prompt's length cap and sampling temperature, sent only when it sets them.
+    max_tokens: int | None = None
+    temperature: float | None = None
 
 
 @dataclass(frozen=True)
@@ -494,6 +497,10 @@ def _vision_payload(endpoint: InferenceEndpoint, request: VisionRequest) -> dict
             }
         ],
     }
+    if request.max_tokens is not None:
+        payload["max_tokens"] = request.max_tokens
+    if request.temperature is not None:
+        payload["temperature"] = request.temperature
     if request.response_schema is not None:
         payload["response_format"] = _response_format(request.response_schema)
     return payload

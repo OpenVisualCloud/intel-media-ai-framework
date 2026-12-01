@@ -18,14 +18,16 @@ import json
 from pathlib import PurePosixPath
 
 import anyio
+import cv2
 import httpx2
+import numpy as np
 import pytest
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import ArtifactPublication, WorkspaceArtifactStore
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.caption import (
-    DEFAULT_CAPTION_PROMPT_PROFILE,
+    FIRST_CAPTION_PROMPT_PROFILE,
     MAX_DESCRIPTION_CHARACTERS,
     CaptionImageRef,
     CaptionImageRequest,
@@ -49,7 +51,9 @@ FIRST_FRAME_NS = 42_033_333_333
 SECOND_FRAME_NS = 42_533_333_333
 FRAME_DURATION_NS = 33_333_333
 VISION_MODEL = "a-vision-model"
-JPEG_BYTES = b"\xff\xd8\xff-a-published-frame"
+#: A real, tiny JPEG, so a region can be cut out of it; a frame's name is appended after its end marker,
+#: which a decoder ignores and a fake gateway reads back.
+JPEG_BYTES = cv2.imencode(".jpg", np.full((36, 64, 3), 128, dtype=np.uint8))[1].tobytes()
 
 
 def _context(tmp_path):
@@ -267,9 +271,9 @@ FRAME_CAPTION_V1_SHA256 = "sha256:2015b30c78771f7f13923bd1cb7f5c52730c6b24321346
 async def test_accepts_a_conforming_caption_reply(tmp_path) -> None:
     """One description per submitted image, each citing its own frame, with per-call model lineage.
 
-    The second image carries a region, which is echoed and reaches the model as a bounded instruction
-    over the whole frame — this tool crops nothing, so the region is what the prompt says rather than
-    what the bytes are.
+    The second image carries a region, which is echoed and, under `frame-caption-v1`, reaches the model as
+    a bounded instruction over the whole frame: v1 crops nothing, so the region is what the prompt says
+    rather than what the bytes are. (v2, the default, cuts the region out; its own test covers that.)
     """
     context = _context(tmp_path)
     store = WorkspaceArtifactStore()
@@ -300,7 +304,9 @@ async def test_accepts_a_conforming_caption_reply(tmp_path) -> None:
         ),
     )
 
-    result = await _service(context, gateway).caption(_request(context, whole_frame, one_object))
+    result = await _service(context, gateway).caption(
+        _request(context, whole_frame, one_object, prompt_profile=FIRST_CAPTION_PROMPT_PROFILE)
+    )
 
     assert result.status == "ok", result.error
     assert result.error is None
@@ -349,7 +355,7 @@ async def test_accepts_a_conforming_caption_reply(tmp_path) -> None:
     # These three move together, which is the whole point of asserting them side by side: a prompt is
     # versioned with the tool contract, so editing a text bumps the digest, the version, and the
     # contract version above in one change.
-    assert result.execution.prompt_profile == DEFAULT_CAPTION_PROMPT_PROFILE
+    assert result.execution.prompt_profile == FIRST_CAPTION_PROMPT_PROFILE
     assert result.execution.prompt_profile_version == "1"
     assert result.execution.prompt_profile_sha256 == FRAME_CAPTION_V1_SHA256
     assert result.execution.reproducibility == "model_bound"

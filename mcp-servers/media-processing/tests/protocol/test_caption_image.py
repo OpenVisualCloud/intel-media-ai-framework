@@ -8,15 +8,19 @@ that the real endpoint accepts any of it. Faked-transport and real-endpoint evid
 The frames are published through the real artifact store, the way `sample_frames` publishes one, because
 the instant each description cites comes from that recorded provenance rather than from the request.
 """
-# pylint: disable=duplicate-code  # the result truth-table check deliberately mirrors transcribe_audio's
+# pylint: disable=too-many-lines,duplicate-code  # one tool's cases; the truth-table check mirrors transcribe_audio's
 
+import base64
 import json
 from dataclasses import replace
+from hashlib import sha256
 from itertools import product
 from pathlib import PurePosixPath
 
 import anyio
+import cv2
 import httpx2
+import numpy as np
 import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
@@ -29,6 +33,8 @@ from media_mcp.composition import build_server
 from media_mcp.configuration import ServerConfiguration
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.caption import (
+    DEFAULT_CAPTION_PROMPT_PROFILE,
+    FIRST_CAPTION_PROMPT_PROFILE,
     MAX_CAPTION_IMAGES_PER_REQUEST,
     MAX_CAPTION_TIMEOUT_SECONDS,
     CaptionImageRef,
@@ -36,11 +42,18 @@ from media_mcp.contracts.caption import (
     CaptionImageResult,
 )
 from media_mcp.contracts.common import SourceIdentity
+from media_mcp.contracts.detections import NormalizedBox
 from media_mcp.contracts.model_profile import MODEL_PROFILE_NAME_PATTERN
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.inference.client import VISION_CONTRACT_VERSION, HttpInferenceClient
 from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
+from media_mcp.inference.prompts import (
+    DENSE_CAPTION_TEXT,
+    FLORENCE_DENSE_CAPTION_TASK,
+    caption_prompt_profile,
+    vision_family,
+)
 from media_mcp.inference.speed import Observation, SpeedBook, speed_key
 from media_mcp.mcp.server import MODEL_PROFILES_URI, InferenceDependencies, create_server
 from media_mcp.pipelines.caption_image import (
@@ -57,7 +70,9 @@ FIRST_FRAME_NS = 42_033_333_333
 SECOND_FRAME_NS = 42_533_333_333
 FRAME_DURATION_NS = 33_333_333
 VISION_MODEL = "a-vision-model"
-JPEG_BYTES = b"\xff\xd8\xff-a-published-frame"
+#: A real, tiny JPEG, so a region can be cut out of it; a frame's name is appended after its end marker,
+#: which a decoder ignores and a fake gateway reads back.
+JPEG_BYTES = cv2.imencode(".jpg", np.full((36, 64, 3), 128, dtype=np.uint8))[1].tobytes()
 
 
 def _context(tmp_path):
@@ -748,7 +763,9 @@ async def test_the_prompt_a_caller_never_writes_is_what_reaches_the_endpoint(tmp
     sent = json.loads(request.content)
     assert sent["model"] == VISION_MODEL
     (text_part, image_part) = sent["messages"][0]["content"]
-    assert "Describe what is visible" in text_part["text"]
+    # frame-caption-v2, the default, as a model that follows instructions reads it: steady and bounded.
+    assert text_part["text"] == DENSE_CAPTION_TEXT
+    assert (sent["temperature"], sent["max_tokens"]) == (0.0, 320)
     assert image_part["image_url"]["url"].startswith("data:image/jpeg;base64,")
     # No workspace path may travel to another team's service.
     assert str(context.workspace_root) not in request.content.decode()
@@ -946,3 +963,103 @@ def test_a_model_that_cannot_take_the_default_concurrency_gets_its_own() -> None
 
     assert dependencies.concurrency_for("large-model") == 2
     assert dependencies.concurrency_for("image-captioning") == 32
+
+
+def _sent_image(request: httpx2.Request) -> bytes:
+    url = json.loads(request.content)["messages"][0]["content"][1]["image_url"]["url"]
+    return base64.b64decode(url.partition(",")[2])
+
+
+@pytest.mark.anyio
+async def test_florence_is_sent_its_densest_task_token_and_nothing_it_would_ignore(tmp_path) -> None:
+    """Florence-2 reads a task token, not an instruction: v2 sends its densest description task."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    florence = "microsoft/Florence-2-base"
+    gateway = _Gateway(
+        httpx2.Response(200, json=_reply("A rim and a ball.", model=florence)),
+        endpoint=_endpoint(vision_model=florence),
+    )
+
+    result = await _service(context, gateway).caption(_request(context, frame))
+
+    assert result.status == "ok", result.error
+    sent = json.loads(gateway.only_request.content)
+    assert sent["messages"][0]["content"][0]["text"] == FLORENCE_DENSE_CAPTION_TASK
+    assert "temperature" not in sent and "max_tokens" not in sent
+    assert result.execution is not None
+    assert (
+        result.execution.prompt_profile_sha256
+        == caption_prompt_profile(DEFAULT_CAPTION_PROMPT_PROFILE, "florence").sha256
+    )
+
+
+@pytest.mark.anyio
+async def test_a_region_is_cut_out_and_described_rather_than_pointed_at(tmp_path) -> None:
+    """The model sees only the region's pixels, under the whole-image instruction, whatever the model."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    region = NormalizedBox(x_min=0.25, y_min=0.0, x_max=0.75, y_max=0.5)
+    gateway = _Gateway()
+
+    result = await _service(context, gateway).caption(_request(context, frame.model_copy(update={"region": region})))
+
+    assert result.status == "ok", result.error
+    assert json.loads(gateway.only_request.content)["messages"][0]["content"][0]["text"] == DENSE_CAPTION_TEXT
+    sent = cv2.imdecode(np.frombuffer(_sent_image(gateway.only_request), dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert sent is not None
+    assert sent.shape[:2] == (18, 32), "half the 64x36 frame each way"
+    assert result.data is not None and result.data.observations[0].region == region
+
+
+@pytest.mark.anyio
+async def test_the_first_prompt_profile_still_sends_what_it_always_did(tmp_path) -> None:
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    region = NormalizedBox(x_min=0.25, y_min=0.0, x_max=0.75, y_max=0.5)
+    gateway = _Gateway()
+
+    await _service(context, gateway).caption(
+        _request(context, frame.model_copy(update={"region": region}), prompt_profile=FIRST_CAPTION_PROMPT_PROFILE)
+    )
+
+    sent = json.loads(gateway.only_request.content)
+    assert sent["messages"][0]["content"][0]["text"].startswith("Describe what is visible inside the region")
+    assert "temperature" not in sent
+    assert _sent_image(gateway.only_request).startswith(JPEG_BYTES), "v1 sends the whole frame"
+
+
+@pytest.mark.anyio
+async def test_a_reply_in_markdown_is_stored_as_one_plain_paragraph(tmp_path) -> None:
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    reply = "## Scene\n\n- A **red** ball on a court.\n- Two `players` near the rim.\n"
+    gateway = _Gateway(httpx2.Response(200, json=_reply(reply)))
+
+    result = await _service(context, gateway).caption(_request(context, frame))
+
+    assert result.data is not None
+    assert result.data.observations[0].description == "Scene A red ball on a court. Two players near the rim."
+
+
+def test_each_family_has_its_own_checksum_and_the_first_profile_keeps_its_own() -> None:
+    chat = caption_prompt_profile(DEFAULT_CAPTION_PROMPT_PROFILE, "chat")
+    florence = caption_prompt_profile(DEFAULT_CAPTION_PROMPT_PROFILE, "florence")
+    first = caption_prompt_profile(FIRST_CAPTION_PROMPT_PROFILE)
+
+    assert len({chat.sha256, florence.sha256, first.sha256}) == 3
+    # Unchanged from before v2 existed, so a stored v1 caption still names the words that produced it.
+    assert (
+        first.sha256
+        == "sha256:"
+        + sha256(
+            json.dumps(
+                {"region_text": first.region_text, "text": first.text},
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+    )
+    assert vision_family("microsoft/Florence-2-base") == "florence"
+    assert vision_family("Qwen/Qwen3-VL-30B-A3B-Instruct") == "chat"
