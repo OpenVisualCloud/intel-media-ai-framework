@@ -1,6 +1,7 @@
 """The speed estimate behind every hosted call's deadline, and the deadline rule itself."""
 
 import json
+import math
 
 import pytest
 
@@ -205,3 +206,32 @@ def test_non_finite_numbers_in_the_speed_file_are_ignored(tmp_path) -> None:
 
     assert known is not None
     assert known.seconds_for(1) == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_random_measurements_keep_the_estimates_promises(seed: int) -> None:
+    import random  # pylint: disable=import-outside-toplevel  # only these cases draw at random
+
+    rng = random.Random(seed)
+    calls = [
+        Observation(rng.choice([1, 2, 4, 8, 16, 32, 64]), rng.uniform(0.01, 300), finished=rng.random() > 0.2)
+        for _ in range(rng.randint(1, 40))
+    ]
+
+    known = estimate(calls)
+
+    assert known is not None
+    assert math.isfinite(known.overhead_seconds) and known.overhead_seconds >= 0
+    assert math.isfinite(known.seconds_per_unit) and known.seconds_per_unit > 0
+    for call in calls:
+        if not call.finished:
+            assert known.seconds_for(call.units) >= call.seconds * speed.TIMED_OUT_INFLATION - 1e-6
+    finished = [call for call in calls if call.finished]
+    if len(finished) >= 10:
+        fitting = sum(known.seconds_for(call.units) >= call.seconds - 1e-6 for call in finished)
+        assert fitting >= 0.8 * len(finished), f"seed {seed}: only {fitting} of {len(finished)} predicted to fit"
+    for budget in (1.0, 30.0, 600.0):
+        fits = known.units_within(budget)
+        assert fits == 0 or known.seconds_for(fits) <= budget + 1e-6
+        admission = admit(DeadlinePolicy(), known, 16, budget, unit_name="images")
+        assert (admission.refusal is not None) == (known.seconds_for(16) > budget)
