@@ -154,6 +154,7 @@ if [[ ! -f .env ]]; then
   seeded=()
   for name in MEDIA_MCP_INFERENCE_BASE_URL MEDIA_MCP_INFERENCE_API_KEY \
               MEDIA_MCP_INFERENCE_VISION_MODEL MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL \
+              MEDIA_MCP_INFERENCE_VISION_PROFILES MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES \
               MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS LITELLM_BASE_URL LITELLM_API_KEY \
               http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do
     # The shell first, then .env.local — a terminal that never sourced a login profile has neither.

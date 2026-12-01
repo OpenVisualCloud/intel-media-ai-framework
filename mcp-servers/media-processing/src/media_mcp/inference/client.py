@@ -168,6 +168,9 @@ class VisionRequest:
     image_bytes: bytes
     media_type: str
     response_schema: ResponseSchema | None = None
+    #: The model to ask, already resolved from the caller's choice against the endpoint's approved list,
+    #: or `None` for the endpoint's default vision model. Never a caller's raw string.
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +219,8 @@ class TranscriptionRequest:
     #: entirely when absent, because an empty field is a value the model would have to interpret and
     #: detection is what saying nothing is supposed to buy.
     language: str | None = None
+    #: The model to ask, resolved against the endpoint's approved list, or `None` for its default.
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -297,7 +302,7 @@ class HttpInferenceClient:
         payload = _vision_payload(self._endpoint, request)
         response = await self._post(CHAT_COMPLETIONS_PATH, payload, timeout_seconds=timeout_seconds)
         body = _decoded_body(response)
-        model = _reported_model(body, self._endpoint.vision_model)
+        model = _reported_model(body, request.model or self._endpoint.vision_model)
         return VisionResult(
             text=_message_content(body),
             model=model,
@@ -318,7 +323,7 @@ class HttpInferenceClient:
         deadline, and a transport bounded only by the configured per-request timeout would either
         outlive that budget or report a timeout the caller had already given up on.
         """
-        model = self._transcribe_model()
+        model = request.model or self._transcribe_model()
         _require_usable_artifact_id(request.artifact_id)
         _require_usable_duration(request.duration_ns)
         timeout = self._request_timeout(timeout_seconds)
@@ -414,8 +419,7 @@ class HttpInferenceClient:
 
     def _configured_models_absent_from(self, advertised: tuple[str, ...]) -> tuple[str, ...]:
         served = set(advertised)
-        configured = (self._endpoint.vision_model, self._endpoint.transcribe_model)
-        return tuple(name for name in configured if name is not None and name not in served)
+        return tuple(name for name in self._endpoint.configured_models if name not in served)
 
     async def _post(
         self,
@@ -474,7 +478,7 @@ def _authorization_headers(endpoint: InferenceEndpoint) -> dict[str, str]:
 def _vision_payload(endpoint: InferenceEndpoint, request: VisionRequest) -> dict[str, object]:
     encoded = base64.b64encode(request.image_bytes).decode("ascii")
     payload: dict[str, object] = {
-        "model": endpoint.vision_model,
+        "model": request.model or endpoint.vision_model,
         "messages": [
             {
                 "role": "user",

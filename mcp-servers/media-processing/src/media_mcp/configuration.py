@@ -37,6 +37,8 @@ from media_mcp.idempotency.memory import (
 from media_mcp.inference.endpoint import (
     DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_TRANSCRIBE_PROFILE,
+    PROFILE_NAME_PATTERN,
+    HostedModel,
     InferenceEndpoint,
 )
 from media_mcp.pipelines.capacity import DEFAULT_MEDIA_CAPACITY
@@ -61,6 +63,8 @@ INFERENCE_API_KEY = "MEDIA_MCP_INFERENCE_API_KEY"
 INFERENCE_VISION_MODEL = "MEDIA_MCP_INFERENCE_VISION_MODEL"
 INFERENCE_TRANSCRIBE_MODEL = "MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL"
 INFERENCE_TRANSCRIBE_PROFILE = "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE"
+INFERENCE_VISION_PROFILES = "MEDIA_MCP_INFERENCE_VISION_PROFILES"
+INFERENCE_TRANSCRIBE_PROFILES = "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES"
 INFERENCE_TIMEOUT_SECONDS = "MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS"
 TRANSPORT = "MEDIA_MCP_TRANSPORT"
 HTTP_HOST = "MEDIA_MCP_HTTP_HOST"
@@ -315,31 +319,100 @@ def _transcribe_profile(environment: Mapping[str, str]) -> str:
     return value
 
 
+def _model_profiles(environment: Mapping[str, str], name: str) -> tuple[HostedModel, ...]:
+    """Parse one list of selectable models: comma-separated `name=model`, the first being the default.
+
+    Every name is the operator's: nothing here derives one from a model identifier, so a name stays the
+    same across re-installs and a new model cannot be offered until someone names it. Names are checked
+    against `PROFILE_NAME_PATTERN` because they are published in tool descriptions and in every result's
+    lineage; a model identifier is checked only for not being a URL, because the gateway owns its syntax.
+    """
+    raw = (environment.get(name) or "").strip()
+    if not raw:
+        return ()
+    profiles: list[HostedModel] = []
+    for entry in raw.split(","):
+        profile_name, separator, model = (part.strip() for part in entry.strip().partition("="))
+        if not separator or not profile_name or not model:
+            raise ConfigurationError(f"{name} entries must be name=model, separated by commas: {entry.strip()!r}")
+        if not PROFILE_NAME_PATTERN.fullmatch(profile_name):
+            raise ConfigurationError(
+                f"{name} names must be lowercase letters, digits, '.', '_' or '-', at most 64: {profile_name!r}"
+            )
+        if _URL_SCHEME_SEPARATOR in model or "=" in model:
+            raise ConfigurationError(f"{name} must name a model the gateway serves, never a URL: {model!r}")
+        if any(profile.name == profile_name for profile in profiles):
+            raise ConfigurationError(f"{name} names {profile_name!r} twice")
+        profiles.append(HostedModel(profile_name, model))
+    return tuple(profiles)
+
+
+def _default_model(environment: Mapping[str, str], profiles: tuple[HostedModel, ...], single: str) -> str | None:
+    """The capability's default model: the first listed profile's, or the single-model setting's.
+
+    Both may be set, so an installer can keep writing the single-model setting for older readers, but only
+    when they agree: a single model that differs from the first listed one leaves two answers to "which
+    model answers when the caller names none", and the server would silently pick one.
+    """
+    configured = (environment.get(single) or "").strip() or None
+    if not profiles:
+        return configured
+    if configured is not None and configured != profiles[0].model:
+        raise ConfigurationError(
+            f"{single} must be empty or the first model of the list ({profiles[0].model!r}), not {configured!r}"
+        )
+    return profiles[0].model
+
+
 def _inference_endpoint(environment: Mapping[str, str]) -> InferenceEndpoint | None:
     """Resolve the endpoint, or None where this deployment serves no hosted model.
 
-    The base URL and the vision model are required together for the same reason the model profile's
+    The base URL and a vision model are required together for the same reason the model profile's
     two settings are: a half-configured endpoint would defer its failure to the first tool call, where
-    it reads like a model outage rather than the operator error it is. The transcription model is
-    genuinely optional, because a gateway may not serve speech at all.
+    it reads like a model outage rather than the operator error it is. Speech is genuinely optional,
+    because a gateway may not serve it at all.
+
+    A vision model comes from `INFERENCE_VISION_MODEL` or from the list `INFERENCE_VISION_PROFILES`, and
+    speech likewise. A list names every model a caller may choose; the single setting is the one-model
+    deployment that predates the lists, and keeps its lineage exactly.
     """
     configured = [
         name
-        for name in (INFERENCE_BASE_URL, INFERENCE_VISION_MODEL, INFERENCE_TRANSCRIBE_MODEL)
-        if environment.get(name)
+        for name in (
+            INFERENCE_BASE_URL,
+            INFERENCE_VISION_MODEL,
+            INFERENCE_VISION_PROFILES,
+            INFERENCE_TRANSCRIBE_MODEL,
+            INFERENCE_TRANSCRIBE_PROFILES,
+        )
+        if (environment.get(name) or "").strip()
     ]
     if not configured:
         return None
-    for required in (INFERENCE_BASE_URL, INFERENCE_VISION_MODEL):
-        if not environment.get(required):
-            raise ConfigurationError(f"{required} must be configured alongside {', '.join(configured)}")
+    vision_profiles = _model_profiles(environment, INFERENCE_VISION_PROFILES)
+    transcribe_profiles = _model_profiles(environment, INFERENCE_TRANSCRIBE_PROFILES)
+    vision_model = _default_model(environment, vision_profiles, INFERENCE_VISION_MODEL)
+    if not (environment.get(INFERENCE_BASE_URL) or "").strip():
+        raise ConfigurationError(f"{INFERENCE_BASE_URL} must be configured alongside {', '.join(configured)}")
+    if vision_model is None:
+        raise ConfigurationError(
+            f"{INFERENCE_VISION_MODEL} or {INFERENCE_VISION_PROFILES} must be configured alongside "
+            f"{', '.join(configured)}"
+        )
+    if transcribe_profiles and (environment.get(INFERENCE_TRANSCRIBE_PROFILE) or "").strip():
+        raise ConfigurationError(
+            f"{INFERENCE_TRANSCRIBE_PROFILE} names the single speech model; with {INFERENCE_TRANSCRIBE_PROFILES} "
+            "each model is named in the list, so leave it empty"
+        )
     return InferenceEndpoint(
         base_url=_inference_base_url(environment),
         api_key=environment.get(INFERENCE_API_KEY) or None,
-        vision_model=environment[INFERENCE_VISION_MODEL],
-        transcribe_model=environment.get(INFERENCE_TRANSCRIBE_MODEL) or None,
+        vision_model=vision_model,
+        transcribe_model=_default_model(environment, transcribe_profiles, INFERENCE_TRANSCRIBE_MODEL),
         transcribe_profile=_transcribe_profile(environment),
         timeout_seconds=(_positive_number(environment, INFERENCE_TIMEOUT_SECONDS) or DEFAULT_TIMEOUT_SECONDS),
+        vision_profiles=vision_profiles,
+        transcribe_profiles=transcribe_profiles,
     )
 
 

@@ -20,6 +20,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from mcp.client import Client
+from mcp.types import TextResourceContents
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import ArtifactPublication, WorkspaceArtifactStore
@@ -34,11 +35,12 @@ from media_mcp.contracts.caption import (
     CaptionImageResult,
 )
 from media_mcp.contracts.common import SourceIdentity
+from media_mcp.contracts.model_profile import MODEL_PROFILE_NAME_PATTERN
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.inference.client import VISION_CONTRACT_VERSION, HttpInferenceClient
-from media_mcp.inference.endpoint import InferenceEndpoint
-from media_mcp.mcp.server import InferenceDependencies, create_server
+from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
+from media_mcp.mcp.server import MODEL_PROFILES_URI, InferenceDependencies, create_server
 from media_mcp.pipelines.caption_image import (
     MODEL_PROFILE,
     TOOL_CONTRACT,
@@ -226,8 +228,13 @@ async def test_caption_image_is_discoverable_and_its_schema_is_honest(tmp_path) 
         definitions["CaptionImageRef"]["properties"]["artifact_uri"]["pattern"]
         == r"^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$"
     )
-    # There is no prompt argument, only an alias: raw text must not be reachable through the schema.
-    assert set(definitions["CaptionImageOptions"]["properties"]) == {"prompt_profile"}
+    # There is no prompt argument, only an alias: raw text must not be reachable through the schema. The
+    # model is chosen the same way, by a name the operator configured, never a raw identifier or a URL.
+    options = definitions["CaptionImageOptions"]["properties"]
+    assert set(options) == {"prompt_profile", "model_profile"}
+    assert options["model_profile"]["anyOf"][0]["pattern"] == MODEL_PROFILE_NAME_PATTERN
+    assert "model_profile" not in definitions["CaptionImageOptions"].get("required", [])
+    assert "Models offered as options.model_profile: image-captioning (default)." in (advertised.description or "")
 
 
 @pytest.mark.anyio
@@ -744,3 +751,110 @@ async def test_the_prompt_a_caller_never_writes_is_what_reaches_the_endpoint(tmp
     assert image_part["image_url"]["url"].startswith("data:image/jpeg;base64,")
     # No workspace path may travel to another team's service.
     assert str(context.workspace_root) not in request.content.decode()
+
+
+#: Two selectable vision models, as an installer configures them: the first is the default.
+LARGER_VISION_MODEL = "a-larger-vision-model"
+TWO_VISION_MODELS = (
+    HostedModel("fast-captions", VISION_MODEL),
+    HostedModel("dense-captions", LARGER_VISION_MODEL),
+)
+
+
+def _two_model_gateway(*responses: httpx2.Response) -> _Gateway:
+    return _Gateway(*responses, endpoint=_endpoint(vision_profiles=TWO_VISION_MODELS))
+
+
+@pytest.mark.anyio
+async def test_a_chosen_vision_model_is_the_one_asked_and_the_one_lineage_names(tmp_path) -> None:
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway(httpx2.Response(200, json=_reply("A rim.", model=LARGER_VISION_MODEL)))
+
+    result = await _service(context, gateway).caption(_request(context, frame, model_profile="dense-captions"))
+
+    assert result.status == "ok", result.error
+    assert json.loads(gateway.only_request.content)["model"] == LARGER_VISION_MODEL
+    assert result.execution is not None
+    assert result.execution.model_profile == "dense-captions"
+    assert result.execution.model == LARGER_VISION_MODEL
+
+
+@pytest.mark.anyio
+async def test_naming_no_vision_model_asks_the_first_listed_one(tmp_path) -> None:
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+
+    result = await _service(context, gateway).caption(_request(context, frame))
+
+    assert result.status == "ok", result.error
+    assert json.loads(gateway.only_request.content)["model"] == VISION_MODEL
+    assert result.execution is not None
+    assert result.execution.model_profile == "fast-captions"
+
+
+@pytest.mark.anyio
+async def test_a_vision_model_the_deployment_does_not_offer_is_refused_before_a_client_exists(
+    tmp_path,
+) -> None:
+    """The caller learns the names that would have worked, and nothing was sent anywhere."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+
+    result = await _service(context, gateway).caption(_request(context, frame, model_profile="another-model"))
+
+    assert result.status == "error"
+    assert result.error is not None
+    assert result.error.code == "ANALYSIS_PROFILE_UNSUPPORTED"
+    assert result.error.retryable is False
+    assert "fast-captions, dense-captions" in result.error.message
+    assert gateway.clients_opened == 0
+    assert result.execution is None
+
+
+@pytest.mark.anyio
+async def test_the_same_key_with_another_vision_model_is_a_conflict_not_a_replay(tmp_path) -> None:
+    """A retry must never return a description another model wrote."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    service = _service(context, _two_model_gateway())
+
+    first = await service.caption(_request(context, frame, key="same-key", model_profile="fast-captions"))
+    second = await service.caption(_request(context, frame, key="same-key", model_profile="dense-captions"))
+
+    assert first.status == "ok", first.error
+    assert second.status == "error"
+    assert second.error is not None
+    assert second.error.code == "IDEMPOTENCY_CONFLICT"
+
+
+@pytest.mark.anyio
+async def test_the_offered_vision_models_are_named_in_the_description_and_the_resource(tmp_path) -> None:
+    """The description is what an agent reads; the resource is what a UI reads to offer a choice."""
+    context = _context(tmp_path)
+
+    async with Client(_server(context, _two_model_gateway()), mode=PROTOCOL_VERSION) as client:
+        listing = await client.list_tools()
+        resources = await client.list_resources()
+        read = await client.read_resource(MODEL_PROFILES_URI)
+
+    description = {tool.name: tool for tool in listing.tools}["caption_image"].description or ""
+    assert "Models offered as options.model_profile: fast-captions (default), dense-captions." in description
+    assert [str(resource.uri) for resource in resources.resources] == [MODEL_PROFILES_URI]
+    contents = read.contents[0]
+    assert isinstance(contents, TextResourceContents)
+    document = json.loads(contents.text)
+    assert document == {
+        "caption_image": {
+            "default": "fast-captions",
+            "profiles": [
+                {"name": "fast-captions", "model": VISION_MODEL, "default": True},
+                {"name": "dense-captions", "model": LARGER_VISION_MODEL, "default": False},
+            ],
+        }
+    }
+    # Choosing a model is all the resource is for: nothing about where the gateway is or how to reach it.
+    assert "gateway.invalid" not in contents.text
+    assert "secret-key" not in contents.text

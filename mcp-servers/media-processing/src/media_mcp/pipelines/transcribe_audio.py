@@ -59,7 +59,7 @@ from media_mcp.inference.client import (
     TranscriptionRequest,
     TranscriptionResult,
 )
-from media_mcp.inference.endpoint import InferenceEndpoint
+from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint, ModelProfileUnsupported
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.operation import (
     MediaOperationCancelled,
@@ -123,6 +123,7 @@ class _Run:
     """Everything one call carries once the audio is verified, so stages pass a value not a list."""
 
     request: TranscribeAudioRequest
+    model: HostedModel
     audio: ArtifactRef
     audio_bytes: bytes
     source: SourceIdentity
@@ -205,17 +206,21 @@ class TranscribeAudioService:
         self._artifact_store = artifact_store
         self._idempotency_repository = idempotency_repository
         self._capacity = MediaOperationCapacity(MAX_CONCURRENT_TRANSCRIPTIONS)
-        model = transcription.endpoint.transcribe_model
-        if model is None:
+        if transcription.endpoint.transcribe_model is None:
             # Misconfiguration fails at construction, never at the first call: the registration gate
             # already declines to advertise this tool without a speech model, so reaching here without
             # one is our own wiring defect and there is no runtime "tool unavailable" path to take.
             raise ValueError("transcribe_audio requires a configured transcription model")
-        self._model = model
 
     async def transcribe(self, request: TranscribeAudioRequest) -> TranscriptResult:
         started_ns = monotonic_ns()
-        lineage = self._lineage()
+        try:
+            model = self._transcription.endpoint.transcribe_for(request.options.model_profile)
+        except ModelProfileUnsupported as error:
+            # Refused before any reservation and with no lineage: a name this deployment does not offer
+            # resolves to no model a lineage could truthfully name.
+            return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.inference_stage(error))
+        lineage = self._lineage(model)
 
         def error_result(operation_id: str, failure: OperationFailure) -> TranscriptResult:
             return self._error_result(operation_id, lineage, started_ns, failure)
@@ -234,7 +239,7 @@ class TranscribeAudioService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(request, operation_id, lineage, started_ns),
+            execute=lambda operation_id: self._execute(request, model, operation_id, lineage, started_ns),
             error_result=error_result,
             # This operation owns no pipeline, so it has no cancellation of its own to name. The base
             # is passed because the protocol requires a type; a caller's cancel is handled by the
@@ -245,6 +250,7 @@ class TranscribeAudioService:
     async def _execute(
         self,
         request: TranscribeAudioRequest,
+        model: HostedModel,
         operation_id: str,
         lineage: ExternalExecutionLineage,
         started_ns: int,
@@ -263,6 +269,7 @@ class TranscribeAudioService:
                     verified = resolved
                     run = _Run(
                         request=request,
+                        model=model,
                         audio=resolved.reference,
                         audio_bytes=await self._verified_audio(resolved),
                         source=resolved.provenance.source,
@@ -339,6 +346,7 @@ class TranscribeAudioService:
                         audio_bytes=run.audio_bytes,
                         duration_ns=duration_ns,
                         language=run.request.options.language,
+                        model=run.model.model,
                         # The part's media type is left at the client's default rather than echoed
                         # from the record. `audio/wav` is the exact value the real gateway was
                         # measured accepting, and the format gate above has already established that
@@ -445,7 +453,8 @@ class TranscribeAudioService:
         }
         return sha256(_canonical(payload)).hexdigest()
 
-    def _lineage(self) -> ExternalExecutionLineage:
+    @staticmethod
+    def _lineage(model: HostedModel) -> ExternalExecutionLineage:
         """Built before the first possible failure, so even the earliest error carries it.
 
         The model here is the configured one, because an error result exists for calls that never read
@@ -458,9 +467,9 @@ class TranscribeAudioService:
         return ExternalExecutionLineage(
             contract_version=TRANSCRIPTION_CONTRACT_VERSION,
             tool_contract=TOOL_CONTRACT,
-            model=self._model,
+            model=model.model,
             model_revision=None,
-            model_profile=self._transcription.endpoint.transcribe_profile,
+            model_profile=model.name,
             configuration=CONFIGURATION,
             reproducibility="model_bound",
         )
@@ -473,7 +482,7 @@ class TranscribeAudioService:
     @staticmethod
     def _error_result(
         operation_id: str,
-        lineage: ExternalExecutionLineage,
+        lineage: ExternalExecutionLineage | None,
         started_ns: int,
         failure: OperationFailure,
         verified: ResolvedArtifact | None = None,

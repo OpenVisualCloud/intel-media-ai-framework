@@ -42,6 +42,7 @@ from media_mcp.contracts.common import (
 )
 from media_mcp.contracts.detections import DetectionImageRef, NormalizedBox
 from media_mcp.contracts.frames import FrameEvidence
+from media_mcp.contracts.model_profile import model_profile_field
 
 #: RFC 2045 (and RFC 7230) `token`: one or more of the characters a MIME type or parameter may use.
 _MIME_TCHARS = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
@@ -213,6 +214,7 @@ class CaptionImageOptions(ContractModel):
             "exact text come back in the result's lineage."
         ),
     )
+    model_profile: str | None = model_profile_field("vision")
 
 
 class CaptionImageExecution(ContractModel):
@@ -402,8 +404,9 @@ class VisualExecutionLineage(ContractModel):
     model_profile: str = Field(
         min_length=1,
         description=(
-            "The capability alias that was asked for, such as image-captioning. A capability name, "
-            "never a URL and never a raw model identifier, which is reported above as what answered."
+            "The model profile that was asked for, by the name this deployment gives it, such as "
+            "image-captioning. Never a URL and never a raw model identifier, which is reported above as "
+            "what answered."
         ),
     )
     prompt_profile: str = Field(

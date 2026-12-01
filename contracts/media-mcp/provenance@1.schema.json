@@ -91,7 +91,7 @@
           "type": "string"
         },
         "model_profile": {
-          "description": "The capability alias this deployment resolved, from operator configuration. A capability name, never a URL and never a raw model identifier.",
+          "description": "The model profile this call used, by the name this deployment gives it, such as speech-to-text. Never a URL and never a raw model identifier.",
           "minLength": 1,
           "title": "Model Profile",
           "type": "string"
@@ -248,7 +248,7 @@
           "type": "string"
         },
         "model_profile": {
-          "description": "The capability alias that was asked for, such as image-captioning. A capability name, never a URL and never a raw model identifier, which is reported above as what answered.",
+          "description": "The model profile that was asked for, by the name this deployment gives it, such as image-captioning. Never a URL and never a raw model identifier, which is reported above as what answered.",
           "minLength": 1,
           "title": "Model Profile",
           "type": "string"

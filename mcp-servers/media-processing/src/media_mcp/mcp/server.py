@@ -1,4 +1,5 @@
 # pylint: disable=too-many-lines  # every tool's registration, in one factory
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TypeVar, cast
@@ -88,6 +89,7 @@ from media_mcp.contracts.transcript import (
 from media_mcp.contracts.workspace import ListWorkspaceInputsResult
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository
+from media_mcp.inference.endpoint import HostedModel
 from media_mcp.pipelines.audio import AudioExtractor
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.caption_image import CaptionDependencies, CaptionImageService
@@ -986,10 +988,10 @@ def _register_transcribe_audio(
             "artifact is the range: to transcribe part of a video, extract that part first. Segments "
             "come back ordered and non-overlapping in source nanoseconds, each citing the audio "
             "artifact, and audio with no speech is a successful empty transcript rather than a "
-            "failure. Which model answers is operator configuration and is reported in the result; "
-            "there is no model argument, no prompt, and no speaker labels. A transcript too large "
-            "for one response is refused rather than shortened. Optionally publishes a WebVTT "
-            "sidecar; the inline segments stay authoritative."
+            "failure. The operator decides which models are offered; there is no prompt and no "
+            "speaker labels. A transcript too large for one response is refused rather than "
+            "shortened. Optionally publishes a WebVTT sidecar; the inline segments stay authoritative. "
+            + _offered_models(transcription.endpoint.transcribe_choices)
         ),
         annotations=ToolAnnotations(
             # Publishes a subtitle artifact when asked, so it is not read-only.
@@ -1065,8 +1067,7 @@ def _register_caption_image(
             "stays in place so your indexes still line up. A deadline or a cancellation loses the "
             "whole batch including descriptions already paid for, so batch in the tens rather than at "
             "the ceiling. The prompt is chosen from an approved profile by alias and no raw prompt "
-            "text is accepted; which model answers is operator configuration and is reported in the "
-            "result. It publishes nothing."
+            "text is accepted. It publishes nothing. " + _offered_models(caption.endpoint.vision_choices)
         ),
         annotations=ToolAnnotations(
             # It publishes nothing and changes nothing in the workspace: it reads artifacts and
@@ -1080,6 +1081,66 @@ def _register_caption_image(
         ),
         structured_output=True,
     )
+
+
+def _offered_models(choices: tuple[HostedModel, ...]) -> str:
+    """The sentence naming the models a hosted-model tool offers, built from configuration at startup.
+
+    In the tool description because that is the one text every client shows a calling model: a client
+    may drop a schema's `enum` (Langflow does), but it keeps descriptions. Names only, never the model
+    identifiers, which the `media://inference/profiles` resource lists for a UI.
+    """
+    names = [f"{choice.name} (default)" if index == 0 else choice.name for index, choice in enumerate(choices)]
+    return f"Models offered as options.model_profile: {', '.join(names)}."
+
+
+#: The resource a UI reads to offer a model choice. Static, read-only, and served on the MCP endpoint,
+#: so it is behind the same host and origin checks as the tools rather than on a route of its own.
+MODEL_PROFILES_URI = "media://inference/profiles"
+
+
+def _register_model_profiles(
+    server: MCPServer,
+    *,
+    caption: CaptionDependencies | None,
+    transcription: TranscriptionDependencies | None,
+) -> None:
+    """Publish which models each hosted-model tool offers, where at least one such tool is registered.
+
+    Each entry gives the name a caller passes as `options.model_profile`, the model identifier the
+    gateway serves under it (already reported in every result's lineage), and which one is the default.
+    Nothing else: no gateway address, no key, nothing a caller could use beyond choosing a name.
+    """
+    offered: dict[str, tuple[HostedModel, ...]] = {}
+    if caption is not None:
+        offered["caption_image"] = caption.endpoint.vision_choices
+    if transcription is not None and transcription.endpoint.transcribe_choices:
+        offered["transcribe_audio"] = transcription.endpoint.transcribe_choices
+    if not offered:
+        return
+    document = {
+        tool: {
+            "default": choices[0].name,
+            "profiles": [
+                {"name": choice.name, "model": choice.model, "default": index == 0}
+                for index, choice in enumerate(choices)
+            ],
+        }
+        for tool, choices in offered.items()
+    }
+
+    @server.resource(
+        MODEL_PROFILES_URI,
+        name="model-profiles",
+        title="Models each tool offers",
+        description=(
+            "The models caption_image and transcribe_audio offer, by the name a caller passes as "
+            "options.model_profile, each with the model identifier it resolves to and which is the default."
+        ),
+        mime_type="application/json",
+    )
+    def model_profiles() -> str:
+        return json.dumps(document, sort_keys=True)
 
 
 def create_server(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
@@ -1208,4 +1269,10 @@ def create_server(  # pylint: disable=too-many-arguments  # keyword-only collabo
         idempotency_repository=idempotency_repository,
         caption=inference_dependencies.caption,
     )
+    if execution_context is not None:
+        _register_model_profiles(
+            server,
+            caption=inference_dependencies.caption,
+            transcription=inference_dependencies.transcription,
+        )
     return server

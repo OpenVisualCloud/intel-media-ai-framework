@@ -52,7 +52,10 @@ offer that tool at all — [Installing an Analysis Profile](analysis-profiles.md
 `caption_image` needs an inference endpoint — a base URL and a vision model,
 which the configuration boundary requires together; and `transcribe_audio` needs that endpoint to serve a
 **speech** model as well, so a deployment pointed at a gateway that serves only vision offers descriptions
-and no transcription.
+and no transcription. Where the operator deployed several speech or vision models, both tools take
+`options.model_profile` to choose one by name; each tool's description lists the names, and the
+`media://inference/profiles` resource lists them with the model each resolves to. Leaving it out uses the
+first, and the result's `execution.model_profile` and `execution.model` always say which answered.
 
 ## Six Ideas You Need First
 
@@ -919,10 +922,10 @@ original video's timeline — you never add an offset. It takes the artifact ext
 not a source, and it needs no range because the artifact is the range: to transcribe part of a
 video, extract that part first. Segments come back ordered and non-overlapping in source
 nanoseconds, each citing the audio artifact, and audio with no speech is a successful empty
-transcript rather than a failure. Which model answers is operator configuration and is reported in
-the result; there is no model argument, no prompt, and no speaker labels. A transcript too large for
-one response is refused rather than shortened. Optionally publishes a WebVTT sidecar; the inline
-segments stay authoritative.
+transcript rather than a failure. The operator decides which models are offered; there is no prompt
+and no speaker labels. A transcript too large for one response is refused rather than shortened.
+Optionally publishes a WebVTT sidecar; the inline segments stay authoritative. Models offered as
+options.model_profile: speech-to-text (default).
 
 #### Pass
 
@@ -948,6 +951,11 @@ segments stay authoritative.
   alongside the inline segments, for a player that wants to display captions. **The inline segments
   remain authoritative**: the sidecar is derived from them, carries the same source times at
   millisecond precision, and is regenerable at any time. (boolean, optional, default `false`)
+- `options.model_profile`: Which speech model answers, by the name this deployment gives it; this
+  tool's description lists the names it offers. Omit for the default. A name outside that list is
+  refused with ANALYSIS_PROFILE_UNSUPPORTED before any model is called, and the result's execution
+  lineage reports the name used and the model that answered. (string | null, optional, default
+  `null`)
 - `execution`: The deadline for one transcription. (object, optional)
 - `execution.timeout_seconds`: Give up after this many seconds and return DEADLINE_EXCEEDED. Capped
   at 120, which is the bound this deployment holds a hosted model call to; the operator's own
@@ -1031,8 +1039,8 @@ segments stay authoritative.
   this on every vector row**: a revision change invalidates the embedding. Null is reported rather
   than a synthesized value, because a made-up revision is worse than an absent one for exactly the
   consumer who keys re-embedding on it. (string | null, required)
-- `execution.model_profile`: The capability alias this deployment resolved, from operator
-  configuration. A capability name, never a URL and never a raw model identifier. (string, required)
+- `execution.model_profile`: The model profile this call used, by the name this deployment gives it,
+  such as speech-to-text. Never a URL and never a raw model identifier. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified for support rather
   than for branching. (string, required)
 - `execution.reproducibility`: Always "model_bound". **Never cache this answer as ground truth about
@@ -1051,8 +1059,8 @@ the one tool here that can return partial**: when some images are described and 
 result carries both the descriptions and an error, and each entry says which of the two it is — a
 failed entry stays in place so your indexes still line up. A deadline or a cancellation loses the
 whole batch including descriptions already paid for, so batch in the tens rather than at the
-ceiling. The prompt is chosen from an approved profile by alias and no raw prompt text is accepted;
-which model answers is operator configuration and is reported in the result. It publishes nothing.
+ceiling. The prompt is chosen from an approved profile by alias and no raw prompt text is accepted.
+It publishes nothing. Models offered as options.model_profile: image-captioning (default).
 
 #### Pass
 
@@ -1086,6 +1094,11 @@ which model answers is operator configuration and is reported in the result. It 
   accepted** — a caller-supplied prompt would make the result unreproducible and would put prompt
   injection inside a governed tool. The alias, its version, and the checksum of the exact text come
   back in the result's lineage. (string, optional, default `"frame-caption-v1"`)
+- `options.model_profile`: Which vision model answers, by the name this deployment gives it; this
+  tool's description lists the names it offers. Omit for the default. A name outside that list is
+  refused with ANALYSIS_PROFILE_UNSUPPORTED before any model is called, and the result's execution
+  lineage reports the name used and the model that answered. (string | null, optional, default
+  `null`)
 - `execution`: The deadline for one batch. (object, optional)
 - `execution.timeout_seconds`: Give up after this many seconds and return DEADLINE_EXCEEDED. Capped
   at 300, and **worth setting deliberately, because cost tracks the batch size**: at roughly 3.4
@@ -1152,9 +1165,9 @@ which model answers is operator configuration and is reported in the result. It 
   row**: a revision change invalidates an embedding. As fine as the reply allows, which on a route
   reporting no build identity is the model identity itself — never a synthesized placeholder.
   (string, required)
-- `execution.model_profile`: The capability alias that was asked for, such as image-captioning. A
-  capability name, never a URL and never a raw model identifier, which is reported above as what
-  answered. (string, required)
+- `execution.model_profile`: The model profile that was asked for, by the name this deployment gives
+  it, such as image-captioning. Never a URL and never a raw model identifier, which is reported
+  above as what answered. (string, required)
 - `execution.prompt_profile`: The approved prompt alias used, which applied to every image in the
   call. No raw prompt text is ever accepted, so this plus the version and checksum below is the
   whole record of what the model was asked. (string, required)

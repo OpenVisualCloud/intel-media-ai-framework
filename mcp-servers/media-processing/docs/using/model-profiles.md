@@ -262,7 +262,7 @@ document at the same path.
 | `run_frame_ocr` | an operator profile with role `text_recognition`, recorded with its model-proc (`--model-proc`), which carries the alphabet |
 | `track_objects` | an operator profile for `pose_estimation` and one for `person_reidentification`; a caller names both, and either may be committed |
 | `detect_video_events`, through `examples/cooccurrence` | `MEDIA_MCP_EXAMPLE_DETECTION_PROFILE=<id>@<version>` names any installed detection profile, an operator's included. The analysis identifier becomes `example-cooccurrence+<id>@<version>`, because an event's lineage names no model; the default `coco-detection-v1@1` keeps `example-cooccurrence` |
-| `caption_image`, and `transcribe_audio` on the endpoint | `MEDIA_MCP_INFERENCE_VISION_MODEL` and `MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL` select the hosted model; nothing local is involved |
+| `caption_image`, and `transcribe_audio` on the endpoint | `MEDIA_MCP_INFERENCE_VISION_MODEL` and `MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL` select the default hosted model, and `_VISION_PROFILES` and `_TRANSCRIBE_PROFILES` list the ones a caller may choose instead ([Setup](setup.md)); nothing local is involved |
 
 Each tool takes only models it can read, and checks that on every call, for an operator profile exactly
 as for a committed one. `run_frame_ocr` needs a static input and a PaddleOCR-style CTC alphabet in the

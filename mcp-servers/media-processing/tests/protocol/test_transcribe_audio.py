@@ -24,6 +24,7 @@ import pytest
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from mcp.client import Client
+from mcp.types import TextResourceContents
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import (
@@ -43,8 +44,8 @@ from media_mcp.contracts.transcript import (
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.inference.client import HttpInferenceClient
-from media_mcp.inference.endpoint import InferenceEndpoint
-from media_mcp.mcp.server import InferenceDependencies, create_server
+from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
+from media_mcp.mcp.server import MODEL_PROFILES_URI, InferenceDependencies, create_server
 from media_mcp.pipelines.transcribe_audio import (
     CONFIGURATION,
     TOOL_CONTRACT,
@@ -1221,3 +1222,119 @@ async def test_the_sidecar_and_its_provenance_are_recorded_together(tmp_path) ->
     assert provenance["source"]["source_id"] == _source().source_id
     assert provenance["source_range"]["start_ns"] == AUDIO_START_NS
     assert provenance["sha256"] == sidecar.sha256
+
+
+#: Two selectable speech models, as an installer configures them: the first is the default.
+SMALLER_SPEECH_MODEL = "a-smaller-speech-model"
+TWO_SPEECH_MODELS = (
+    HostedModel("accurate-speech", SPEECH_MODEL),
+    HostedModel("quick-speech", SMALLER_SPEECH_MODEL),
+)
+
+
+def _two_model_gateway(*responses: httpx2.Response) -> _Gateway:
+    return _Gateway(*responses, endpoint=_endpoint(transcribe_profiles=TWO_SPEECH_MODELS))
+
+
+def _model_field(request: httpx2.Request) -> bytes:
+    """The value of the multipart `model` field, which is how the transcription route names the model."""
+    _, _, after = request.content.partition(b'name="model"\r\n\r\n')
+    return after.partition(b"\r\n")[0]
+
+
+@pytest.mark.anyio
+async def test_a_chosen_speech_model_is_the_one_asked_and_the_one_lineage_names(tmp_path) -> None:
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+
+    result = await _service(context, gateway).transcribe(_request(context, audio, model_profile="quick-speech"))
+
+    assert result.status == "ok", result.error
+    assert _model_field(gateway.only_request) == SMALLER_SPEECH_MODEL.encode()
+    assert result.execution is not None
+    assert result.execution.model_profile == "quick-speech"
+    assert result.execution.model == SMALLER_SPEECH_MODEL
+
+
+@pytest.mark.anyio
+async def test_naming_no_speech_model_asks_the_first_listed_one(tmp_path) -> None:
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+
+    result = await _service(context, gateway).transcribe(_request(context, audio))
+
+    assert result.status == "ok", result.error
+    assert _model_field(gateway.only_request) == SPEECH_MODEL.encode()
+    assert result.execution is not None
+    assert result.execution.model_profile == "accurate-speech"
+
+
+@pytest.mark.anyio
+async def test_a_single_configured_speech_model_keeps_its_alias_in_lineage(tmp_path) -> None:
+    """A deployment that lists no models keeps exactly the lineage it reported before lists existed."""
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    gateway = _Gateway()
+
+    result = await _service(context, gateway).transcribe(_request(context, audio))
+
+    assert result.status == "ok", result.error
+    assert result.execution is not None
+    assert (result.execution.model_profile, result.execution.model) == (PROFILE_ALIAS, SPEECH_MODEL)
+
+
+@pytest.mark.anyio
+async def test_a_speech_model_the_deployment_does_not_offer_is_refused_before_a_client_exists(
+    tmp_path,
+) -> None:
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+
+    result = await _service(context, gateway).transcribe(_request(context, audio, model_profile="another-model"))
+
+    assert result.status == "error"
+    assert result.error is not None
+    assert result.error.code == "ANALYSIS_PROFILE_UNSUPPORTED"
+    assert result.error.retryable is False
+    assert "accurate-speech, quick-speech" in result.error.message
+    assert gateway.clients_opened == 0
+    assert result.execution is None
+
+
+@pytest.mark.anyio
+async def test_the_same_key_with_another_speech_model_is_a_conflict_not_a_replay(tmp_path) -> None:
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    service = _service(context, _two_model_gateway())
+
+    first = await service.transcribe(_request(context, audio, "same-key", model_profile="accurate-speech"))
+    second = await service.transcribe(_request(context, audio, "same-key", model_profile="quick-speech"))
+
+    assert first.status == "ok", first.error
+    assert second.status == "error"
+    assert second.error is not None
+    assert second.error.code == "IDEMPOTENCY_CONFLICT"
+
+
+@pytest.mark.anyio
+async def test_the_offered_speech_models_are_named_in_the_description_and_the_resource(tmp_path) -> None:
+    context = _context(tmp_path)
+
+    async with Client(_server(context, _two_model_gateway()), mode=PROTOCOL_VERSION) as client:
+        listing = await client.list_tools()
+        read = await client.read_resource(MODEL_PROFILES_URI)
+
+    description = {tool.name: tool for tool in listing.tools}["transcribe_audio"].description or ""
+    assert "Models offered as options.model_profile: accurate-speech (default), quick-speech." in description
+    contents = read.contents[0]
+    assert isinstance(contents, TextResourceContents)
+    assert json.loads(contents.text)["transcribe_audio"] == {
+        "default": "accurate-speech",
+        "profiles": [
+            {"name": "accurate-speech", "model": SPEECH_MODEL, "default": True},
+            {"name": "quick-speech", "model": SMALLER_SPEECH_MODEL, "default": False},
+        ],
+    }

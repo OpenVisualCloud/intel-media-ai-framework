@@ -5,7 +5,13 @@ import pytest
 
 from media_mcp.configuration import ConfigurationError, ServerConfiguration
 from media_mcp.idempotency.memory import DEFAULT_MAX_TERMINAL_RECORDS
-from media_mcp.inference.endpoint import DEFAULT_TRANSCRIBE_PROFILE
+from media_mcp.inference.endpoint import (
+    DEFAULT_TRANSCRIBE_PROFILE,
+    DEFAULT_VISION_PROFILE,
+    HostedModel,
+    InferenceEndpoint,
+    ModelProfileUnsupported,
+)
 from media_mcp.pipelines.models import profiles_directory
 
 
@@ -702,3 +708,133 @@ def test_an_explicit_allowed_host_list_still_wins_over_the_default(tmp_path) -> 
     )
 
     assert configuration.http.allowed_hosts == ("only.example:8765",)
+
+
+def _endpoint_from(tmp_path: Path, **settings: str):
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir()
+    return ServerConfiguration.from_environment(
+        _environment(workspace_root, MEDIA_MCP_INFERENCE_BASE_URL="https://gateway.invalid/v1", **settings)
+    ).inference_endpoint
+
+
+def test_configuration_reads_the_models_a_caller_may_choose_in_order(tmp_path: Path) -> None:
+    endpoint = _endpoint_from(
+        tmp_path,
+        MEDIA_MCP_INFERENCE_VISION_PROFILES="florence2-base=microsoft/Florence-2-base, qwen3-vl=Qwen/Qwen3-VL",
+        MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES=(
+            "whisper-large-v3=openai/whisper-large-v3,whisper-small=openai/whisper-small"
+        ),
+    )
+
+    assert endpoint is not None
+    assert endpoint.vision_choices == (
+        HostedModel("florence2-base", "microsoft/Florence-2-base"),
+        HostedModel("qwen3-vl", "Qwen/Qwen3-VL"),
+    )
+    assert [choice.name for choice in endpoint.transcribe_choices] == ["whisper-large-v3", "whisper-small"]
+    # The first listed model is each capability's default, which every older reader still finds here.
+    assert endpoint.vision_model == "microsoft/Florence-2-base"
+    assert endpoint.transcribe_model == "openai/whisper-large-v3"
+    assert endpoint.configured_models == (
+        "microsoft/Florence-2-base",
+        "Qwen/Qwen3-VL",
+        "openai/whisper-large-v3",
+        "openai/whisper-small",
+    )
+
+
+def test_configuration_offers_a_single_model_under_its_existing_name(tmp_path: Path) -> None:
+    """A deployment that lists no models keeps the names its results always carried."""
+    endpoint = _endpoint_from(
+        tmp_path,
+        MEDIA_MCP_INFERENCE_VISION_MODEL="a-vision-model",
+        MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL="a-speech-model",
+    )
+
+    assert endpoint is not None
+    assert endpoint.vision_choices == (HostedModel(DEFAULT_VISION_PROFILE, "a-vision-model"),)
+    assert endpoint.transcribe_choices == (HostedModel(DEFAULT_TRANSCRIBE_PROFILE, "a-speech-model"),)
+
+
+def test_configuration_accepts_a_single_model_setting_that_repeats_the_first_listed_one(tmp_path: Path) -> None:
+    endpoint = _endpoint_from(
+        tmp_path,
+        MEDIA_MCP_INFERENCE_VISION_MODEL="model-a",
+        MEDIA_MCP_INFERENCE_VISION_PROFILES="first=model-a,second=model-b",
+    )
+
+    assert endpoint is not None
+    assert endpoint.vision_model == "model-a"
+
+
+def test_configuration_refuses_a_single_model_setting_that_disagrees_with_the_list(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="MEDIA_MCP_INFERENCE_VISION_MODEL must be empty or the first model"):
+        _endpoint_from(
+            tmp_path,
+            MEDIA_MCP_INFERENCE_VISION_MODEL="model-b",
+            MEDIA_MCP_INFERENCE_VISION_PROFILES="first=model-a,second=model-b",
+        )
+
+
+def test_configuration_refuses_a_speech_alias_beside_a_speech_list(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE names the single"):
+        _endpoint_from(
+            tmp_path,
+            MEDIA_MCP_INFERENCE_VISION_MODEL="a-vision-model",
+            MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES="whisper=openai/whisper-small",
+            MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE="speech",
+        )
+
+
+@pytest.mark.parametrize(
+    ("entries", "reason"),
+    [
+        ("microsoft/Florence-2-base", "entries must be name=model"),
+        ("=microsoft/Florence-2-base", "entries must be name=model"),
+        ("florence=", "entries must be name=model"),
+        ("Florence=microsoft/Florence-2-base", "names must be lowercase"),
+        ("a name=model", "names must be lowercase"),
+        ("vision=https://elsewhere.invalid/model", "never a URL"),
+        ("vision=model-a,vision=model-b", "names 'vision' twice"),
+    ],
+)
+def test_configuration_refuses_a_model_list_it_cannot_publish(tmp_path: Path, entries: str, reason: str) -> None:
+    """Every name is the operator's and appears in results, so one that is missing or malformed stops startup."""
+    with pytest.raises(ConfigurationError, match=reason):
+        _endpoint_from(tmp_path, MEDIA_MCP_INFERENCE_VISION_PROFILES=entries)
+
+
+def test_configuration_still_requires_a_vision_model_when_only_speech_is_listed(tmp_path: Path) -> None:
+    with pytest.raises(
+        ConfigurationError, match="MEDIA_MCP_INFERENCE_VISION_MODEL or MEDIA_MCP_INFERENCE_VISION_PROFILES"
+    ):
+        _endpoint_from(tmp_path, MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES="whisper=openai/whisper-small")
+
+
+def test_an_endpoint_resolves_a_chosen_name_and_refuses_one_it_does_not_offer() -> None:
+    endpoint = InferenceEndpoint(
+        base_url="https://gateway.invalid/v1",
+        api_key=None,
+        vision_model="model-a",
+        transcribe_model=None,
+        vision_profiles=(HostedModel("first", "model-a"), HostedModel("second", "model-b")),
+    )
+
+    assert endpoint.vision_for(None) == HostedModel("first", "model-a")
+    assert endpoint.vision_for("second") == HostedModel("second", "model-b")
+    with pytest.raises(ModelProfileUnsupported, match="choose one of: first, second"):
+        endpoint.vision_for("third")
+    with pytest.raises(ModelProfileUnsupported, match="serves no speech model"):
+        endpoint.transcribe_for(None)
+
+
+def test_an_endpoint_refuses_a_default_model_that_is_not_the_first_listed_one() -> None:
+    with pytest.raises(ValueError, match="first listed profile's model"):
+        InferenceEndpoint(
+            base_url="https://gateway.invalid/v1",
+            api_key=None,
+            vision_model="model-b",
+            transcribe_model=None,
+            vision_profiles=(HostedModel("first", "model-a"),),
+        )

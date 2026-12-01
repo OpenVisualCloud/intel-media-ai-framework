@@ -30,7 +30,7 @@ from media_mcp.inference.client import (
     TranscriptionRequest,
     VisionRequest,
 )
-from media_mcp.inference.endpoint import InferenceEndpoint
+from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
 from media_mcp.transcripts import MAX_TIME_NS, map_transcript_to_source_time
 
 
@@ -446,6 +446,19 @@ def test_probe_reports_no_missing_models_when_both_are_served() -> None:
     report = _probe(_client(recorder))
 
     assert report.missing_models == ()  # type: ignore[attr-defined]
+
+
+def test_probe_checks_every_model_a_caller_may_choose() -> None:
+    """A listed model the gateway does not serve fails only when a caller picks it, so it is checked too."""
+    recorder = _Recorder(httpx2.Response(200, json={"data": [{"id": "a-vision-model"}, {"id": "a-speech-model"}]}))
+    endpoint = _endpoint(
+        vision_profiles=(HostedModel("default", "a-vision-model"), HostedModel("larger", "a-larger-vision-model")),
+        transcribe_profiles=(HostedModel("speech", "a-speech-model"), HostedModel("small", "a-small-speech-model")),
+    )
+
+    report = _probe(_client(recorder, endpoint))
+
+    assert report.missing_models == ("a-larger-vision-model", "a-small-speech-model")  # type: ignore[attr-defined]
 
 
 def test_probe_survives_a_gateway_that_does_not_serve_the_models_endpoint() -> None:

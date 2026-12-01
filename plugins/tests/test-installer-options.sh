@@ -148,6 +148,21 @@ expect "models fit, short of the Workload Runway" "Models fit" rc_warns 126 90
 expect "short of memory and disk: both warnings" "Not enough memory
 Not enough disk" rc_warns 94 89
 unset -f docker
+# Step 7: the models a caller may choose, named in PROFILE_NAMES, first picked = default.
+read -ra options <<<"${OPTS[3]} ${OPTS[4]}"
+expect "every ASR and VLM option has a name" "" require_profile_names "${options[@]}"
+expect "a default pick is offered under its existing name" "whisper-small=openai/whisper-small" \
+  profiles_of "${OPTS[3]%% *}"
+expect "two picks of a category are both offered, in pick order" \
+  "florence2-base=microsoft/Florence-2-base,qwen3-vl-30b-a3b-instruct=Qwen/Qwen3-VL-30B-A3B-Instruct" \
+  profiles_of "microsoft/Florence-2-base Qwen/Qwen3-VL-30B-A3B-Instruct"
+expect "a picked model without a name stops the install" \
+  "exit 1: [Intel Media AI Framework] ✘ some/new-vlm has no model profile name: add it to PROFILE_NAMES in installation.sh" \
+  require_profile_names openai/whisper-small some/new-vlm
+kv_set "$env" MEDIA_MCP_INFERENCE_VISION_PROFILES "florence2-base=microsoft/Florence-2-base,qwen3-vl-30b-a3b-instruct=Qwen/Qwen3-VL-30B-A3B-Instruct"
+expect "the vision list is written as one live line beside the commented example" \
+  "MEDIA_MCP_INFERENCE_VISION_PROFILES=florence2-base=microsoft/Florence-2-base,qwen3-vl-30b-a3b-instruct=Qwen/Qwen3-VL-30B-A3B-Instruct" \
+  grep '^MEDIA_MCP_INFERENCE_VISION_PROFILES=' "$env"
 
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))

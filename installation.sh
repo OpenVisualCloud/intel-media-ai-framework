@@ -7,8 +7,8 @@ set -euo pipefail
 TK_URL=https://github.com/intel/enterprise-agent-toolkit.git
 TK_REF=aca53c2
 # One or more models per category (5 to 10 in all); the first option (throughput-oriented) is the default, and the
-# first picked in a category is the one the MCP servers use. vLLM models serve on 2080-2089 in this order;
-# Florence (not vLLM) on 2099.
+# first picked in a category is the one the MCP servers use by default (a caller may choose another ASR or VLM pick).
+# vLLM models serve on 2080-2089 in this order; Florence (not vLLM) on 2099.
 CATS=(Reasoning Embedding Reranker ASR VLM)
 OPTS=("RedHatAI/Qwen3.5-9B-quantized.w8a8 Qwen/Qwen3-30B-A3B"
       "BAAI/bge-m3"
@@ -39,6 +39,17 @@ declare -A DISK=(
   [microsoft/Florence-2-base]=1 [Qwen/Qwen3-VL-30B-A3B-Instruct]=63)
 # The rest of the stack (idle) and its images, and the memory recommended on top for workloads.
 STACK_MEM=4 STACK_DISK=25 RUNWAY_MEM=32
+# The name a caller chooses each speech (ASR) and vision (VLM) model by: media-processing's options.model_profile.
+# Reused from an existing name wherever there is one: the toolkit's served_name, or Florence-2's container. Every
+# picked ASR and VLM model is offered, the first picked as the default, and a model without a name here stops the
+# install before anything is downloaded: add a line when adding a model to the ASR or VLM options.
+declare -A PROFILE_NAMES=(
+  [openai/whisper-large-v3]=whisper-large-v3
+  [openai/whisper-large-v3-turbo]=whisper-large-v3-turbo
+  [openai/whisper-small]=whisper-small
+  [microsoft/Florence-2-base]=florence2-base
+  [Qwen/Qwen3-VL-30B-A3B-Instruct]=qwen3-vl-30b-a3b-instruct
+)
 YQ_VERSION=v4.44.1
 # SHA-256 of yq_linux_amd64 at YQ_VERSION, from the release's `checksums` file (field 19, SHA-256 in checksums_hashes_order).
 YQ_SHA256=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
@@ -180,6 +191,13 @@ kv_set() {
   [[ ! -s $1 || -z $(tail -c1 "$1") ]] || echo >>"$1"
   echo "$2=$3" >>"$1"
 }
+# Stops on the first given model without a profile name, before anything is downloaded.
+require_profile_names() {
+  local m
+  for m in "$@"; do [[ -n ${PROFILE_NAMES[$m]:-} ]] || die "$m has no model profile name: add it to PROFILE_NAMES in installation.sh"; done
+}
+# media-processing's selectable models: name=model, comma-separated, in pick order (the first is the default).
+profiles_of() { local m out=(); for m in $1; do out+=("${PROFILE_NAMES[$m]}=$m"); done; (IFS=,; echo "${out[*]}"); }
 # An option kept across runs: IMF_<NAME>=1 or 0 when set, else imf_<name>= in config.cfg, else 0. Prints 1 or 0.
 saved_flag() {
   local v=${!1:-}
@@ -410,6 +428,9 @@ fi
 picks=() prim=()
 for i in "${!CATS[@]}"; do read -ra a <<<"${sel[i]}"; picks+=("${a[@]}"); prim[i]=${a[0]}; done
 ALL_MODELS=$(IFS=,; echo "${picks[*]}")
+# shellcheck disable=SC2086  # each category's picks are space-separated model ids
+require_profile_names ${sel[3]} ${sel[4]}
+TRANSCRIBE_PROFILES=$(profiles_of "${sel[3]}") VISION_PROFILES=$(profiles_of "${sel[4]}")
 MODELS=$(printf '%s\n' "${picks[@]}" | grep -vx microsoft/Florence-2-base | paste -sd,)
 FLORENCE=no; [[ " ${sel[4]} " == *" microsoft/Florence-2-base "* ]] && FLORENCE=yes
 if [[ $MODELS == *30B* ]]; then
@@ -579,6 +600,7 @@ export LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY=$KEY
 export MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INFERENCE_API_KEY=$KEY
 export MEDIA_MCP_INFERENCE_VISION_MODEL=${prim[4]}
 export MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL=${prim[3]}
+export MEDIA_MCP_INFERENCE_VISION_PROFILES=$VISION_PROFILES MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES=$TRANSCRIBE_PROFILES
 # The search server uses the toolkit's agentdb as agentuser (docker-compose.override.yaml). Compose takes
 # this exported value over .env, so it holds even while up.sh's new .env has a random one.
 export POSTGRES_PASSWORD=$PGPW
@@ -606,6 +628,9 @@ for kv in LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY="$KEY" \
   [[ $(envval "${kv%%=*}") == "${kv#*=}" ]] || sed -i "s|^${kv%%=*}=.*|$kv|" "$MCP/.env"
 done
 kv_set "$MCP/.env" CURATION_CALL_LOG "$CALL_LOG"   # .env.example has it commented out
+# Set by name, because a .env kept from an install before these lists existed has no line to substitute.
+kv_set "$MCP/.env" MEDIA_MCP_INFERENCE_VISION_PROFILES "$VISION_PROFILES"
+kv_set "$MCP/.env" MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES "$TRANSCRIBE_PROFILES"
 # env_file hands the MCP containers the kept .env's proxy settings, not this shell's: the gateway must bypass the proxy.
 for v in no_proxy NO_PROXY; do
   cur=$(envval "$v"); [[ -n $cur ]] || continue

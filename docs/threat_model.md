@@ -325,6 +325,9 @@ them.
   with HTTP 400, and caps the payload size and pixel count before decoding.
 - **Langflow SSRF restriction.** `LANGFLOW_SSRF_ALLOWED_HOSTS` restricts Langflow's outbound local-network provider
   targets to `localhost,127.0.0.1,host.docker.internal`.
+- **No caller-chosen models.** Callers pick a speech or vision model by the name the operator gave it, from the
+  models the installer deployed; a name outside that list is refused before any model is called, and no tool accepts
+  a model identifier or an address.
 - **Bounded requests and results.** Validated arguments and count/length/time limits across all three MCP servers;
   4 MiB MCP body limit on `media-processing` and `video-curation-search`; per-tool timeouts and three separate
   refuse-not-queue capacity gates on `media-processing` (all except `list_workspace_inputs`); data-URI rejection on

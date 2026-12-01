@@ -56,7 +56,12 @@ from media_mcp.inference.client import (
     VisionRequest,
     VisionResult,
 )
-from media_mcp.inference.endpoint import InferenceEndpoint
+from media_mcp.inference.endpoint import (
+    DEFAULT_VISION_PROFILE,
+    HostedModel,
+    InferenceEndpoint,
+    ModelProfileUnsupported,
+)
 from media_mcp.inference.prompts import (
     PromptProfile,
     PromptProfileUnsupported,
@@ -79,13 +84,11 @@ TOOL_CONTRACT = "caption_image@0.1.0"
 #: server produced, and a JPEG is the only image any of them produces.
 ACCEPTED_MEDIA_TYPE = "image/jpeg"
 
-#: The capability this tool asks the endpoint for, reported as `execution.model_profile`. **A capability
-#: name, never the raw model identifier**, which is reported separately as the model that actually
-#: answered: the alias says what was asked, and an operator repointing the capability at another model
-#: changes one and not the other. A constant rather than a setting because nothing configures it yet —
-#: `transcribe_audio`'s alias became configurable when a second speech deployment made it worth telling
-#: two stored rows apart, and the same change here is a setting on `InferenceEndpoint`, not a new shape.
-MODEL_PROFILE = "image-captioning"
+#: The model profile a deployment configured with one vision model reports as `execution.model_profile`.
+#: **A profile name, never the raw model identifier**, which is reported separately as the model that
+#: actually answered. A deployment listing several models reports the name of the one the caller chose
+#: (`InferenceEndpoint.vision_profiles`).
+MODEL_PROFILE = DEFAULT_VISION_PROFILE
 
 #: How many batches one server runs at once. **Not the shared media capacity gate**: no native pipeline
 #: is built here, so taking that gate would block real media work behind a network call. A bound of its
@@ -117,11 +120,20 @@ class CaptionDependencies:
 
 
 @dataclass(frozen=True)
+class _Asked:
+    """What a caller chose, already resolved against what this deployment approves: the prompt and the model."""
+
+    profile: PromptProfile
+    model: HostedModel
+
+
+@dataclass(frozen=True)
 class _Run:
     """Everything one batch carries once its images are verified, so stages pass a value not a list."""
 
     request: CaptionImageRequest
     profile: PromptProfile
+    model: HostedModel
     images: tuple[ResolvedArtifact, ...]
     source: SourceIdentity
     operation_id: str
@@ -295,7 +307,13 @@ class CaptionImageService:
                 started_ns,
                 OperationFailure.inference_stage(error),
             )
-        lineage = self._lineage(profile)
+        try:
+            model = self._caption.endpoint.vision_for(request.options.model_profile)
+        except ModelProfileUnsupported as error:
+            # Refused before any reservation and with no lineage, for the prompt profile's reason: a
+            # name this deployment does not offer resolves to no model a lineage could truthfully name.
+            return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.inference_stage(error))
+        lineage = self._lineage(profile, model)
 
         def error_result(operation_id: str, failure: OperationFailure) -> CaptionImageResult:
             return self._error_result(operation_id, lineage, started_ns, failure)
@@ -311,7 +329,9 @@ class CaptionImageService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(request, profile, operation_id, lineage, started_ns),
+            execute=lambda operation_id: self._execute(
+                request, _Asked(profile, model), operation_id, lineage, started_ns
+            ),
             error_result=error_result,
             # This operation owns no pipeline, so it has no cancellation of its own to name. The base is
             # passed because the protocol requires a type; a caller's cancel is handled by the helper's
@@ -322,7 +342,7 @@ class CaptionImageService:
     async def _execute(
         self,
         request: CaptionImageRequest,
-        profile: PromptProfile,
+        asked: _Asked,
         operation_id: str,
         lineage: VisualExecutionLineage,
         started_ns: int,
@@ -354,7 +374,8 @@ class CaptionImageService:
                     return await self._described(
                         _Run(
                             request=request,
-                            profile=profile,
+                            profile=asked.profile,
+                            model=asked.model,
                             images=images,
                             source=verified,
                             operation_id=operation_id,
@@ -533,27 +554,28 @@ class CaptionImageService:
                 prompt=run.profile.instruction(submitted.region),
                 image_bytes=image_bytes,
                 media_type=image.reference.media_type,
+                model=run.model.model,
             ),
             # Recomputed per image rather than once per batch, so one slow image cannot silently
             # consume the whole operation's budget and leave the rest unreported.
             timeout_seconds=run.remaining_seconds(),
         )
 
-    def _lineage(self, profile: PromptProfile) -> VisualExecutionLineage:
+    @staticmethod
+    def _lineage(profile: PromptProfile, model: HostedModel) -> VisualExecutionLineage:
         """Built before the first artifact is opened, so even an early error result carries it.
 
-        The model here is the configured one, because an error result exists for calls that never read
-        a reply. `_attributed` replaces it with what actually answered.
+        The model here is the chosen one, because an error result exists for calls that never read a
+        reply. `_attributed` replaces it with what actually answered.
         """
-        endpoint = self._caption.endpoint
         return VisualExecutionLineage(
             contract_version=VISION_CONTRACT_VERSION,
             tool_contract=TOOL_CONTRACT,
-            model=endpoint.vision_model,
+            model=model.model,
             # The model's own identity as its own revision, which is what a reply carrying no
             # `system_fingerprint` yields too — see `VisionResult`. Never a synthesized placeholder.
-            model_revision=endpoint.vision_model,
-            model_profile=MODEL_PROFILE,
+            model_revision=model.model,
+            model_profile=model.name,
             prompt_profile=profile.alias,
             prompt_profile_version=profile.version,
             prompt_profile_sha256=profile.sha256,

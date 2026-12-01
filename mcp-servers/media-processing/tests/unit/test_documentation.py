@@ -89,6 +89,8 @@ NON_FAILURE_CODE_LITERALS: dict[str, str] = {
     "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE": (
         "environment variable naming the speech capability alias a transcript's lineage reports"
     ),
+    "MEDIA_MCP_INFERENCE_VISION_PROFILES": "environment variable listing the vision models a caller may choose",
+    "MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES": "environment variable listing the speech models a caller may choose",
     "MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS": "environment variable bounding one inference request",
     "MEDIA_MCP_TRANSPORT": "environment variable selecting the transport to serve",
     "MEDIA_MCP_HTTP_HOST": "environment variable naming the HTTP bind address",

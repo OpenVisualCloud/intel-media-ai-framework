@@ -22,6 +22,7 @@ from media_mcp.contracts.common import (
     validate_result_state,
 )
 from media_mcp.contracts.constraints import WORKSPACE_ARTIFACT_URI_PATTERN
+from media_mcp.contracts.model_profile import model_profile_field
 
 # Three bounds hold a transcript inside the 1 MiB serialized-JSON response ceiling
 # (`docs/using/contract-semantics.md#media-operating-envelope`), which nothing between a reply and a
@@ -190,6 +191,7 @@ class TranscribeAudioOptions(ContractModel):
             "millisecond precision, and is regenerable at any time."
         ),
     )
+    model_profile: str | None = model_profile_field("speech")
 
 
 class TranscribeAudioExecution(ContractModel):
@@ -416,8 +418,8 @@ class ExternalExecutionLineage(ContractModel):
     model_profile: str = Field(
         min_length=1,
         description=(
-            "The capability alias this deployment resolved, from operator configuration. A capability "
-            "name, never a URL and never a raw model identifier."
+            "The model profile this call used, by the name this deployment gives it, such as "
+            "speech-to-text. Never a URL and never a raw model identifier."
         ),
     )
     configuration: str = Field(
