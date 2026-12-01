@@ -2,13 +2,13 @@ import pytest
 from pydantic import ValidationError
 
 from media_mcp.contracts.transcript import (
-    ArtifactTranscriptData,
     MAX_SEGMENT_TEXT_BYTES,
     MAX_TRANSCRIPT_SEGMENTS,
-    require_within_transcript_text_budget,
+    ArtifactTranscriptData,
     TranscribeAudioRequest,
     TranscriptAudioRef,
     TranscriptResult,
+    require_within_transcript_text_budget,
 )
 
 
@@ -101,9 +101,7 @@ def test_audio_with_no_speech_is_a_successful_empty_transcript() -> None:
     silence however often it is sent. The count and the language follow the emptiness rather than
     being invented.
     """
-    result = TranscriptResult.model_validate(
-        _with_data(language=None, segment_count=0, segments=[])
-    )
+    result = TranscriptResult.model_validate(_with_data(language=None, segment_count=0, segments=[]))
 
     assert result.status == "ok"
     assert result.data is not None
@@ -167,9 +165,7 @@ def test_lineage_declares_a_transcript_model_bound_and_admits_an_absent_revision
     with pytest.raises(ValidationError):
         TranscriptResult.model_validate(payload)
 
-    payload["execution"] = {
-        key: value for key, value in execution.items() if key != "reproducibility"
-    }
+    payload["execution"] = {key: value for key, value in execution.items() if key != "reproducibility"}
     with pytest.raises(ValidationError):
         TranscriptResult.model_validate(payload)
 
@@ -232,9 +228,7 @@ def test_the_audio_argument_is_an_artifact_channel_and_only_that() -> None:
             TranscriptAudioRef(artifact_uri=uri, expected_sha256=f"sha256:{'a' * 64}")
 
     with pytest.raises(ValidationError):
-        TranscriptAudioRef(
-            artifact_uri="workspace://artifacts/audio/clip.wav", expected_sha256="a" * 64
-        )
+        TranscriptAudioRef(artifact_uri="workspace://artifacts/audio/clip.wav", expected_sha256="a" * 64)
 
 
 def test_the_request_defaults_to_no_language_hint_and_no_sidecar() -> None:
@@ -298,6 +292,7 @@ def test_each_segment_has_evidence_and_execution_lineage() -> None:
     result = TranscriptResult.model_validate(_result_payload())
 
     assert result.data is not None
+    assert result.audio_artifact is not None
     segment = result.data.segments[0]
     assert segment.evidence.artifact_id == result.audio_artifact.artifact_id
     assert segment.evidence.source_range.time_domain == "source"
@@ -393,23 +388,20 @@ def test_both_transcript_shapes_bound_the_segment_count() -> None:
     caught after the whole reply had been converted.
     """
     at_the_bound = {"segments": _artifact_segments(MAX_TRANSCRIPT_SEGMENTS)}
-    assert len(
-        ArtifactTranscriptData.model_validate(at_the_bound).segments
-    ) == MAX_TRANSCRIPT_SEGMENTS
+    assert len(ArtifactTranscriptData.model_validate(at_the_bound).segments) == MAX_TRANSCRIPT_SEGMENTS
     with pytest.raises(ValidationError):
-        ArtifactTranscriptData.model_validate(
-            {"segments": _artifact_segments(MAX_TRANSCRIPT_SEGMENTS + 1)}
-        )
+        ArtifactTranscriptData.model_validate({"segments": _artifact_segments(MAX_TRANSCRIPT_SEGMENTS + 1)})
 
     payload = _result_payload()
     payload["data"] = _source_data(MAX_TRANSCRIPT_SEGMENTS)
-    assert len(
-        TranscriptResult.model_validate(payload).data.segments  # type: ignore[union-attr]
-    ) == MAX_TRANSCRIPT_SEGMENTS
-    with pytest.raises(ValidationError):
-        TranscriptResult.model_validate(
-            payload | {"data": _source_data(MAX_TRANSCRIPT_SEGMENTS + 1)}
+    assert (
+        len(
+            TranscriptResult.model_validate(payload).data.segments  # type: ignore[union-attr]
         )
+        == MAX_TRANSCRIPT_SEGMENTS
+    )
+    with pytest.raises(ValidationError):
+        TranscriptResult.model_validate(payload | {"data": _source_data(MAX_TRANSCRIPT_SEGMENTS + 1)})
 
 
 #: The four text kinds a provider could return, chosen for what each costs **serialized** rather than
@@ -433,9 +425,7 @@ def _longest_admitted_fill(character: str) -> str:
     while low < high:
         candidate = (low + high + 1) // 2
         try:
-            require_within_transcript_text_budget(
-                [character * candidate] * MAX_TRANSCRIPT_SEGMENTS
-            )
+            require_within_transcript_text_budget([character * candidate] * MAX_TRANSCRIPT_SEGMENTS)
         except ValueError:
             high = candidate - 1
         else:
@@ -473,9 +463,7 @@ def test_a_transcript_at_the_segment_bound_stays_inside_the_response_ceiling(
 
     # And it really is at the budget: one more character in every segment is refused.
     with pytest.raises(ValidationError, match="one response can carry"):
-        TranscriptResult.model_validate(
-            payload | {"data": _source_data(MAX_TRANSCRIPT_SEGMENTS, filled + character)}
-        )
+        TranscriptResult.model_validate(payload | {"data": _source_data(MAX_TRANSCRIPT_SEGMENTS, filled + character)})
 
 
 def test_the_shape_that_broke_the_ceiling_is_now_refused() -> None:
@@ -505,18 +493,11 @@ def test_both_transcript_shapes_bound_one_segment_text_in_bytes(character: str) 
     inside = character * (MAX_SEGMENT_TEXT_BYTES // per_character)
     outside = inside + character
 
-    assert (
-        ArtifactTranscriptData.model_validate(
-            {"segments": _artifact_segments(1, inside)}
-        ).segments[0].text
-        == inside
-    )
+    assert ArtifactTranscriptData.model_validate({"segments": _artifact_segments(1, inside)}).segments[0].text == inside
     with pytest.raises(ValidationError):
         ArtifactTranscriptData.model_validate({"segments": _artifact_segments(1, outside)})
     with pytest.raises(ValidationError):
-        TranscriptResult.model_validate(
-            _result_payload() | {"data": _source_data(1, outside)}
-        )
+        TranscriptResult.model_validate(_result_payload() | {"data": _source_data(1, outside)})
 
 
 def test_both_transcript_shapes_refuse_inline_media_in_segment_text() -> None:
@@ -531,6 +512,4 @@ def test_both_transcript_shapes_refuse_inline_media_in_segment_text() -> None:
     with pytest.raises(ValidationError):
         ArtifactTranscriptData.model_validate({"segments": _artifact_segments(1, inline)})
     with pytest.raises(ValidationError):
-        TranscriptResult.model_validate(
-            _result_payload() | {"data": _source_data(1, inline)}
-        )
+        TranscriptResult.model_validate(_result_payload() | {"data": _source_data(1, inline)})

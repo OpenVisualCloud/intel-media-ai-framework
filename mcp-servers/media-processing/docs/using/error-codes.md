@@ -37,9 +37,11 @@ or an output it cannot place back on its region; when the recognition graph will
 the recogniser posts an error mid-run. That last is the model stage's code rather than `MEDIA_CORRUPT`
 because the recognition graph reads no media, only canvases the adapter built after the source decoded
 cleanly, so the media is not what failed and re-encoding it would not help; and `MODEL_PROFILE_UNAVAILABLE`
-is the registered code for a local model that does not run as its profile declares. Not retryable. `track_objects` raises it
+is the registered code for a local model that does not run as its profile declares. Not retryable. `track_objects`
+raises it
 once more, for a deployment's replacement re-identification weights whose bytes no longer match the
-admitted asset: re-verified on every call and refused before any pipeline. It is registered here so no tool grows a private failure vocabulary.
+admitted asset: re-verified on every call and refused before any pipeline. It is registered here so no tool grows a
+private failure vocabulary.
 `FRAME_NOT_FOUND` is not confined to it: the P0 `sample_frames` path raises the same code when a
 requested frame target is not reached before the range end, `track_objects` raises it, as
 `inference`, when no frame of the source lies inside the requested range, and `run_frame_ocr` raises it,
@@ -59,7 +61,8 @@ alias and never writes prompt text.
 `run_frame_ocr` also raises it, `inference` and before the source is opened, for a profile that is
 installed and still cannot serve the request: one whose model-proc names no alphabet this tool decodes,
 one with no fixed input geometry, one naming a pre-processing backend other than `ie`, the only one
-measured to apply a model-proc's input pre-processing, in `digits` mode one whose alphabet lacks a digit, and in `text` mode
+measured to apply a model-proc's input pre-processing, in `digits` mode one whose alphabet lacks a digit, and in `text`
+mode
 one whose alphabet holds only digits and the space, a digit recogniser whose last class stands for
 anything else and would print as a space. The remedy is
 the same, a profile that serves the request.
@@ -116,7 +119,8 @@ validation rather than reaching a client:
 
 **The category describes the failing stage, not the code**, so the pair is not fixed and a client
 must not switch on it as though it were. `FRAME_NOT_FOUND` arrives as `media` from `sample_frames`
-and as `inference` from `detect_video_events`, `track_objects` and `run_frame_ocr`; `DEADLINE_EXCEEDED` arrives as `execution` from every
+and as `inference` from `detect_video_events`, `track_objects` and `run_frame_ocr`; `DEADLINE_EXCEEDED` arrives as
+`execution` from every
 media tool — `probe_video`, `probe_audio`, `extract_audio`, `sample_frames`, `clip_video` and
 `chunk_video` — and from `transcribe_audio`, whose own expired budget is ours rather than the endpoint's,
 but as `inference` when the local analysis stage is what ran out of time; `MEDIA_CORRUPT` divides the
@@ -248,8 +252,10 @@ carrying three meanings: a source whose bytes exceed workspace source policy (tw
 `sources/workspace.py` — the `fstat` check and the streaming check), a discovered source longer than
 the [duration limit](contract-semantics.md#media-operating-envelope) of the frozen envelope (one per
 artifact-producing service — `sample_frames.py`, `extract_audio.py`, `clip_video.py`,
-`chunk_video.py`, checking the bound that `pipelines/envelope.py` owns), and a *sampled JPEG* whose encoded size exceeds the frame-artifact limit in
-that same envelope (`gst_frames.py`). The third meaning is not a source fact — the source was admitted, and the caller's `interval_ns` and bounds are what
+`chunk_video.py`, checking the bound that `pipelines/envelope.py` owns), and a *sampled JPEG* whose encoded size exceeds
+the frame-artifact limit in
+that same envelope (`gst_frames.py`). The third meaning is not a source fact — the source was admitted, and the caller's
+`interval_ns` and bounds are what
 produced the oversized frame — yet it reaches the caller as `SOURCE_LIMIT_EXCEEDED` with
 `category="source"`, indistinguishable from the other two.
 
