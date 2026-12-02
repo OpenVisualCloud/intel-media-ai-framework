@@ -4,7 +4,7 @@
 # prepare-python-wheels-container` once before building it.
 #
 # Every service drops all capabilities, cannot gain privileges, and runs on a read-only root
-# filesystem with a size-limited tmpfs for what it must write, as the Helm charts do.
+# filesystem with a size-limited tmpfs for what it must write.
 
 services:
   pgvector-db:

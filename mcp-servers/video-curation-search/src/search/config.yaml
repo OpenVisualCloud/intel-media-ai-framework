@@ -1,6 +1,6 @@
 # Non-secret defaults for the Video Curation MCP Server. An env var of the same name overrides a
 # value here (see config.py). Secrets (PGVECTOR_PASSWORD, LITELLM_MASTER_KEY) must NEVER be added
-# here - they come only from environment variables / K8s Secrets.
+# here - they come only from environment variables.
 PGHOST: localhost
 PGPORT: "5432"
 PGDATABASE: agentdb

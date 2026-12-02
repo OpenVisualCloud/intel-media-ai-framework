@@ -1,4 +1,4 @@
-# The build context is this directory (deploy.sh and docker-compose.yaml both use it). The image
+# The build context is this directory (docker-compose.yaml uses it). The image
 # needs only what deploy/Dockerfile copies, so everything else is excluded and never reaches the
 # daemon: tests, docs, local environments and secrets. Allow-list style, so a new top-level file
 # is excluded until a COPY line needs it.

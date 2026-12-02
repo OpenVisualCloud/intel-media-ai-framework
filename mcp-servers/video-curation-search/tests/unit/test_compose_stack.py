@@ -1,0 +1,45 @@
+"""The Compose stack is the deployment: it applies the schema through its own one-shot container
+before the server starts, and every container in it runs least privileged.
+
+The schema step is sql/apply_schema.sh: it applies schema.sql to an empty database, skips one whose
+recorded checksum matches, and fails for a differing checksum or a database holding the schema's
+objects without one. Those branches run against a real database in
+tests/integration/test_schema_baseline.py; here, the Compose file must wire that step in.
+"""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+
+def _compose_services() -> dict:
+    compose = yaml.safe_load((Path(__file__).parents[3] / "docker-compose.yaml").read_text())
+    assert isinstance(compose, dict), "docker-compose.yaml is not a YAML mapping"
+    return compose["services"]
+
+
+def test_the_compose_schema_container_runs_the_apply_script():
+    """The Compose stack applies the schema through its own one-shot container, and the server there
+    waits only for that container to exit successfully."""
+    services = _compose_services()
+    service = services["video-curation-search-schema"]
+
+    assert "./video-curation-search/sql:/schema:ro" in service["volumes"]
+    assert service["entrypoint"][:3] == ["bash", "/schema/apply_schema.sh", "/schema/schema.sql"]
+    server = services["video-curation-search"]
+    assert server["depends_on"]["video-curation-search-schema"] == {
+        "condition": "service_completed_successfully",
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_compose_services()))
+def test_every_compose_service_runs_least_privileged(name):
+    """Each container drops every capability, cannot gain more, and cannot write its root filesystem:
+    what Coverity's container checkers require."""
+    service = _compose_services()[name]
+
+    assert service["cap_drop"] == ["ALL"]
+    assert "cap_add" not in service
+    assert "no-new-privileges:true" in service["security_opt"]
+    assert service["read_only"] is True

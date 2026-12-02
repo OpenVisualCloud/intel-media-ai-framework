@@ -1,8 +1,8 @@
-"""Non-secret settings load from config.yaml (baked into the image next to this file; in K8s a
-ConfigMap is volume-mounted over the SAME path to override it per-environment without a rebuild).
+"""Non-secret settings load from config.yaml (baked into the image next to this file; a deployment
+can mount its own config.yaml over the SAME path to override it without a rebuild).
 An environment variable of the same name always wins over config.yaml, for local overrides.
 Secrets (passwords, API keys) are NEVER read from config.yaml - only from environment
-variables / K8s Secrets.
+variables.
 """
 
 import math
@@ -35,7 +35,7 @@ PG_HOST = _get("PGHOST", "localhost")
 PG_PORT = int(_get("PGPORT", "5432"))
 PG_DATABASE = _get("PGDATABASE", "agentdb")
 PG_USER = _get("PGUSER", "agentuser")
-# Secret - env var / K8s Secret only, never in config.yaml.
+# Secret - env var only, never in config.yaml.
 PG_PASSWORD = os.environ.get("PGVECTOR_PASSWORD", os.environ.get("PGPASSWORD", ""))
 
 # Bounds on the async connection pool. min_size mirrors psycopg_pool's own library default; max_size
@@ -62,7 +62,7 @@ PG_STATEMENT_TIMEOUT_S = float(_get("PG_STATEMENT_TIMEOUT_S", "30"))
 PG_LOCK_TIMEOUT_S = float(_get("PG_LOCK_TIMEOUT_S", "5"))
 
 LITELLM_BASE_URL = _get("LITELLM_BASE_URL", "http://localhost:4000")
-# Secret - env var / K8s Secret only, never in config.yaml.
+# Secret - env var only, never in config.yaml.
 LITELLM_API_KEY = os.environ.get("LITELLM_MASTER_KEY", os.environ.get("LITELLM_API_KEY", ""))
 
 # Per-request bounds on the gateway calls. EMBEDDING_BUDGET_S bounds a single embedding *operation*,

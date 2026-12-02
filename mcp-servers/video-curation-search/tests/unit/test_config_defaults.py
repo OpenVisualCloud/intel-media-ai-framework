@@ -1,9 +1,9 @@
 """Every place that states a deployment default agrees: bge-large at 1024, and public plus internal
 as the classifications a caller sees when it names none.
 
-The model and its width are stated four times - config.py's built-in defaults, the baked-in
-config.yaml, the Compose environment template and the Helm values - and a deployment reads whichever
-one its path supplies, so a single stale copy deploys a server whose vectors do not fit its schema.
+The model and its width are stated three times - config.py's built-in defaults, the baked-in
+config.yaml and the Compose environment template - and a deployment reads whichever one its path
+supplies, so a single stale copy deploys a server whose vectors do not fit its schema.
 """
 
 import ast
@@ -25,24 +25,26 @@ def _builtin_defaults() -> dict[str, str]:
     whose values config.yaml and the environment have already overridden."""
     tree = ast.parse((_PROJECT / "src" / "search" / "config.py").read_text())
     return {
-        node.args[0].value: node.args[1].value
+        key.value: default.value
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_get" and len(node.args) == 2
+        for key, default in [node.args]
+        if isinstance(key, ast.Constant)
+        and isinstance(key.value, str)
+        and isinstance(default, ast.Constant)
+        and isinstance(default.value, str)
     }
 
 
 def _env_example() -> dict[str, str]:
     lines = (_PROJECT.parent / ".env.example").read_text().splitlines()
-    return dict(
-        line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#")
-    )
+    return dict(line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#"))
 
 
 _SOURCES = {
     "config.py": _builtin_defaults,
     "config.yaml": lambda: yaml.safe_load((_PROJECT / "src" / "search" / "config.yaml").read_text()),
     ".env.example": _env_example,
-    "helm values": lambda: yaml.safe_load((_PROJECT / "helm-chart" / "values.yaml").read_text())["config"],
 }
 
 
@@ -56,9 +58,7 @@ def test_each_source_names_bge_large_at_1024(source):
 def test_the_bge_query_prefix_applies_to_bge_large(monkeypatch):
     monkeypatch.setattr(config, "EMBEDDING_MODEL", _MODEL)
 
-    assert config.embedding_query_prefix() == (
-        "Represent this sentence for searching relevant passages: "
-    )
+    assert config.embedding_query_prefix() == ("Represent this sentence for searching relevant passages: ")
 
 
 @pytest.mark.parametrize("source", sorted(_SOURCES))

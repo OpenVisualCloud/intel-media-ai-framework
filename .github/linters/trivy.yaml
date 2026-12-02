@@ -1,5 +1,5 @@
 # trivy filesystem scan of the repository: dependency vulnerabilities in the lock and requirements files,
-# committed secrets, and Dockerfile, Helm and Kubernetes misconfigurations. Accepted findings go in
+# committed secrets, and Dockerfile misconfigurations. Accepted findings go in
 # .trivyignore. trivy has no Compose misconfiguration scanner, so Compose files get the secret scan only.
 # It reads files in the repository, not the images they build or pull: base images and OS packages are
 # not scanned.

@@ -1,6 +1,6 @@
 """Apply sql/schema.sql the way every deployment does: through sql/apply_schema.sh, run inside the
 database container with that image's own bash, psql and sha256sum, so the fixtures exercise the same
-apply path deploy.sh and Compose use rather than a Python copy of it.
+apply path the Compose stack uses rather than a Python copy of it.
 
 Imported as a plain module (pytest puts this directory on sys.path, since it has no __init__.py).
 """
@@ -35,16 +35,34 @@ def install(container, extra_files: dict[str, bytes] | None = None) -> None:
 def apply(container, database: str, schema_name: str = SCHEMA_SQL.name) -> tuple[int, str]:
     """Run the apply script against one database in the container. Returns its exit code and its
     combined output."""
-    result = container.exec([
-        "bash", f"{REMOTE_DIR}/{APPLY_SCRIPT.name}", f"{REMOTE_DIR}/{schema_name}",
-        "-U", container.username, "-d", database,
-    ])
+    result = container.exec(
+        [
+            "bash",
+            f"{REMOTE_DIR}/{APPLY_SCRIPT.name}",
+            f"{REMOTE_DIR}/{schema_name}",
+            "-U",
+            container.username,
+            "-d",
+            database,
+        ]
+    )
     return result.exit_code, result.output.decode()
 
 
 def psql(container, database: str, sql: str) -> tuple[int, str]:
-    result = container.exec([
-        "psql", "-X", "-v", "ON_ERROR_STOP=1", "-tA", "-U", container.username, "-d", database,
-        "-c", sql,
-    ])
+    result = container.exec(
+        [
+            "psql",
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-tA",
+            "-U",
+            container.username,
+            "-d",
+            database,
+            "-c",
+            sql,
+        ]
+    )
     return result.exit_code, result.output.decode()

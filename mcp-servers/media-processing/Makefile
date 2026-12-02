@@ -1,4 +1,4 @@
-.PHONY: check-all check-chart check-sign-off prepare-python-wheels-container check-recipes probe-inference check-python-lock check-python-manifests check-python-dependencies export-python-manifests prepare-python-wheels package test-python-package test-python-image prepare-models verify-models describe-model image export-schemas lint-python test-one check-fast test-protocol test-integration test-fault serve-http serve-example-http export-frames release-kit
+.PHONY: check-all check-sign-off prepare-python-wheels-container check-recipes probe-inference check-python-lock check-python-manifests check-python-dependencies export-python-manifests prepare-python-wheels package test-python-package test-python-image prepare-models verify-models describe-model image export-schemas lint-python test-one check-fast test-protocol test-integration test-fault serve-http serve-example-http export-frames release-kit
 
 TEST ?=
 TOOL ?=
@@ -351,11 +351,6 @@ PYTEST_WORKERS ?= auto --maxprocesses=16
 check-fast: check-python-dependencies
 	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol --tb=short -m "not integration" -n $(PYTEST_WORKERS)
 
-# The chart renders and lints. Needs helm on the PATH.
-check-chart:
-	helm lint --strict chart
-	helm template media-processing chart >/dev/null
-
 # Every commit after SIGN_OFF_BASE carries its author's Signed-off-by, and the gate passes its own tests.
 SIGN_OFF_BASE ?= origin/main
 check-sign-off:
@@ -365,7 +360,7 @@ check-sign-off:
 # What a pull request must pass before it is opened: GitHub-hosted runners cannot reach this
 # repository (the organization's IP allow list), so these run on a contributor's machine. The
 # integration and fault layers are separate (`make test-integration`, `make test-fault`).
-check-all: lint-python check-fast test-python-package check-chart image check-sign-off
+check-all: lint-python check-fast test-python-package image check-sign-off
 
 # The HTTP transport, in the pinned image. Run `make image` first; this target deliberately does not
 # depend on it, because an operator restarts the server far more often than the image changes and

@@ -430,34 +430,6 @@ fi
     assert completed.returncode != 0, f"a failed manifest install passed\n{completed.stdout}"
 
 
-def test_every_program_that_writes_the_wheelhouse_shares_one_policy() -> None:
-    """`deploy.sh` downloads the same wheels for the same image, so it obeys the same two rules.
-
-    Three programs write `.wheels`: both Makefile targets and `deploy.sh`'s `build_image`. Every consumer
-    treats a wheelhouse that exists as a download that finished, so one writer that deletes first and
-    downloads into place is enough to put a host back in the original failure — and `deploy.sh` did
-    exactly that, with its own hand-rolled copy of the resolution flags.
-
-    Read out of the Makefile rather than restated, following `test_runtime_image_pin.py`: a flag added
-    there has to reach the deployment script or this fails.
-    """
-    makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
-    deploy_script = (REPOSITORY_ROOT / "deploy.sh").read_text(encoding="utf-8")
-
-    resolution = re.search(r"^WHEEL_RESOLUTION := (.*?)(?=\n[^\t])", makefile, re.MULTILINE | re.DOTALL)
-    assert resolution, "WHEEL_RESOLUTION is no longer a multi-line := assignment"
-    for flag in re.findall(r"--[\w-]+(?:[= ][\w.:_]+)?", resolution.group(1)):
-        assert flag in deploy_script, f"deploy.sh does not carry {flag}"
-
-    # Staged, stamped, and never downloaded into the live wheelhouse.
-    assert '--dest "${SRC_DIR}/.wheels.staging"' in deploy_script
-    assert '--dest "${SRC_DIR}/.wheels"' not in deploy_script
-    assert 'rm -rf "${SRC_DIR}/.wheels"' not in deploy_script
-    assert 'mkdir -p "${SRC_DIR}/.wheels"' not in deploy_script
-    assert ".manifest-digest" in deploy_script
-    assert 'mv -T "${SRC_DIR}/.wheels.staging" "${SRC_DIR}/.wheels"' in deploy_script
-
-
 #: A `WHEELHOUSE` override an operator can reasonably pass, to prove the ignore patterns are globbed on
 #: the stem rather than pinned to the default name. `.model-build*` in the same two files exists for the
 #: same reason, and its comment records the same trap: these patterns are *matched*, not prefixes.
