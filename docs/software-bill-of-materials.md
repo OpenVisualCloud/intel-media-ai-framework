@@ -1,0 +1,40 @@
+# Intel® Media AI Framework – Software Bill of Materials
+
+The following bill of materials summarizes the Intel® Media AI Framework’s software components, AI models, and
+supporting platform requirements. It lists their versions, purposes, and deployment notes, distinguishing default
+components from optional selections. Entries identify pinned versions, minimum requirements, or reference-host values
+where applicable; the installed configuration depends on the options selected during setup.
+
+| Component | Version / Value | Used For | Notes |
+| :--- | :--- | :--- | :--- |
+| **OS** | Ubuntu 24.04 LTS | Host | Verified reference host |
+| **CPU** | Intel Xeon with AMX | CPU inference | Required |
+| **RAM** | 256 GB recommended | Default model stack | Larger model selections need more |
+| **Free disk** | 512 GB recommended | Docker images and models | Allow more for larger models and media |
+| **Host commands** | bash; git; curl; make; python3; openssl | Installation and model preparation | Versions not pinned |
+| **Intel® Media AI Framework installer** | installation.sh | Install framework stack | Included in this repository |
+| **Docker Engine** | 29.1.3 | Container runtime | Verified on reference host |
+| **Docker Compose** | >=2.24.4 | Run container stack | Required |
+| **uv** | 0.13.7 | Python environment and model preparation | Installer baseline; newer versions accepted |
+| **yq** | v4.44.1 | YAML configuration | Installer fallback; existing v4 accepted |
+| **Python (host)** | 3.12.3 | Setup and model preparation | Verified on reference host |
+| **Intel® Agent Toolkit** | aca53c2 | Model-serving stack | With `plugins/enterprise-agentic-toolkit.patch` |
+| **LiteLLM** | v1.83.14-stable.patch.2 | Model gateway | Image tag |
+| **vLLM (CPU)** | v0.28.0 | Local model serving | Image tag |
+| **PostgreSQL + pgvector** | pgvector/pgvector:pg16 | Gateway, search and curation databases | Patch and extension versions not pinned |
+| **Redis Stack** | 7.4.0-v8 | LiteLLM cache | Required by current deployment |
+| **Python (Florence-2)** | 3.11 | Florence model service | Image `python:3.11-slim`; patch not pinned |
+| **Python (MCP projects)** | >=3.12,<3.13 | MCP service environments | Project compatibility requirement |
+| **MCP server: video-curation-search** | 1.0.0 | Video indexing and search | Uses PostgreSQL + pgvector and LiteLLM |
+| **MCP server: media-processing** | 0.1.0 | Media processing and analysis | Uses DL Streamer and LiteLLM |
+| **MCP server: media-curation** | 0.1.0 | Coordinate processing and indexing | Uses PostgreSQL and both upstream MCP servers |
+| **Intel DL Streamer** | 2026.2.0 | Media-processing base | Declared model-profile compatibility |
+| **GStreamer** | 1.28.2 | Media pipelines | Declared model-profile compatibility |
+| **OpenVINO** | Supplied by DL Streamer | Local model inference | Exact version not verified |
+| **yolo26s (FP32)** | Weights release v8.4.0 | Object detection | Default local model bundle |
+| **horizontal-text-detection-0001 (FP32)**| Open Model Zoo 2023.0 | Text detection | Default local model bundle |
+| **Control plane** | Repository source | Platform management | Included in installer |
+| **Demo UI** | Repository source | Interactive media curation | Installed with Langflow |
+| **Node.js** | node:22-alpine | Control plane and demo UI | Image tag; patch not pinned |
+| **Langflow** | 1.12.0 | Agent workflows | Optional; image tag |
+| **pgAdmin** | 9.18.0 | Database administration | Optional; image tag |
