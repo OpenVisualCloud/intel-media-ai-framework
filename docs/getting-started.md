@@ -65,7 +65,7 @@ appendices.
 This document is intended for solution architects, system integrators, AI and media application developers, and platform
 administrators who deploy, configure, and operate the Intel® Media AI Framework. It is also relevant to ecosystem
 partners and customers evaluating the framework for media AI and agentic AI workloads on Intel® platforms. Readers
-should be familiar with Linux system administration, container technologies such as Docker and Kubernetes, and basic AI
+should be familiar with Linux system administration, container technologies such as Docker, and basic AI
 inference and media processing concepts.
 
 ---

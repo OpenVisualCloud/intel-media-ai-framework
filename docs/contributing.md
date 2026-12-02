@@ -35,8 +35,8 @@ own. After pulling dependency updates, run `./check.sh` or `./check.sh --install
 It needs only bash, git, curl or wget and network access, and it honours the proxy variables.
 
 Only the files a change touches are checked: existing code is brought up to these rules as it is edited.
-trivy scans the whole repository, but only when a lock, requirements, Dockerfile, chart, Kubernetes
-manifest or Compose file changes. Accept a trivy finding by adding its ID, with a reason, to
+trivy scans the whole repository, but only when a lock, requirements, Dockerfile or Compose file
+changes. Accept a trivy finding by adding its ID, with a reason, to
 `.github/linters/.trivyignore`.
 
 VS Code picks up the same tools and configuration from `.vscode/settings.json`. It formats Python (ruff),
@@ -58,14 +58,14 @@ GitHub-hosted runners from reaching this repository.
 
 ## Server checks
 
-Packaging, the chart, the image and media-processing's integration and fault layers are not in CI.
+Packaging, the image and media-processing's integration and fault layers are not in CI.
 Before opening a pull request, run them yourself from `mcp-servers/media-processing/`:
 
 ```bash
-make check-all    # lint, unit/contract/protocol tests, lock and package, chart, image, sign-off
+make check-all    # lint, unit/contract/protocol tests, lock and package, image, sign-off
 ```
 
-It needs `uv` (see the server README), Docker for the image, and `helm` for the chart. The sign-off
+It needs `uv` (see the server README), and Docker for the image. The sign-off
 check compares your branch with `origin/main`; set `SIGN_OFF_BASE` to compare with another ref.
 The integration and fault layers run separately, `make test-integration` and `make test-fault`,
 and need the pinned image (`make image`) and a verified model cache (`make prepare-models`).

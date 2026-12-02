@@ -51,7 +51,7 @@ directly for a closer look at a time range.
   calls, because a frame bundle carries one caption result. The default is media-processing's
   maximum of 64, because caption calls run one after another and each call ends with a drain in
   which the captioner's workers idle. It assumes media-processing sends a call's images several at
-  once (`MEDIA_MCP_CAPTION_CONCURRENCY`: 32 in the compose file, the Helm chart and `deploy.sh`). A
+  once (`MEDIA_MCP_CAPTION_CONCURRENCY`: 32 in the compose file). A
   caption call that overruns its 300 s deadline loses every caption in it, and one image at a time
   a call of 64 takes about 220 s, so against such a server, or on a captioner with few workers,
   lower it until a call fits well inside.

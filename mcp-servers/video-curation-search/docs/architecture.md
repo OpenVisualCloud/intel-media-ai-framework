@@ -421,7 +421,7 @@ The vector column is declared `VECTOR(1024)` in
 | A rerank tool, a filter tool, a context-composition tool | `search` reranks internally; filtering a list you already hold needs no round trip, since every field you would filter on is already in front of you. |
 | Byte-level media access | Results carry references a caller can cite or hand to whatever serves that storage, never bytes, and that holds for every classification rather than only restricted ones. Because it is unconditional it is stated once in the tool descriptions and in [security-and-limitations.md](security-and-limitations.md), not as a status field repeated on every response for the caller to re-read. |
 | Caller authorization for classifications | Classification filtering fails closed: an omitted `allowed_classifications` applies `DEFAULT_ALLOWED_CLASSIFICATIONS` (`public,internal`), and `confidential` or `restricted` content is returned only when listed. The list is still a caller-supplied argument, not a checked clearance; authentication and authorization belong to the gateway in front of this server. |
-| Authentication on the MCP endpoint | A ClusterIP Service reached through an authenticating gateway such as LiteLLM; no ingress. See [security-and-limitations.md](security-and-limitations.md). |
+| Authentication on the MCP endpoint | The compose file publishes the port on `127.0.0.1` only; anything wider belongs behind an authenticating gateway such as LiteLLM. See [security-and-limitations.md](security-and-limitations.md). |
 
 ## Runtime and deployment
 
@@ -429,24 +429,14 @@ The vector column is declared `VECTOR(1024)` in
 |---|---|
 | Image | `python:3.12-slim`, multi-stage, non-root (uid/gid 1000) |
 | Entry point | `uvicorn search.search_server:app`, bound to the container port |
-| Helm chart | [video-curation-search/helm-chart](../helm-chart), one Deployment + Service + ConfigMap |
-| Service | ClusterIP, reached only through an authenticating gateway; NodePort is a local-testing override (`SERVICE_TYPE=NodePort`) |
-| Probes | readiness `GET /health`, which opens its own database connection and answers 503 while Postgres is unreachable, logging a warning when an outage starts, when its error changes and when the database is back (the repeats, with their traceback, only at debug); liveness a TCP check, so a database outage takes the pod out of its Service without restarting it |
+| Compose | `mcp-servers/docker-compose.yaml` runs the `video-curation-search` service, brought up by the top-level `installation.sh` |
+| Port | published on `127.0.0.1` only (`VIDEO_SEARCH_PORT`, default 8000); reached through an authenticating gateway |
+| Probes | readiness `GET /health`, which opens its own database connection and answers 503 while Postgres is unreachable, logging a warning when an outage starts, when its error changes and when the database is back (the repeats, with their traceback, only at debug); the Compose healthcheck calls `/health` |
 | Concurrency | Fully async: gateway calls (`httpx.AsyncClient`) and Postgres access (`psycopg` `AsyncConnection`s drawn from a pooled `AsyncConnectionPool`) both yield the event loop, so a slow call never blocks the single uvicorn worker. What bounds real concurrency is not the loop but the pool: `PG_POOL_MAX_SIZE` live connections, and a request that holds one is one another request cannot have. See [Connection lifetime](#connection-lifetime-and-request-bounds) for the rule that keeps that number meaningful. |
-| Schema | [video-curation-search/deploy.sh](../deploy.sh) runs [sql/apply_schema.sh](../sql/apply_schema.sh) in the Postgres pod, and Compose runs it in a one-shot container. It applies [sql/schema.sql](../sql/schema.sql) to an empty database, skips one whose recorded checksum matches, and stops with a recreate instruction when it differs. A schema change means recreating the database until versioned migrations are adopted. |
+| Schema | The `video-curation-search-schema` one-shot container runs [sql/apply_schema.sh](../sql/apply_schema.sh) before the server starts. It applies [sql/schema.sql](../sql/schema.sql) to an empty database, skips one whose recorded checksum matches, and stops with a recreate instruction when it differs. A schema change means recreating the database until versioned migrations are adopted. |
 
-Release name, namespace, ports, resource requests and image tag are all chart
-values — see [configuration.md](configuration.md) for the defaults and the
-`deploy.sh` variables that override them.
-
-[video-curation-search/deploy.sh](../deploy.sh) is standalone: it builds its own image,
-imports it into containerd's `k8s.io` namespace, applies the schema, wires
-credentials into a Secret, and installs its own Helm release. It deploys nothing
-but this server.
-
-> **Shared Secret caution.** The Secret `deploy.sh` writes can be shared with
-> anything else deployed into the same namespace. Patch it; do not re-`apply` it
-> wholesale, or one service's deploy can delete another's key.
+Ports, image tag and every setting are environment variables in `mcp-servers/.env` or the compose file; see
+[configuration.md](configuration.md) for the defaults.
 
 ## How the design is held in place
 
@@ -475,7 +465,7 @@ Design decisions that a per-file review would not catch are asserted in tests:
 | The pool opens with the web application and closes after the MCP session manager stops; an in-memory client never touches it | `tests/unit/test_app_lifespan.py`, `tests/integration/test_app_lifespan.py` |
 | After a Postgres restart no call is lent a connection the restart ended, and each discarded connection is logged | `tests/integration/test_pool_capacity_and_lifetime.py`, `tests/unit/test_server_plumbing.py` |
 | A re-embedding pass holds no connection while it embeds | same, and `tests/unit/test_reindex_tool.py` |
-| Readiness follows the database and ignores pool load; liveness is TCP; the Service is ClusterIP by default | `tests/unit/test_server_plumbing.py`, `tests/integration/test_embedding_dimension_check.py`, `tests/unit/test_helm_chart.py`, `tests/unit/test_deploy_schema_step.py` |
+| Readiness follows the database and ignores pool load | `tests/unit/test_server_plumbing.py`, `tests/integration/test_embedding_dimension_check.py` |
 | Traces are purged only by the operator, only past a configured period, and never audit history | `tests/integration/test_trace_retention.py`, `tests/unit/test_purge_traces_command.py` |
 | Reindex selects by vector namespace, one running run per tenant, and never overwrites a moment replaced or deleted while it was being embedded | `tests/integration/test_reindex_namespace.py`, `tests/integration/test_reindex_races.py`, `tests/integration/test_reindex_batching.py` |
 | Every argument that decides a call's cost advertises its ceiling, and an over-ceiling call is refused before any work starts | `tests/contract/test_advertised_surface.py` |

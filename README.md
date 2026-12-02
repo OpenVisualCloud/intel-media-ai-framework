@@ -19,7 +19,7 @@ evidence behind each match. All models run locally on CPU, and your media stays 
 - **Local models:** vision, speech, embedding, reranking and reasoning models served on CPU behind a LiteLLM
   gateway.
 - **Traceable results:** every answer points back to the exact source file (by SHA-256) and to the nanosecond.
-- **Easy to deploy:** a one-command installer for a single host, and Helm charts for Kubernetes.
+- **Easy to deploy:** a one-command installer for a single host, deployed with Docker Compose.
 
 ## Get started
 

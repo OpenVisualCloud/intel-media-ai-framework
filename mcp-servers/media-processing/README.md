@@ -32,24 +32,13 @@ gives you a package that imports and cannot decode a frame. And **call `list_wor
 it returns each source with the `expected_sha256` that every media call requires, and a digest you
 computed yourself is refused.
 
-## Deploying to a cluster
+## Running it as a service
 
-`make serve-http` is the development path. When something other than you has to call these tools, there is
-a Helm chart in `chart/` and a deployer that does the whole job:
-
-```bash
-./deploy.sh --install-cluster   # no cluster yet: installs k3s and helm first
-./deploy.sh                     # build, publish into the cluster, install, verify
-./deploy.sh --help              # every option
-```
-
-It finishes by making a real `tools/list` call against what it just installed and printing the tools that
-came back. If that call does not answer it exits non-zero, because the readiness probe is only a TCP
-connect and cannot tell a serving process from a broken one.
-
-**[Running the media tools on Kubernetes](chart/README.md)** is the guide. It covers what the chart
-deploys, why getting the image into the cluster is the step that bites, which settings turn on which
-tools, the five limits of this deployment, and what to check when a pod misbehaves.
+`make serve-http` is the development path. When something other than you has to call these tools, the
+server runs from the Docker Compose stack in [`../docker-compose.yaml`](../docker-compose.yaml), which the
+top-level `installation.sh` brings up together with the other MCP servers. Its settings come from
+`mcp-servers/.env` (see `.env.example`). To run the server by itself on this machine, follow
+**[docs/using/setup.md](docs/using/setup.md)**.
 
 ## Documentation
 

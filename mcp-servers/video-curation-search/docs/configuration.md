@@ -14,39 +14,34 @@ Non-secret settings (hosts, model names) come from
 ## Resolution order
 
 ```text
-os.environ[KEY]           ← always wins
-  └─ config.yaml[KEY]     ← the file at /app/src/search/config.yaml in the image,
-     └─ built-in default     which a ConfigMap volume-mounts OVER in Kubernetes
+os.environ[KEY]           ← always wins (in Compose: `.env` and the compose file)
+  └─ config.yaml[KEY]     ← the file at /app/src/search/config.yaml in the image
+     └─ built-in default
 ```
 
 `config.py`'s `_get(key, default)` checks `os.environ` first, then the parsed
 YAML, then the literal default in `config.py`. **It reads all of this once at
-process startup**, so any change requires a pod restart.
+process startup**, so any change requires a restart of the container.
 
-Three consequences worth knowing:
+Two consequences worth knowing:
 
-- **In Kubernetes the ConfigMap *replaces* the file, it does not merge with it.**
-  `templates/configmap.yaml` renders `config.yaml` as exactly the Helm
-  `config:` block, and the volume mount uses `subPath: config.yaml` over the same
-  path. A key present in the image's `config.yaml` but absent from `values.yaml`'s
-  `config:` therefore falls back to `config.py`'s built-in default in-cluster —
-  not to the baked-in file's value. `DEFAULT_TENANT` is the one key in that
-  position; both values are `default`, so nothing differs in practice.
 - Secrets (`PGVECTOR_PASSWORD`, `LITELLM_MASTER_KEY`) are read **only** from
   `os.environ`, never from `config.yaml`. They must never be added to
-  `config.yaml` or to a Helm `values.yaml`.
-- An env var set on the pod beats the ConfigMap, so `values.yaml`'s `env:` list is
-  the escape hatch for a one-off override without touching the ConfigMap.
+  `config.yaml`.
+- Under Compose every setting on this page is an environment variable: the
+  `video-curation-search` service reads `mcp-servers/.env` (`env_file: .env`), so
+  a key set there beats the value baked into `config.yaml`. Leave a key out
+  and the image's `config.yaml` value applies.
 
 ## `config.yaml` fields
 
 | Key | Default | Meaning |
 |---|---|---|
-| `PGHOST` | `localhost` | Postgres host. `deploy.sh` sets the in-cluster pgvector Service in `PGVECTOR_NAMESPACE`. |
+| `PGHOST` | `localhost` | Postgres host. The compose file sets it to `pgvector-db`. |
 | `PGPORT` | `5432` | Postgres port. |
 | `PGDATABASE` | `agentdb` | Database name. |
 | `PGUSER` | `agentuser` | Database user. |
-| `LITELLM_BASE_URL` | `http://localhost:4000` | Gateway base URL, **no trailing `/v1`** — the server appends `/v1/embeddings` and `/v1/rerank` itself. `deploy.sh` sets the in-cluster gateway Service by default. |
+| `LITELLM_BASE_URL` | `http://localhost:4000` | Gateway base URL, **no trailing `/v1`** — the server appends `/v1/embeddings` and `/v1/rerank` itself. Set it in `.env`. |
 | `EMBEDDING_MODEL` | `BAAI/bge-large-en-v1.5` | Text-embedding model as registered on the gateway. Used for indexed moments, search queries, `create_text_embedding`, and as `reindex`'s only accepted target. Also recorded as `fusion_chunk.embed_model` lineage. |
 | `EMBEDDING_DIM` | `1024` | **Must match the model's real output width and the fixed `VECTOR(1024)` width in [sql/schema.sql](../sql/schema.sql)**, which is not parameterized by this value. `/health` reports unhealthy when they differ. Also part of each moment's `vector_namespace`. |
 | `EMBEDDING_MODEL_REVISION` | empty | The revision of `EMBEDDING_MODEL` the gateway serves, which the gateway does not report itself. Recorded on every embedded moment and part of its `vector_namespace` (`<model>@<revision>@<dim>`, with `unpinned` when empty), so a moment embedded under another revision falls outside the namespace `search` reads. |
@@ -119,146 +114,49 @@ as the frame sampling cadence are the calling agent's, made per asset.
 
 | Env var | Fallback | Source |
 |---|---|---|
-| `PGVECTOR_PASSWORD` | `PGPASSWORD` | `deploy.sh` reads it from the existing pgvector credentials Secret in `PGVECTOR_NAMESPACE`. |
-| `LITELLM_MASTER_KEY` | `LITELLM_API_KEY` | `deploy.sh` reads it from the gateway Deployment's own env in `GATEWAY_NAMESPACE`, unless you export `LITELLM_API_KEY` yourself. |
+| `PGVECTOR_PASSWORD` | `PGPASSWORD` | The compose file sets it from `POSTGRES_PASSWORD` in `.env`. |
+| `LITELLM_MASTER_KEY` | `LITELLM_API_KEY` | Set `LITELLM_API_KEY` in `.env` to your gateway's key. |
 
-Both are delivered to the pod through `envFrom` on a single Secret:
-
-```yaml
-envFrom:
-  - secretRef:
-      name: video-curation-secrets
-```
-
-> **That Secret can be shared with anything else deployed in the same namespace.**
-> **Patch it; never re-`apply` it wholesale**, or one service's deploy deletes
-> another service's key. `deploy.sh` creates it with
-> `kubectl create secret … --dry-run=client -o yaml | kubectl apply -f -`, which
-> replaces the whole `data` map — fine while this server owns both keys, but
-> check before adding a second writer to the same Secret.
-
-## Chart values
-
-[video-curation-search/helm-chart/values.yaml](../helm-chart/values.yaml) holds
-everything about how the pod runs, as opposed to what the process reads. The ones
-worth knowing:
-
-| Value | Default | Notes |
-|---|---|---|
-| `nameOverride` / `fullnameOverride` | `video-curation-search-mcp` | Fixes the release's resource names; the ConfigMap and Service names derive from it. |
-| `image.repository` / `image.tag` | `localhost/video-curation-search-mcp` / `1.0.0` | `deploy.sh` sets both from `IMAGE`. `pullPolicy` is `IfNotPresent`, which is why a rollout needs the annotation below. |
-| `service.type` / `port` / `nodePort` | `ClusterIP` / `8000` / `30820` | ClusterIP: reached only through an authenticating gateway, with no ingress. `nodePort` is rendered only when `service.type` is `NodePort`, which is for local testing; `deploy.sh` sets both with `SERVICE_TYPE=NodePort`. |
-| `livenessProbe` / `readinessProbe` | TCP on `http` / `GET /health` | Readiness answers 503 while Postgres is unreachable, so the pod leaves its Service; liveness is TCP, so it is not restarted for it. Each is rendered from its values as written, so any probe handler works. |
-| `resources` | requests 250m / 256Mi, limits 1 CPU / 1Gi | One replica by default (`replicaCount: 1`). |
-| `podSecurityContext` / `securityContext` | non-root uid/gid 1000, no privilege escalation, all capabilities dropped | Matches the image, which also runs as 1000. |
-| `config:` | the table above | Rendered into the ConfigMap and mounted over the image's `config.yaml`. **Never put a secret here.** |
-| `env:` | empty proxy vars, `no_proxy` for cluster-local names | Wins over the ConfigMap; `deploy.sh` forwards the deploying shell's proxy settings into it. |
-| `envFrom:` | `secretRef: video-curation-secrets` | How the two secrets reach the process. |
-| `volumeMounts:` | `/app/src/search/config.yaml`, `subPath: config.yaml` | The `subPath` is why the ConfigMap replaces the file rather than the directory. |
-
-`deploy.sh` additionally sets `--set-string podAnnotations.deployedAt=<timestamp>`
-on every `helm upgrade`, which is what forces a new pod when the image tag has not
-changed.
+Keep `.env` out of version control and out of images.
 
 ## LLM gateway
 
-By default `deploy.sh` points `LITELLM_BASE_URL` at the in-cluster gateway
-Service and auto-fetches that deployment's own master key. To use an
-external/staging gateway instead, export both before running it:
+Set `LITELLM_BASE_URL` (no trailing `/v1`) and `LITELLM_API_KEY` in `mcp-servers/.env`
+to point the server at your gateway. The key is an environment variable only, never
+committed. `.env.example` ships a placeholder host that resolves only on a network
+that defines it, so replace it. Verify what the container actually resolved:
 
 ```bash
-export LITELLM_BASE_URL=https://<your-gateway-host>   # no trailing /v1
-export LITELLM_API_KEY=<key>                          # env var only, never committed
-./video-curation-search/deploy.sh
-```
-
-If `LITELLM_BASE_URL` is overridden without `LITELLM_API_KEY`, `deploy.sh` warns
-and falls back to the in-cluster key, which will not authenticate against an
-external gateway.
-
-**An override does not persist into later runs.** `deploy.sh` always writes both
-`config.PGHOST` and `config.LITELLM_BASE_URL` explicitly into a temporary values
-file (falling back to the in-cluster default when the env var is unset) and passes
-both `values.yaml` and that file to `helm upgrade`. So running `./video-curation-search/deploy.sh`
-from a clean shell restores the in-cluster gateway and re-reads the in-cluster
-key. Verify what a pod actually resolved:
-
-```bash
-kubectl exec deploy/<release-name> -n <namespace> -- \
+docker compose exec video-curation-search \
   python3 -c "from search import config; print(config.LITELLM_BASE_URL, config.EMBEDDING_MODEL)"
 ```
 
-**Gotcha — verify gateway keys against the live pod, not the Deployment spec.**
-`deploy.sh` fetches the master key with `kubectl get deploy … -o jsonpath=…`,
-which reads the *declared* spec. If that Deployment was edited (e.g. the key
-rotated) without the pod restarting, the spec and the running gateway can silently
-disagree, and `deploy.sh` bakes in a key the gateway rejects (`401
-token_not_found_in_db`). When debugging gateway auth, check the real pod:
-
-```bash
-kubectl exec <gateway-pod> -n <gateway-namespace> -- env | grep LITELLM_MASTER_KEY
-```
-
-**Corporate proxy note.** `http_proxy`/`https_proxy`/`no_proxy` are forwarded from
-the shell running `deploy.sh` into the pod's `env:` as-is. If the gateway host is
-reachable *only through* the proxy, make sure `no_proxy` does **not** match it — a
+**Corporate proxy note.** `http_proxy`/`https_proxy`/`no_proxy` (and the upper-case
+spellings) from `.env` are forwarded as-is into the containers. If the gateway host
+is reachable *only through* the proxy, make sure `no_proxy` does **not** match it: a
 broad corporate suffix entry usually does, which causes a bypass that fails for
-hosts that require the proxy. `deploy.sh` warns when it detects this. Fix it in
-the shell you deploy from:
+hosts that require the proxy.
 
-```bash
-env LITELLM_BASE_URL=https://<your-gateway-host> \
-    LITELLM_API_KEY=<key> \
-    no_proxy="localhost,127.0.0.1,<node-ip>" \
-    NO_PROXY="localhost,127.0.0.1,<node-ip>" \
-    ./video-curation-search/deploy.sh
-```
+## Schema
 
-## `deploy.sh` environment variables
-
-Deployment-time only — these are not read by the server.
-
-| Variable | Default | Effect |
-|---|---|---|
-| `NAMESPACE` | `video-curation` | Namespace for the release, Secret and ConfigMap. |
-| `PGVECTOR_NAMESPACE` | `pgvector` | Where the existing pgvector pod and its credentials Secret live; also becomes `PGHOST`. |
-| `GATEWAY_NAMESPACE` | `genai-gateway` | Where the gateway Deployment lives; also becomes the default `LITELLM_BASE_URL`. |
-| `IMAGE` | `video-curation-search-mcp:1.0.0` | Image ref to build/import and deploy. |
-| `SKIP_BUILD` | `false` | `true` reuses an already-built image. |
-| `CONTAINER_TOOL` | auto | `podman` (preferred — it is the branch wired to import into containerd's `k8s.io` namespace), else `nerdctl`/`docker`. |
-| `SERVICE_TYPE` | `ClusterIP` | `ClusterIP`, or `NodePort` for local testing only. Any other value stops the deploy. |
-| `NODE_PORT` | `30820` | NodePort for the Service; used only with `SERVICE_TYPE=NodePort`. |
-| `LITELLM_BASE_URL` / `LITELLM_API_KEY` | in-cluster | See above. |
-
-`deploy.sh` deploys only this server: it builds the image, imports it into
-containerd, runs [sql/apply_schema.sh](../sql/apply_schema.sh) in the Postgres
-pod, writes the Secret, and installs its own Helm release. The apply script
+The one-shot `video-curation-search-schema` container runs
+[sql/apply_schema.sh](../sql/apply_schema.sh) before the server starts. The script
 applies [sql/schema.sql](../sql/schema.sql) to an empty database and records its
-checksum, does nothing when the recorded checksum matches, and stops the deploy
-before the release when it differs: the schema is a baseline, not a migration,
+checksum, does nothing when the recorded checksum matches, and fails when it
+differs, so the server does not start: the schema is a baseline, not a migration,
 so a changed schema means recreating the database.
 
 ## Reconfiguring a running deployment (no code change)
 
-**Preferred** — re-run `deploy.sh` with the override exported. This updates the
-ConfigMap *and* forces a restart in one step:
+Change the value in `mcp-servers/.env`, then recreate the container, since
+`config.py` only reads at startup:
 
 ```bash
-export EMBEDDING_MODEL=<other-model>
-./video-curation-search/deploy.sh
+cd mcp-servers
+docker compose up -d video-curation-search
 ```
 
-**Manually**, without a redeploy — edit the ConfigMap (or
-`helm upgrade --set config.KEY=value`), then restart, since `config.py` only reads
-at startup:
-
-```bash
-kubectl edit configmap <release-name>-config -n <namespace>
-kubectl rollout restart deployment/<release-name> -n <namespace>
-```
-
-Secrets are never in the ConfigMap — update the Secret the same way (patch, then
-`kubectl rollout restart`), or export the variable and re-run `deploy.sh`.
+Secrets change the same way: edit `.env`, then recreate the container.
 
 ### Changing `EMBEDDING_MODEL` is a two-step operation
 
@@ -287,9 +185,8 @@ is set, from inside the running server, where the configuration and credentials
 already are:
 
 ```bash
-kubectl exec -n video-curation deploy/video-curation-search-mcp -- python -m search.purge_traces --dry-run
-kubectl exec -n video-curation deploy/video-curation-search-mcp -- python -m search.purge_traces
-docker compose exec video-curation-search python -m search.purge_traces   # Compose
+docker compose exec video-curation-search python -m search.purge_traces --dry-run
+docker compose exec video-curation-search python -m search.purge_traces
 ```
 
 `--dry-run` reports how many traces are past the period and deletes none. The

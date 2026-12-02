@@ -3,10 +3,9 @@
 [api reference](api-reference.md) · [architecture](architecture.md) · [configuration](configuration.md)
 
 - No authentication/authorization on the MCP/REST endpoints themselves —
-  the Service is `ClusterIP` and is meant to be reached only through an
-  authenticating gateway (a LiteLLM gateway, for example) that provides
-  authentication and authorization.
-  `NodePort` (`SERVICE_TYPE=NodePort`) is for local testing only.
+  the compose file publishes the port on `127.0.0.1` only, and it is meant to
+  be reached through an authenticating gateway (a LiteLLM gateway, for
+  example) that provides authentication and authorization.
 - **Classification is a fail-closed filter, not authorization.** Every asset
   is indexed with one of `public`, `internal`, `confidential` or `restricted`,
   and the database keeps each moment's copy equal to its asset's. Indexing

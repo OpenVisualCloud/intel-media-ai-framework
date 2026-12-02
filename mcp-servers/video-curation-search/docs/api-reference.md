@@ -9,13 +9,13 @@ readiness probe.
 
 | Transport | Address |
 |---|---|
-| MCP (Streamable HTTP, stateless) | `http://<release-name>.<namespace>.svc.cluster.local:<service-port>/mcp` |
-| MCP via NodePort (local testing only) | `http://<node-ip>:<node-port>/mcp` |
+| MCP (Streamable HTTP, stateless), from another container on the Compose network | `http://video-curation-search:8000/mcp` |
+| MCP from the host | `http://127.0.0.1:<VIDEO_SEARCH_PORT>/mcp` (published on loopback only, default 8000) |
 | Health probe | `GET /health` |
 
-Release name, ports and NodePort come from the chart, not from this document —
-see [configuration.md](configuration.md) for their defaults and how to change
-them.
+The published port comes from `VIDEO_SEARCH_PORT` in `mcp-servers/.env`, not from
+this document; see [configuration.md](configuration.md) for the defaults and how to
+change them.
 
 ## How to read this reference
 
@@ -154,7 +154,7 @@ Two capabilities are deliberately **not** tools:
 
 ## `search`
 
-*Advertised title: "Search indexed video and audio moments."*
+Advertised title: *"Search indexed video and audio moments."*
 
 ### What it does
 
@@ -335,7 +335,7 @@ findable.
 
 ## `retrieve_evidence`
 
-*Advertised title: "Resolve moments to their source and evidence."*
+Advertised title: *"Resolve moments to their source and evidence."*
 
 ### What it does
 
@@ -504,7 +504,7 @@ moment that has none says so with `[]`.
 
 ## `get_index_state`
 
-*Advertised title: "Check whether an asset or a job's work is indexed and searchable."*
+Advertised title: *"Check whether an asset or a job's work is indexed and searchable."*
 
 ### What it does
 
@@ -617,7 +617,7 @@ reported for.
 
 ## `index_chunk`
 
-*Advertised title: "Index video or audio moments so search can find them."*
+Advertised title: *"Index video or audio moments so search can find them."*
 
 ### What it does
 
@@ -688,13 +688,13 @@ whose record cannot be written fails as a whole and writes nothing. The fused
 bundles are then embedded in as few gateway round trips as possible for the whole
 list, not one per bundle, and for each bundle whose embedding succeeded:
 
-6. **Persist** in one transaction: upsert `source_asset`, insert the artifact
+6\. **Persist** in one transaction: upsert `source_asset`, insert the artifact
    rows, upsert the moment on `(tenant, source_id, chunk_key)` with its vector,
    its embedding configuration, its tool contracts, language, discontinuity flag
    and `job_id`, delete the `text_observation`, `detection` and `video_event` rows
    an earlier indexing of the same moment left behind it, insert the new ones,
    and count the moment on the indexing record. Commit.
-7. **Report** one result for this bundle and move to the next. A moment that
+7\. **Report** one result for this bundle and move to the next. A moment that
    failed here is counted on the record in its own transaction.
 
 Note that step 6 stores the individual `text_observation` captions **without
@@ -850,7 +850,7 @@ it is never free, because the embedding runs again.
 
 ## `create_text_embedding`
 
-*Advertised title: "Embed one piece of text."*
+Advertised title: *"Embed one piece of text."*
 
 ### What it does
 
@@ -913,7 +913,7 @@ returns no embedding.
 
 ## `reindex`
 
-*Advertised title: "Re-embed indexed moments onto the current model."*
+Advertised title: *"Re-embed indexed moments onto the current model."*
 
 ### What it does
 
@@ -936,8 +936,8 @@ with the run's count. Concurrent calls for one tenant therefore share the run an
 never claim the same row twice. Every call also leaves its own `reindex_call` row,
 written in the transaction that opens or resumes the run, with its own `job_id`,
 its counts (each counted in the transaction that counts it on the run), and the
-run's status when it finished; a call whose row cannot be written claims nothing. It runs **synchronously inside the call**: there
-is no background worker, so `limit` is what keeps a call under the request
+run's status when it finished; a call whose row cannot be written claims nothing. It runs
+**synchronously inside the call**: there is no background worker, so `limit` is what keeps a call under the request
 timeout.
 
 A row is rewritten only while it still holds the text that was embedded. A moment
@@ -999,7 +999,7 @@ database.
 
 ## `delete_content`
 
-*Advertised title: "Permanently delete an asset from the index."*
+Advertised title: *"Permanently delete an asset from the index."*
 
 ### What it does
 
@@ -1076,9 +1076,9 @@ sees zero counts.
 
 ## `GET /health`
 
-The only HTTP route besides `/mcp`, and the target of the chart's readiness
-probe. Liveness is a TCP check on the same port, so a database outage takes the
-pod out of its Service without restarting it.
+The only HTTP route besides `/mcp`, and the target of the Compose healthcheck.
+A database outage marks the container unhealthy; Compose does not restart it for
+that, and the server answers again once the database is back.
 
 ```console
 $ curl -s http://<host>:<port>/health
@@ -1114,16 +1114,16 @@ recovering.
 Nothing writes the index unless `index_chunk` is called, and nothing here
 orchestrates media-processing for you, so the ordering is the caller's.
 
-**Answering a question about an asset already in the index**
+### Answering a question about an asset already in the index
 
-```
+```text
 search(query=…, tenant=…)                          → ranked moments, text only
 retrieve_evidence(content_id=…, chunk_id=…)        → provenance + quotable text, per moment cited
 ```
 
-**Ingesting an asset the index does not have**
+### Ingesting an asset the index does not have
 
-```
+```text
 get_index_state(content_id=…)                      → assets[0].moment_count 0 ⇒ nothing indexed
 <media-processing: sample frames, caption, detect, transcribe>
 index_chunk(bundles=[…every moment…], classification="internal", job_id=…)
@@ -1131,9 +1131,9 @@ get_index_state(job_id=…)                          → the job's indexed/skipp
 search(query=…)                                    → now answers
 ```
 
-**Retiring a transcription, or reclassifying an asset**
+### Retiring a transcription, or reclassifying an asset
 
-```
+```text
 delete_content(content_id=…, source_type="transcript_segment")   → old segments gone
 index_chunk(bundles=[…new segments…], classification=…)          → replacement indexed
 
@@ -1141,9 +1141,9 @@ delete_content(content_id=…)                                     → whole ass
 index_chunk(bundles=[…every moment…], classification="confidential")
 ```
 
-**Diagnosing an empty search**
+### Diagnosing an empty search
 
-```
+```text
 get_index_state(content_id=…)      → moment_count 0? wrong tenant or never ingested
                                    → searchable < moment_count? embeddings missing ⇒ reindex
                                    → a vector_namespace other than the current one? ⇒ reindex

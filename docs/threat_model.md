@@ -10,8 +10,7 @@ This document describes:
 The practical steps that follow from it are in [security.md](security.md).
 
 The model covers the single-host stack that [`installation.sh`](../installation.sh) deploys (see
-[installation.md](installation.md)), and the optional Kubernetes deployment of `media-processing` and
-`video-curation-search` through their Helm charts (`media-curation` currently has no Helm chart). It describes this
+[installation.md](installation.md)). It describes this
 release; review it again when you upgrade, add components or change how the stack is reached.
 
 ## Contents
@@ -45,7 +44,7 @@ host.
 | vLLM model servers | Reasoning, embedding, rerank, speech recognition and vision models | **all interfaces**, ports 2080-2088 | **None** |
 | Florence-2 server | Lightweight vision-language model | **all interfaces**, port 2089 | **None** |
 | Redis | LiteLLM cache | **all interfaces**, port 6379 | Password |
-| Control plane | Web dashboard with platform status (served by Vite's dev-grade preview server); reads LiteLLM, MCP health and (optionally) Kubernetes | `127.0.0.1:8080` (host network) | **None** |
+| Control plane | Web dashboard with platform status (served by Vite's dev-grade preview server); reads LiteLLM and MCP health | `127.0.0.1:8080` (host network) | **None** |
 | Langflow (optional) | Visual agent-flow builder | `127.0.0.1:7860` (host network) | **None** (auto-login) |
 | pgAdmin (optional) | Database administration with a saved Postgres superuser login | `127.0.0.1:5050` (host network) | **None** |
 | Installer | `installation.sh` and `mcp-servers/up.sh`: fetch and patch the Enterprise Agent Toolkit, generate secrets, build and start every container | n/a (runs as you, uses `sudo`) | n/a |
@@ -76,11 +75,10 @@ them. The table shows who is responsible for each protection.
 | Confidentiality of secrets on disk | Generates them; most files written `0600` | **Host access control**, encrypted disks and backups | `postgres/init.sql` is created `0644` with DB passwords; LiteLLM master key is copied to several files, and `mcp-servers/.env` is shared by all three MCP containers |
 | Integrity of downloaded images and models | Offline hash-locked wheelhouse and digest-pinned DL Streamer image for `media-processing`; hash-verified PyPI installs for other Python services; SHA-256 verified `media-processing` models | **Model and image selection**, internal mirrors, upgrade review | Most other images use version tags; three default `media-processing` models download via a container script before SHA-256 checks; two Qwen models run with `trust-remote-code` |
 | Data retention | Provides `delete_content` and a trace purge command | **Retention policy and schedule** | Nothing is deleted automatically by default |
-| Kubernetes exposure | Hardened pod `securityContext` on `media-processing` and `video-curation-search` charts | **Service type, NetworkPolicy, ingress authentication, TLS, seccomp** | `media-processing` defaults to a NodePort; `video-curation-search` keeps `automountServiceAccountToken` enabled; `media-curation` has no Helm chart |
-| Transport encryption | Plain HTTP between components | **Host and network isolation**; TLS at your gateway | Acceptable only while all components share one trusted host or cluster network |
+| Transport encryption | Plain HTTP between components | **Host and network isolation**; TLS at your gateway | Acceptable only while all components share one trusted host |
 
-In the diagrams and tables below, controls that **you** provide are labelled **C1** to **C6**. Section 9 rates
-whether each attack vector depends on the **Software**, your **Environment**, or **Both**.
+In the diagrams and tables below, controls that **you** provide are labelled **C1**, **C2** and **C4** to **C6**.
+Section 9 rates whether each attack vector depends on the **Software**, your **Environment**, or **Both**.
 
 ## 3. Assets
 
@@ -96,7 +94,6 @@ whether each attack vector depends on the **Software**, your **Environment**, or
 | A8 | Model weights and model profiles | Tampered weights or loader code mean code execution or manipulated results |
 | A9 | Compute capacity (CPU, about 250 GB RAM) | Exhaustion takes the whole stack down |
 | A10 | The host: Docker daemon and the operator account | Membership of the `docker` group is equivalent to root |
-| A11 | Kubernetes credentials used by the control plane (Kubernetes profile) | May be powerful if a general-purpose kubeconfig is used |
 
 ## 4. Threat actors
 
@@ -127,7 +124,6 @@ column shows who secures each domain.
 | TD7 | Model serving (`agentic-net`) | LiteLLM, vLLM, Florence-2, Redis | Trusted code running third-party weights; its output is untrusted text | Software and **Environment** (firewall) |
 | TD8 | Data at rest | PostgreSQL, workspace, model cache, `.env` files and toolkit vault | Most sensitive | Software (file modes) and **Environment** (host access, encryption, backups) |
 | TD9 | Untrusted media content | The bytes of every input file, including text and speech inside it | **Untrusted** | Software (confinement, verification) and **Environment** (intake) |
-| TD10 | Kubernetes cluster (optional) | API server, Helm-deployed MCP servers | Depends on cluster RBAC and network policy | **Environment** |
 
 ## 6. Architecture diagram
 
@@ -160,7 +156,6 @@ How to read the diagram (the legend at its bottom repeats this):
 | TD7 to TD4 | Model and OCR output into agent context | Length limits, subtitle escaping; data-URI rejection on `media-processing` captions and transcripts | **C4**: output (including OCR text) is not marked untrusted; the agent must be configured to treat it as data |
 | TD9 to TD6 | Media bytes into the parsers | Path confinement, SHA-256 verification, symlink refusal, size limit, unprivileged read-only container | **C5**: any file in `inputs/` is parsed by complex native code |
 | TD0 to TD2, TD8 | Code, images and weights into the host | Offline hash-locked wheels and digest-pinned base image for `media-processing`; hash-verified online PyPI installs for other Python services; SHA-256 checks on `media-processing` models | **C6**: other images use version tags; three default `media-processing` models download via a container script before SHA-256 checks; installer fetches `yq` without checksum and pipes `uv`/`get.docker.com` scripts; model weights are not pinned to a revision |
-| Outside to TD10 | Network to Kubernetes services | Hardened pod `securityContext` (`media-processing` and `video-curation-search` charts) | **C3**: service type, ingress authentication, NetworkPolicy, TLS; review `deploy.sh` scripts (`media-processing/deploy.sh --install-cluster` writes a `0644` k3s kubeconfig) |
 
 ## 7. Indirect prompt injection
 
@@ -187,7 +182,7 @@ the agent (C4).
 | AS6 | Florence-2 chat-completions endpoint, which fetches image URLs it is given | TD7 | All interfaces, port 2089 | **None** | **Environment** (C1) |
 | AS7 | Redis | TD7 | All interfaces, port 6379; protected mode off | Password | Both: password; C1 |
 | AS8 | PostgreSQL | TD8 | `127.0.0.1:5432` | Password | Both |
-| AS9 | Control plane, including its read-only proxy to LiteLLM and the Kubernetes API | TD5 | `127.0.0.1:8080` | **None** | **Environment** (C2) |
+| AS9 | Control plane, including its read-only proxy to LiteLLM | TD5 | `127.0.0.1:8080` | **None** | **Environment** (C2) |
 | AS10 | Langflow (optional) | TD5 | `127.0.0.1:7860` | **Auto-login** | **Environment** (C2) or enable login |
 | AS11 | pgAdmin (optional) | TD5 | `127.0.0.1:5050` | **None**; saved superuser login | **Environment** (C2) or enable login |
 | AS12 | Media parsers: GStreamer demuxers and decoders, MP4 and WAV header parsing | TD6 | Any file in `inputs/` | n/a | Both: confinement; C5 |
@@ -195,7 +190,6 @@ the agent (C4).
 | AS14 | Workspace (`inputs/`, `artifacts/`) | TD8 | Host directory mounted into media-processing | File permissions | Both |
 | AS15 | Installation-time downloads: toolkit, container images, model weights, packages, installer scripts | TD0 | Every install and re-install | n/a | Both: pinning; C6 |
 | AS16 | Secrets on disk and in container environments (`postgres/init.sql` created `0644`; shared `mcp-servers/.env`) | TD8 | See [security.md](security.md#4-secrets) | File mode `0600` (except `init.sql`, `imf-proxy.conf`) | **Environment** (C2, `chmod`, encryption, backups) |
-| AS17 | Kubernetes deployments and `deploy.sh` scripts (`media-processing` and `video-curation-search`) | TD10 | NodePort 30822 (`media-processing`), ClusterIP (`video-curation-search`) | None | **Environment** (C3) |
 
 ## 9. Attack vectors and threats
 
@@ -208,17 +202,16 @@ STRIDE: Spoofing, Tampering, Repudiation, Information disclosure, Denial of serv
 | AV1 | **Direct use of model ports**: calls to vLLM or Florence-2 that bypass LiteLLM's key, quotas and logging: free compute, abuse, memory or CPU exhaustion | T1 | AS5, AS6 | S, D, I | None on these ports | C1 firewall | **Environment** | **H** |
 | AV2 | **Server-side request forgery (SSRF) and image DoS through Florence-2**: it downloads any image URL in a request (following redirects, with no response or base64 size cap and no decompression-bomb cap), so a caller can reach Redis, LiteLLM, PostgreSQL, other internal hosts or cloud metadata, or exhaust memory | T1; T5 through LiteLLM | AS6 | I, D, E | 30 s download timeout; 8 GiB container memory limit | C1 firewall; outbound filtering for containers; choose another VLM | Both | **H** |
 | AV3 | **Unauthenticated MCP use from the host**: any local process can call every tool, including indexing, deletion, embedding and media processing. A malicious web page may reach `media-curation` and `video-curation-search` (and `media-processing`'s `/health`) through DNS rebinding | T2, T3 | AS1, AS2, AS3 | S, T, I, D | Loopback binding; Host and Origin checks on `media-processing`'s `/mcp` endpoint only | C2 single-tenant host; browsers on other machines | **Environment** | M |
-| AV4 | **Malicious media file**: exploits a demuxer or decoder bug and gains code execution inside `media-processing`. Because `media-processing` joins `agentic-net` and reads the shared `mcp-servers/.env`, compromise also exposes `POSTGRES_PASSWORD` (write access to `agentdb`), `LITELLM_API_KEY`, and direct unauthenticated access to vLLM and Florence-2 | T4 | AS12 | T, E, I | Workspace confinement, SHA-256 check, non-root user, read-only root file system, all capabilities dropped, no privilege escalation | C5 trusted intake; patch the host; seccomp in Kubernetes | Both | M |
+| AV4 | **Malicious media file**: exploits a demuxer or decoder bug and gains code execution inside `media-processing`. Because `media-processing` joins `agentic-net` and reads the shared `mcp-servers/.env`, compromise also exposes `POSTGRES_PASSWORD` (write access to `agentdb`), `LITELLM_API_KEY`, and direct unauthenticated access to vLLM and Florence-2 | T4 | AS12 | T, E, I | Workspace confinement, SHA-256 check, non-root user, read-only root file system, all capabilities dropped, no privilege escalation | C5 trusted intake; patch the host | Both | M |
 | AV5 | **Indirect prompt injection**: text visible in frames (via captions or `run_frame_ocr`) or spoken in audio becomes captions, OCR text and transcripts, is indexed or returned directly, and reaches agents as data they may act on ([section 7](#7-indirect-prompt-injection)) | T4 | AS13 | T, E | Callers cannot send free-form prompts; length limits; data-URI rejection on `media-processing` captions and transcripts (not on OCR or direct `index_chunk` inputs) | C4 tool restrictions, human approval for destructive actions; C5 | **Environment** | **H** |
 | AV6 | **Index poisoning**: any caller of `index_chunk` can store arbitrary text under any content identifier; nothing proves a bundle came from media-processing | T2, T5 | AS3 | T, S | Bundle schema validation, accepted-contract list, size limits | C2; C4 (do not give agents `index_chunk` unless needed) | **Environment** | M |
-| AV7 | **Tenant and classification spoofing**: `tenant` and `classification` are request parameters. A caller can read another tenant's index, index a confidential video as `public`, or manage another tenant's curation jobs. `get_index_state` applies no classification filter (metadata oracle), and `media-curation`'s `get_curation_job`/`cancel_curation_job` accept no `tenant` parameter | T2, T5 | AS2, AS3 | S, I, T | Tenant-scoped database keys; fail-closed classification filter on `search` and `retrieve_evidence` | Authenticating gateway (C3) — cannot scope `media-curation` job reads/cancels by `tenant`; one deployment per tenant | **Environment** | M |
+| AV7 | **Tenant and classification spoofing**: `tenant` and `classification` are request parameters. A caller can read another tenant's index, index a confidential video as `public`, or manage another tenant's curation jobs. `get_index_state` applies no classification filter (metadata oracle), and `media-curation`'s `get_curation_job`/`cancel_curation_job` accept no `tenant` parameter | T2, T5 | AS2, AS3 | S, I, T | Tenant-scoped database keys; fail-closed classification filter on `search` and `retrieve_evidence` | C2; `media-curation` job reads/cancels cannot be scoped by `tenant`, so run one deployment per tenant | **Environment** | M |
 | AV8 | **Resource exhaustion by an allowed caller**: `media-curation` accepts `interval_ns=1`/`keyframe_window_ns=1` or unknown-duration inputs that allocate billions of windows in RAM and crash-loop on lease expiry (persistent poison-pill DoS) and has no body limit or queue cap; `video-curation-search`'s `/health` opens an unpooled Postgres connection per request (`max_connections` DoS across shared Postgres), and `reindex`/`index_chunk` lack whole-tool timeouts; `media-processing`'s `list_workspace_inputs` is ungated, `mp4_timestamps` rewrites clips in RAM (~3× size), and `detect_video_events`/`track_objects` skip envelope checks | T2, T5 | AS1, AS2, AS3 | D | 4 MiB MCP body limit (`AS1`, `AS3`); per-tool timeouts (`AS1` except listing); three capacity gates (`AS1` except listing); count limits; DB statement timeout | C2, C4; disk and memory monitoring; artifact clean-up | Both | M |
 | AV9 | **pgAdmin to database superuser**: anyone who reaches port 5050 controls every database, including LiteLLM's keys and the search index | T2, T3 | AS11 | E, I, T | Loopback binding; optional component; the installer warns | Do not install it on shared hosts, or enable its login; C2 | **Environment** | **H** (if installed) |
 | AV10 | **Langflow code execution**: with auto-login, anyone who reaches port 7860 can run arbitrary Python in the host's network namespace and reach every loopback service | T2, T3 | AS10 | E | Loopback binding; optional component | Enable its login, or do not install it; C2 | **Environment** | **H** (if installed) |
-| AV11 | **Control-plane misuse**: the control plane has no login, runs Vite's dev-grade preview server, and holds the LiteLLM key (and in the Kubernetes profile, cluster credentials). Its proxy allows only fixed read requests, so the main risk is information disclosure and the power of the credentials you give it | T2, T3 | AS9 | I, E | GET-only proxy with path allowlists; key never sent to the browser | C2; a dedicated read-only kubeconfig; a restricted LiteLLM key; authenticating TLS reverse proxy if exposed | Both | M |
+| AV11 | **Control-plane misuse**: the control plane has no login, runs Vite's dev-grade preview server, and holds the LiteLLM key. Its proxy allows only fixed read requests, so the main risk is information disclosure and the power of the credentials you give it | T2, T3 | AS9 | I, E | GET-only proxy with path allowlists; key never sent to the browser | C2; a restricted LiteLLM key; authenticating TLS reverse proxy if exposed | Both | M |
 | AV12 | **Secret theft or misuse**: the installer gives the single LiteLLM master key to `media-processing`, `video-curation-search`, `media-curation` (via shared `mcp-servers/.env`) and the control plane, and `deploy.sh` writes `postgres/init.sql` world-readable (`0644`) with all database passwords. Traffic is plain HTTP inside Docker networks and port 4000 is reachable from the network | T1, T2; or after AV4 | AS4, AS16 | I, E | Most secret files mode `0600`; key kept server-side in control plane | C1, C2; `chmod 600` `postgres/init.sql`; scoped LiteLLM virtual keys; encrypted disks and backups | Both | M |
 | AV13 | **Supply-chain compromise**: a tampered toolkit, container image, model, or installer script. Two Qwen models run with `trust-remote-code`. Three default `media-processing` models (`dlstreamer_samples`) run an upstream download script in a networked container without an HTTPS allowlist before SHA-256 verification. `installation.sh` downloads `yq` without checksum verification and pipes `uv`/`get.docker.com` scripts to `sh` | T6 | AS15 | T, E | Toolkit pinned to a revision; offline hash-locked wheels and digest-pinned base image for `media-processing`; hash-verified online PyPI installs for other Python services; SHA-256 verified `media-processing` models (HTTPS allowlist for direct/derived profiles) | C6 review and mirror images and models; pre-install Docker/`yq`/`uv`; choose models without remote code | Both | M |
-| AV14 | **Kubernetes exposure and cluster-setup script risks**: the `media-processing` chart defaults to NodePort 30822 on every node; `video-curation-search`'s chart leaves `automountServiceAccountToken` enabled; `media-processing/deploy.sh --install-cluster` pipes `get-helm-3`/`get.k3s.io` into `sudo sh` and sets `--write-kubeconfig-mode 644` (world-readable cluster-admin kubeconfig) | T1, T2 | AS17 | S, I, D, E | Hardened pod `securityContext`; `media-processing` disables service-account token mount | C3 `ClusterIP`, authenticating ingress, NetworkPolicy, TLS; disable SA token mount on search; `chmod 600` k3s kubeconfig or install k3s/Helm manually | **Environment** | **H** (if deployed) |
 | AV15 | **Information disclosure through diagnostics, logs and retention**: `media-curation`'s `/health` returns raw database error text; `video-curation-search`'s `index_chunk`, FastMCP (`mask_error_details=False`) on `AS2`/`AS3`, and three `media-processing` tools leak raw backend or path errors; `deploy.sh` and `acquisition/containers.py` print proxy URLs unmasked; search traces keep query text and job/audit rows are never purged | T2 | AS1, AS2, AS3 | I | `video-curation-search`'s `/health` sanitizes DB errors (`"database unreachable"`); trace purge command | C2; set a retention period and schedule the purge; avoid credentials in proxy URLs | **Environment** | L |
 | AV16 | **Redis exposure**: published on all interfaces with protected mode off; password guessing, cache tampering | T1 | AS7 | T, I, D | ACL with a generated password | C1 firewall | Both | M |
 | AV17 | **Database connection-string injection**: `video-curation-search`'s `pg_dsn()` inserts `host`, `dbname`, `user` and `password` into its libpq connection string without quoting | Misconfiguration | AS3 | T | Generated passwords contain no spaces, quotes or backslashes (`media-curation` uses `make_conninfo`) | Use generated passwords, or ones without spaces, single quotes or backslashes | Both | L |
@@ -227,14 +220,12 @@ STRIDE: Spoofing, Tampering, Repudiation, Information disclosure, Denial of serv
 
 ## 10. Built-in security controls
 
-The software provides the following controls. Keep them in place: do not edit the compose files or charts in ways
+The software provides the following controls. Keep them in place: do not edit the compose files in ways
 that remove them.
 
 - **Container hardening.** Every MCP service, the control plane, and the standalone (disabled-by-default)
   `pgvector-db` drop all Linux capabilities, cannot gain privileges, run with a read-only root file system and a
-  size-limited `tmpfs`, and run as non-root users. The `media-processing` and `video-curation-search` Helm charts
-  set the same through `securityContext` (`media-processing` also sets `automountServiceAccountToken: false`;
-  `media-curation` has no Helm chart). Note that the toolkit's `agentic-postgres` (used by `installation.sh`),
+  size-limited `tmpfs`, and run as non-root users. Note that the toolkit's `agentic-postgres` (used by `installation.sh`),
   `redis`, `litellm`, `vllm-*`, `florence2-base`, `langflow`, `pgadmin` and the control plane's `edge` nginx do not
   carry all of those restrictions.
 - **Loopback-only binding** of the MCP servers, PostgreSQL, the control plane, Langflow and pgAdmin.
@@ -254,7 +245,7 @@ that remove them.
   refuse-not-queue capacity gates on `media-processing` (all except `list_workspace_inputs`); data-URI rejection on
   `media-processing` captions and transcripts; WebVTT subtitle escaping.
 - **Database safety.** Parameterised SQL for all user-supplied values; tenant-scoped keys; schema checksum verified
-  at every `media-curation` startup and by Compose's one-shot init container (or K8s `deploy.sh`) for
+  at every `media-curation` startup and by Compose's one-shot init container for
   `video-curation-search`; transactional, audited deletion; every search read audited (`read_audit` / `search_trace`).
 - **Verified dependencies.** `media-processing` installs Python packages from an offline hash-locked wheelhouse
   with no network access during build on a digest-pinned DL Streamer base image. `media-curation`,
@@ -266,8 +257,7 @@ that remove them.
   such as `postgres/init.sql` and `imf-proxy.conf` are listed in [security.md](security.md#4-secrets)). The control
   plane adds the LiteLLM key on the server side; it never reaches the browser, and the browser configuration is
   built from an explicit allowlist.
-- **Read-only control-plane proxy.** GET and HEAD only, normalised paths, fixed path allowlists per service,
-  trimmed Kubernetes responses, and a list-only ClusterRole manifest for the Kubernetes profile.
+- **Read-only control-plane proxy.** GET and HEAD only, normalised paths, and fixed path allowlists per service.
 
 ## 11. Known limitations
 
@@ -276,7 +266,7 @@ control in [security.md](security.md).
 
 | Limitation | Effect | Compensating control |
 |---|---|---|
-| The MCP servers have no authentication or authorisation | Anyone who reaches them can use every tool, under one fixed identity | Single-tenant host and SSH tunnels; in Kubernetes, an authenticating gateway |
+| The MCP servers have no authentication or authorisation | Anyone who reaches them can use every tool, under one fixed identity | Single-tenant host and SSH tunnels |
 | `media-curation` and `video-curation-search` have no Host or Origin checks | Vulnerable to DNS rebinding if a browser shares loopback or SSH-forwarded ports | Single-tenant host; avoid forwarding MCP ports to machines with browsers |
 | Tenant and classification are caller-supplied; `get_index_state` skips classification filtering; `media-curation` job read/cancel accept no `tenant` | Isolation between tenants/classifications is not enforced against a dishonest caller, and a gateway cannot scope curation job reads/cancels by `tenant` | Trusted clients only, or one deployment per tenant |
 | All three MCP containers share `mcp-servers/.env` and join `agentic-net` | Compromising `media-processing` exposes `POSTGRES_PASSWORD`, `LITELLM_API_KEY` and direct unauthenticated model ports | Trusted media intake (C5); keep host patched; firewall model ports |
@@ -285,7 +275,7 @@ control in [security.md](security.md).
 | The LiteLLM master key is used by every component, and `postgres/init.sql` is written `0644` | One leaked copy gives full gateway or database control | Restricted virtual keys; `chmod 600` secret files including `init.sql`; protect backups |
 | Model and OCR output is not marked as untrusted | Prompt injection through media content (captions, transcripts, OCR) | Agent tool restrictions and human approval |
 | Control plane serves HTTP with `vite preview` (dev-grade server) and no login | Not hardened for direct network exposure | Keep on loopback with SSH tunnels, or place behind an authenticating TLS reverse proxy |
-| Traffic between components is plain HTTP | Readable by anyone who can capture traffic on the Docker or cluster network | Single trusted host; TLS at your gateway in Kubernetes |
+| Traffic between components is plain HTTP | Readable by anyone who can capture traffic on the Docker network | Single trusted host |
 | Nothing is deleted automatically | Traces, audits, job rows and artifacts accumulate | Retention policy and scheduled clean-up |
 | Most container images use version tags, and models are not pinned to a revision | A changed upstream image or model is picked up on the next install | Internal mirror; review before re-installing |
 
@@ -299,8 +289,7 @@ how.
 2. **A firewall blocks ports 2080-2089, 4000 and 6379** from other machines, or the host is not on a shared network
    (C1).
 3. **Remote access uses SSH tunnels** only, and nothing is published beyond loopback (C2).
-4. **MCP clients are trusted** to pass honest tenant and classification values; in Kubernetes, an authenticating
-   gateway sits in front of the MCP servers (C3).
+4. **MCP clients are trusted** to pass honest tenant and classification values.
 5. **Agents treat search results and captions as untrusted data**, and destructive tools need human approval (C4).
 6. **Media placed in `inputs/` comes from sources you control** (C5).
 7. **Images and models are reviewed** before they are installed or upgraded, and models that need

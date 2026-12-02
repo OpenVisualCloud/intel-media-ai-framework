@@ -223,7 +223,6 @@ ARCH_THEME = Theme(
     style="""
   .bg{fill:#ffffff}
   .host{fill:#fbfcfe;stroke:#334155;stroke-width:2}
-  .k8s{fill:#f8fafc;stroke:#475569;stroke-width:1.8;stroke-dasharray:8 5}
   .grp{fill:#f1f5f9;stroke:#94a3b8;stroke-width:1.3;stroke-dasharray:6 4}
   .grp-mcp{fill:#eff6ff;stroke:#60a5fa;stroke-width:1.4;stroke-dasharray:6 4}
   .grp-llm{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.4;stroke-dasharray:6 4}
@@ -290,7 +289,7 @@ ARCH_SHAPES: tuple[Shape, ...] = (
     # Management UIs
     Shape(
         Box(705, 96, 225, 64),
-        ("Control Plane :8080", "React SPA + /proxy & /k8s", "read-only status & links"),
+        ("Control Plane :8080", "React SPA + /proxy", "read-only status & links"),
         "comp-ui",
     ),
     Shape(Box(950, 96, 215, 64), ("Langflow :7860", "(optional)", "visual agent-flow builder"), "comp-opt"),
@@ -387,26 +386,6 @@ ARCH_SHAPES: tuple[Shape, ...] = (
         ),
         "comp-llm",
     ),
-    # Optional Kubernetes column
-    Shape(
-        Box(1490, 96, 225, 64), ("Kubernetes API", "read-only list of pods,", "deployments & RayClusters"), "comp-opt"
-    ),
-    Shape(
-        Box(1490, 275, 225, 84),
-        ("media-processing", "Helm chart (chart/)", "GStreamer + DL Streamer", "hostPath/PVC workspace"),
-        "comp-opt",
-    ),
-    Shape(
-        Box(1490, 395, 225, 84),
-        ("video-curation-search", "Helm chart (helm-chart/)", "ClusterIP service", "hybrid search + indexing"),
-        "comp-opt",
-    ),
-    Shape(
-        Box(1490, 560, 225, 92),
-        ("Cluster Backing Services", "LiteLLM gateway", "PostgreSQL + pgvector", "model servers"),
-        "comp-opt",
-        ("Agentic Toolkit",),
-    ),
 )
 ARCH_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M640,128 L702,128", "flow", True),  # Operator browser -> Control Plane
@@ -416,7 +395,6 @@ ARCH_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M1057,160 L1057,196", "flow-opt", False),  # Langflow -> MCP Services bus
     ("M535,328 L463,328", "flow", True),  # media-curation <-> sibling MCP servers
     ("M895,328 L967,328", "flow", True),
-    ("M817,96 L817,44 L1602,44 L1602,93", "flow-opt", True),  # Control Plane -> Kubernetes API
     ("M880,160 L880,185 L1408,185 L1408,480 L975,480 L975,505", "flow-opt", True),  # Control Plane -> LiteLLM
     ("M1292,160 L1292,208 L1430,208 L1430,446 L500,446 L500,505", "flow-opt", True),  # pgAdmin -> PostgreSQL
     ("M202,394 L202,505", "flow-data", True),  # media-processing -> Media Workspace & OpenVINO cache
@@ -430,17 +408,13 @@ ARCH_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M915,592 L915,639", "flow", True),
     ("M1035,592 L1035,616 L1272,616 L1272,639", "flow", True),
     ("M725,730 L653,730", "flow-data", True),  # vLLM -> Model Weight Volumes
-    ("M1602,359 L1602,378 L1478,378 L1478,606 L1487,606", "flow-opt", True),  # K8s internal arrows
-    ("M1565,479 L1565,557", "flow-opt", True),
 )
 ARCH_LABELS: tuple[Label, ...] = (
     Label(Pt(40, 44), "Single-Host Deployment (Docker Compose via installation.sh)", "ht", "start"),
-    Label(Pt(1485, 44), "Optional Kubernetes", "ht", "start"),
     Label(Pt(671, 118), "HTTP"),
     Label(Pt(460, 191), "MCP (Streamable HTTP)"),
     Label(Pt(499, 318), "MCP"),
     Label(Pt(931, 318), "index_chunk"),
-    Label(Pt(1220, 39), "list-only K8s API (kubernetes profile)", "flo"),
     Label(Pt(1398, 474), "GET /health, /v1/models", "flo", "end"),
     Label(Pt(608, 421), "SQL (agentdb + curation)", "fld"),
     Label(Pt(880, 434), "vision / ASR", "fl", "end"),
@@ -451,19 +425,18 @@ ARCH_LABELS: tuple[Label, ...] = (
     Label(Pt(875, 622), "OpenAI HTTP", "fl"),
     Label(Pt(1210, 611), "OpenAI HTTP", "fl"),
     Label(Pt(689, 720), "weights", "fld"),
-    Label(Pt(1612, 520), "HTTP / SQL", "flo"),
 )
 
 
 def _overview_legend(canvas: Canvas, top: float) -> None:
-    canvas.legend_box(Box(20, top, 1720, 172), "#cbd5e1")
+    canvas.legend_box(Box(20, top, 1420, 172), "#cbd5e1")
     canvas.swatches(
         (
             (Box(40, top + 46, 46, 26), "actor", "Client / Operator"),
             (Box(40, top + 86, 46, 26), "comp-mcp", "MCP Server"),
             (Box(40, top + 126, 46, 26), "comp-ui", "Control Plane UI"),
             (Box(340, top + 46, 46, 26), "comp-llm", "Model Gateway / Model Server"),
-            (Box(340, top + 86, 46, 26), "comp-opt", "Optional Component / Kubernetes"),
+            (Box(340, top + 86, 46, 26), "comp-opt", "Optional Component"),
         )
     )
     canvas.cylinder(Box(340, top + 124, 46, 30), "store")
@@ -473,18 +446,17 @@ def _overview_legend(canvas: Canvas, top: float) -> None:
     canvas.path(f"M720,{top + 98:g} L782,{top + 98:g}", "flow-data")
     canvas.text(Label(Pt(794, top + 102), "Database, cache or file I/O", "lg", "start"))
     canvas.path(f"M720,{top + 138:g} L782,{top + 138:g}", "flow-opt")
-    canvas.text(Label(Pt(794, top + 142), "Optional UI / probe / Kubernetes call", "lg", "start"))
-    canvas.badges(Pt(1256, top + 58), ("Agentic Toolkit",))
-    canvas.text(Label(Pt(1268, top + 62), "Provided by Intel(R) Agentic Toolkit", "lg", "start"))
-    canvas.text(Label(Pt(1140, top + 102), "(Enterprise Agent Toolkit, patched; creates agentic-net)", "lg", "start"))
-    note = "media-processing and video-curation-search never call each other directly."
-    canvas.text(Label(Pt(1140, top + 142), note, "lg", "start"))
+    canvas.text(Label(Pt(794, top + 142), "Optional UI / probe call", "lg", "start"))
+    canvas.badges(Pt(1116, top + 58), ("Agentic Toolkit",))
+    canvas.text(Label(Pt(1128, top + 62), "Provided by Intel(R) Agentic Toolkit", "lg", "start"))
+    canvas.text(Label(Pt(1000, top + 102), "(Enterprise Agent Toolkit, patched; creates agentic-net)", "lg", "start"))
+    canvas.text(Label(Pt(1000, top + 136), "media-processing and video-curation-search", "lg", "start"))
+    canvas.text(Label(Pt(1000, top + 154), "never call each other directly.", "lg", "start"))
 
 
 def architecture_overview() -> str:
-    canvas = Canvas(1760, 1042, "Media AI Framework: system architecture and component connections", ARCH_THEME)
+    canvas = Canvas(1460, 1042, "Media AI Framework: system architecture and component connections", ARCH_THEME)
     canvas.rect(Box(20, 20, 1420, 810), "host", 14)
-    canvas.rect(Box(1465, 20, 275, 810), "k8s", 14)
     for box, title, cls in ARCH_GROUPS:
         canvas.group(box, title, cls)
     for shape in ARCH_SHAPES:
@@ -678,7 +650,6 @@ THREAT_DOMAINS: tuple[tuple[Box, str, str], ...] = (
     (Box(1020, 430, 620, 330), "TD7 Model serving (agentic-net)", "dom"),
     (Box(20, 80, 220, 175), "TD0 Internet and suppliers", "domu"),
     (Box(20, 600, 220, 105), "TD9 Untrusted media", "domu"),
-    (Box(1680, 215, 220, 265), "TD10 Kubernetes (optional)", "dom"),
 )
 THREAT_SHAPES: tuple[Shape, ...] = (
     # TD0 and TD9, outside the host
@@ -757,15 +728,11 @@ THREAT_SHAPES: tuple[Shape, ...] = (
         "surf",
         ("AV5",),
     ),
-    # TD10
-    Shape(Box(1700, 250, 180, 50), ("Kubernetes API", "list-only RBAC")),
-    Shape(Box(1700, 375, 180, 75), ("AS17 media-processing", "NodePort 30822", "no auth"), "surf", ("AV14",)),
     # Threat actors
     Shape(Box(20, 20, 220, 44), ("T6 Compromised supplier",), "actor"),
     Shape(Box(20, 300, 220, 56), ("T2 Local user or process", "T3 Malicious web page"), "actor"),
     Shape(Box(20, 718, 220, 40), ("T4 Malicious content author",), "actor"),
     Shape(Box(20, 775, 220, 44), ("T1 Remote network attacker",), "actor"),
-    Shape(Box(1680, 620, 220, 44), ("T1 Remote network attacker",), "actor"),
 )
 THREAT_CONTROLS: tuple[Hexagon, ...] = (
     Hexagon(Pt(1045, 117), ("C4 Agent tool", "policy, approval"), 160),
@@ -773,7 +740,6 @@ THREAT_CONTROLS: tuple[Hexagon, ...] = (
     Hexagon(Pt(330, 330), ("C2 Single-tenant", "host, OS accounts")),
     Hexagon(Pt(330, 662), ("C5 Trusted", "media intake")),
     Hexagon(Pt(330, 797), ("C1 Firewall:", "host and network")),
-    Hexagon(Pt(1790, 547), ("C3 Auth gateway,", "NetworkPolicy, TLS"), 170),
 )
 # Legitimate flows: (path, CSS class, arrowhead). Paths run in corridors between boxes to avoid crossings.
 THREAT_FLOWS: tuple[tuple[str, str, bool], ...] = (
@@ -794,7 +760,6 @@ THREAT_FLOWS: tuple[tuple[str, str, bool], ...] = (
     ("M1470,630 L1470,662", "flow", True),  # vLLM -> output text
     ("M686,372 L790,467", "flow", True),  # pgAdmin -> PostgreSQL
     ("M620,243 L620,205 L1650,205 L1650,501 L1623,501", "flow", True),  # control plane -> LiteLLM
-    ("M1650,205 L1790,205 L1790,247", "flow", True),  # control plane -> Kubernetes API
 )
 # Attack paths: actor -> customer control -> target.
 THREAT_ATTACKS: tuple[str, ...] = (
@@ -814,8 +779,6 @@ THREAT_ATTACKS: tuple[str, ...] = (
     "M1150,117 L1128,117",  # hijacked agent
     "M1045,145 L1045,252",  # AV6-AV8 through tool calls
     "M1600,255 L1600,118 L1433,118",  # AV5 injected text reaches the agent
-    "M1790,620 L1790,578",
-    "M1790,519 L1790,453",  # AV14 NodePort
 )
 THREAT_LABELS: tuple[Label, ...] = (
     Label(Pt(450, 44), "Single host: Ubuntu + Docker Engine", "ht", "start"),
@@ -827,7 +790,6 @@ THREAT_LABELS: tuple[Label, ...] = (
     Label(Pt(1505, 452), "embed, rerank"),
     Label(Pt(772, 446), "superuser", anchor="start"),
     Label(Pt(1480, 200), "status (read-only) + LiteLLM key"),
-    Label(Pt(1735, 199), "list-only"),
     Label(Pt(170, 76), "compromise", "al"),
     Label(Pt(437, 124), "AV13", "al"),
     Label(Pt(600, 186), "AV3 unauthenticated MCP, DNS rebinding", "al"),
@@ -842,12 +804,11 @@ THREAT_LABELS: tuple[Label, ...] = (
     Label(Pt(1045, 200), "AV6-AV8", "al"),
     Label(Pt(1600, 160), "AV5", "al"),
     Label(Pt(1600, 174), "injected text", "al"),
-    Label(Pt(1825, 494), "AV14", "al"),
 )
 
 
 def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
-    canvas.legend_box(Box(20, top, 1880, 180), "#c9ccd1", fill="none")
+    canvas.legend_box(Box(20, top, 1740, 180), "#c9ccd1", fill="none")
     canvas.swatches(
         (
             (Box(40, top + 44, 46, 26), "dom", "Trust domain (see section 5 for owner)"),
@@ -877,7 +838,7 @@ def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
 
 
 def threat_model_architecture() -> str:
-    canvas = Canvas(1920, 1060, "Media AI Framework: trust domains, attack surfaces and attack vectors", THREAT_THEME)
+    canvas = Canvas(1780, 1060, "Media AI Framework: trust domains, attack surfaces and attack vectors", THREAT_THEME)
     canvas.rect(Box(430, 20, 1230, 810), "host", 14)
     for box, title, cls in THREAT_DOMAINS:
         canvas.group(box, title, cls)
@@ -889,7 +850,6 @@ def threat_model_architecture() -> str:
         canvas.hexagon(hexagon)
     for d, cls, arrow in THREAT_FLOWS:
         canvas.path(d, cls, arrow)
-    canvas.raw('<circle cx="1650" cy="205" r="3.5" fill="#5f6670"/>')
     for d in THREAT_ATTACKS:
         canvas.path(d, "atk")
     for label in THREAT_LABELS:

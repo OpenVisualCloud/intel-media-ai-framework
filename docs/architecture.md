@@ -48,13 +48,13 @@ A core design principle is **decoupling between MCP services**:
 |---|---|
 | [`installation.sh`](../installation.sh) | Single-host installer: fetches and patches the Enterprise Agent Toolkit, builds images, generates configuration, and starts the stack |
 | [`mcp-servers/`](../mcp-servers/docker-compose.yaml) | Docker Compose orchestration (`docker-compose.yaml`, `docker-compose.override.yaml`, `up.sh`) and the three MCP servers |
-| [`mcp-servers/media-processing/`](../mcp-servers/media-processing/README.md) | Media Processing MCP server (GStreamer, DL Streamer, OpenVINO models, LiteLLM vision/ASR client, Helm chart) |
+| [`mcp-servers/media-processing/`](../mcp-servers/media-processing/README.md) | Media Processing MCP server (GStreamer, DL Streamer, OpenVINO models, LiteLLM vision/ASR client) |
 | [`mcp-servers/media-curation/`](../mcp-servers/media-curation/README.md) | Media Curation MCP server (background job queue, PostgreSQL job store, pipeline orchestrator) |
-| [`mcp-servers/video-curation-search/`](../mcp-servers/video-curation-search/) | Video Curation Search MCP server (hybrid dense/sparse search, reranking, indexing, auditing, Helm chart) |
+| [`mcp-servers/video-curation-search/`](../mcp-servers/video-curation-search/) | Video Curation Search MCP server (hybrid dense/sparse search, reranking, indexing, auditing) |
 | [`contracts/media-mcp/`](../contracts/media-mcp/README.md) | Generated, sealed JSON Schema contracts (`identity`, `time`, `artifact`, `evidence`, `provenance`, `error`) owned by `media-processing` |
 | [`plugins/florence2/`](../plugins/florence2/) | Lightweight FastAPI + Transformers OpenAI-compatible server for `florence-community/Florence-2-base` |
 | [`plugins/enterprise-agentic-toolkit.patch`](../plugins/enterprise-agentic-toolkit.patch) | Patch applied to the pinned Enterprise Agent Toolkit checkout (model configs, vLLM cache volumes, Postgres binding, rerank routing) |
-| [`ui/control-plane/`](../ui/control-plane/README.md) | Read-only administration dashboard (React SPA + serving proxy for `/config.json`, `/proxy/*`, `/k8s/*`, optional nginx edge) |
+| [`ui/control-plane/`](../ui/control-plane/README.md) | Read-only administration dashboard (React SPA + serving proxy for `/config.json`, `/proxy/*`, optional nginx edge) |
 | [`ui/langflow/`](../ui/langflow/compose.yaml) | Optional Langflow visual agent-flow builder |
 | [`ui/pgadmin/`](../ui/pgadmin/compose.yaml) | Optional pgAdmin PostgreSQL administration UI |
 
@@ -157,8 +157,7 @@ registered in LiteLLM.
 
 - **Control Plane (`ui/control-plane`):** A React SPA backed by a server-side serving layer (`vite.proxy.ts`) that
   renders runtime configuration at `/config.json` from an allowlist and exposes read-only `GET`/`HEAD` proxies
-  under `/proxy/<service>/*` (attaching the LiteLLM key server-side) and `/k8s/*` (projecting Kubernetes list
-  responses to metadata, replica counts, and status). It supports `docker`, `kubernetes`, and `simulated` modes
+  under `/proxy/<service>/*` (attaching the LiteLLM key server-side). It supports `docker` and `simulated` modes
   plus an optional nginx `edge` profile.
 - **Langflow (`ui/langflow`) & pgAdmin (`ui/pgadmin`):** Optional containers deployed on host networking when
   selected during `installation.sh`, giving operators a visual agent-flow workspace and direct PostgreSQL
@@ -248,16 +247,6 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
   and `agentic-litellm`.
 - **UI stack (`ui/`):** Control Plane (plus optional Langflow and pgAdmin) runs with `network_mode: host` bound to
   `127.0.0.1` so both the browser and server-side probes can reach loopback-bound services over the same URLs.
-
-### Kubernetes (optional)
-
-`media-processing` (`mcp-servers/media-processing/chart`) and `video-curation-search`
-(`mcp-servers/video-curation-search/helm-chart`) ship with Helm charts and `deploy.sh` scripts for cluster
-deployment alongside a cluster-hosted LiteLLM gateway and PostgreSQL/pgvector instance (`media-curation` currently
-ships as a Docker Compose service only). In this topology, the Control Plane can run with
-`IMF_PLATFORM_PROFILE=kubernetes` using the list-only RBAC manifest in
-`ui/control-plane/deploy/kubernetes/control-plane-rbac.yaml` to observe workload and RayCluster readiness via
-label selectors in addition to HTTP health probes.
 
 ## 8. Related documentation
 

@@ -6,7 +6,7 @@ the environment you run it in. The threat model explains why each step matters; 
 
 The installer's defaults are tuned for **evaluation on a dedicated, single-user machine**. Before you use the stack
 on a shared host, a shared network or with real data, work through every section below and finish with the
-[checklist](#11-checklist).
+[checklist](#10-checklist).
 
 ## Contents
 
@@ -18,9 +18,8 @@ on a shared host, a shared network or with real data, work through every section
 6. [AI agents and MCP clients](#6-ai-agents-and-mcp-clients)
 7. [Media and data](#7-media-and-data)
 8. [Models and container images](#8-models-and-container-images)
-9. [Kubernetes deployments](#9-kubernetes-deployments)
-10. [Operations: monitoring, updates and re-runs](#10-operations-monitoring-updates-and-re-runs)
-11. [Checklist](#11-checklist)
+9. [Operations: monitoring, updates and re-runs](#9-operations-monitoring-updates-and-re-runs)
+10. [Checklist](#10-checklist)
 
 ## 1. Choose and prepare the host
 
@@ -239,7 +238,7 @@ Things to know:
 - After the change, check that the LiteLLM card in the control plane still reports its status. If it reports an
   authorisation error, your LiteLLM version needs a broader key for its health endpoint.
 - **A re-run of `installation.sh` sets the two keys in `mcp-servers/.env` back to the master key.** Set them again
-  after every re-run (see [section 10](#10-operations-monitoring-updates-and-re-runs)). The control plane's
+  after every re-run (see [section 9](#9-operations-monitoring-updates-and-re-runs)). The control plane's
   `.env` is kept.
 
 ## 5. Optional management tools: Langflow and pgAdmin
@@ -361,48 +360,7 @@ The installer downloads container images and model weights from public sources.
 - **Review before re-installing or upgrading.** A re-install can pull newer images or model revisions published
   since your last install.
 
-## 9. Kubernetes deployments
-
-`media-processing` and `video-curation-search` can also be deployed with their Helm charts
-(`mcp-servers/media-processing/chart`, `mcp-servers/video-curation-search/helm-chart`) and `deploy.sh` scripts
-(`media-curation` currently has no Helm chart). Kubernetes gives you better tools for isolation, but the defaults
-are meant for testing.
-
-- **Do not expose the MCP servers directly.** The media-processing chart and its `deploy.sh` publish the
-  unauthenticated server as a **NodePort (30822) on every node**. Change it to `ClusterIP`:
-
-  ```bash
-  helm upgrade media-processing-mcp mcp-servers/media-processing/chart -n media-ai-framework --reuse-values \
-    --set service.type=ClusterIP --set service.nodePort=null
-  ```
-
-  For video-curation-search, keep `SERVICE_TYPE=ClusterIP` (its default). Re-running `deploy.sh` for
-  media-processing restores the NodePort, so apply the change after every run.
-- **Install Kubernetes and Helm yourself** rather than running `mcp-servers/media-processing/deploy.sh
-  --install-cluster`, which pipes unverified scripts (`get-helm-3`, `get.k3s.io`) into `sudo sh` and sets
-  `--write-kubeconfig-mode 644` (world-readable cluster-admin kubeconfig). If you already used it, restrict the
-  kubeconfig immediately: `sudo chmod 600 /etc/rancher/k3s/k3s.yaml`.
-- **Put an authenticating gateway in front of the servers** (an ingress or API gateway with OIDC or mTLS), with
-  TLS. Have it set the tenant from the authenticated identity where possible (note that `get_index_state` does not
-  filter by classification).
-- **Add NetworkPolicies.** Allow ingress to the MCP pods only from the gateway and authorised callers. Allow egress
-  only to LiteLLM, PostgreSQL and the cluster DNS.
-- **Harden the pods further:**
-  - set a seccomp profile through `podSecurityContext.seccompProfile.type=RuntimeDefault`;
-  - disable `automountServiceAccountToken` on `video-curation-search` (its chart leaves it enabled by default);
-  - label the namespace for the Pod Security `restricted` standard.
-- **Workspace.** media-processing's default `workspace.hostPath` is under `/tmp`. Point it at a dedicated
-  directory on an encrypted disk, owned by uid 1000 and not writable by other users of the node.
-- **Secrets.** Keep keys in Kubernetes Secrets, enable encryption at rest for them, and limit who can `get`
-  Secrets in the namespace. Use restricted LiteLLM keys, as in [section 4](#replace-the-master-key-with-restricted-keys).
-  Avoid passing proxy URLs with embedded credentials to `deploy.sh`, as they are stored in plaintext Deployment
-  environment variables and Helm release Secrets.
-- **Control plane in the Kubernetes profile.** Give it the dedicated, list-only ServiceAccount from
-  `ui/control-plane/deploy/kubernetes/control-plane-rbac.yaml`, and mount only that kubeconfig, read-only. **Do
-  not** let it fall back to an administrator's `~/.kube/config`. Never enable `insecure-skip-tls-verify` in the
-  kubeconfig or set `IMF_TLS_INSECURE_SKIP_VERIFY`.
-
-## 10. Operations: monitoring, updates and re-runs
+## 9. Operations: monitoring, updates and re-runs
 
 ### Monitoring
 
@@ -432,7 +390,7 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 | `ui/control-plane/.env` | Kept | None |
 | Firewall rules | Not touched | Check them with `sudo iptables -L DOCKER-USER -n` |
 
-## 11. Checklist
+## 10. Checklist
 
 ### Host
 
@@ -475,10 +433,3 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 ### Models
 
 - [ ] Models with `trust-remote-code`, and the Florence-2 server, accepted or replaced deliberately.
-
-### Kubernetes (if used)
-
-- [ ] `ClusterIP` services behind an authenticating TLS gateway.
-- [ ] NetworkPolicies, seccomp `RuntimeDefault` and `automountServiceAccountToken: false` in place.
-- [ ] Dedicated workspace directory; Secrets encrypted at rest; k3s kubeconfig mode `600` if `deploy.sh` was used.
-- [ ] Control plane using the list-only ServiceAccount.
