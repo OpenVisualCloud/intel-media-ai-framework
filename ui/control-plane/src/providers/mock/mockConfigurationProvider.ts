@@ -1,3 +1,4 @@
+import { shownOnPlatform } from "../../config/platformVisibility";
 import { runtimeConfig } from "../../config/runtimeConfig";
 import {
   mockComponentEnablement,
@@ -21,10 +22,10 @@ export const mockConfigurationProvider: ConfigurationService = {
         deploymentMode: mockDeploymentMode,
         configurationSource: mockConfigurationSource,
       },
-      components: mockComponentEnablement,
-      endpoints: mockIntegrationEndpoints,
-      credentials: mockCredentialReferences,
-      sourceFiles: mockSourceFiles,
+      components: mockComponentEnablement.filter(shownOnPlatform),
+      endpoints: mockIntegrationEndpoints.filter(shownOnPlatform),
+      credentials: mockCredentialReferences.filter(shownOnPlatform),
+      sourceFiles: mockSourceFiles.filter(shownOnPlatform),
       installationNote: mockInstallationNote,
     };
     return respond(preview);

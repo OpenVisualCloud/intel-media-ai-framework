@@ -19,13 +19,23 @@ import type { IntegrationUrlKey } from "../types/integration";
 export type DataSourceMode = "simulated" | "live";
 export type PlatformProfile = "docker" | "kubernetes";
 
+/**
+ * The profiles this release accepts. Docker Compose is the only deployment
+ * offered, so "kubernetes" is refused at start-up even though its code paths
+ * (cluster snapshot, /k8s reads, workload status) are kept for a later
+ * release. Enabling it again means adding it here and setting
+ * KUBERNETES_PROFILE_ENABLED in vite.proxy.ts, which serves /k8s and lists
+ * the rest.
+ */
+const ENABLED_PLATFORM_PROFILES: readonly PlatformProfile[] = ["docker"];
+
 export interface RuntimeConfig {
   app: {
     productName: string;
     environmentName: string;
     dataSourceMode: DataSourceMode;
-    /** How the platform is deployed. Required in live mode. */
-    platformProfile?: PlatformProfile;
+    /** How the platform is deployed. Required in live mode; simulated mode defaults to Docker. */
+    platformProfile: PlatformProfile;
   };
   api: {
     /** Base path for reverse-proxied integration endpoints. */
@@ -91,14 +101,22 @@ function readDataSourceMode(raw: RawConfig): DataSourceMode {
   throw new RuntimeConfigError(`IMF_DATA_SOURCE_MODE must be "live" or "simulated", got "${value}".`);
 }
 
-function readPlatformProfile(raw: RawConfig, mode: DataSourceMode): PlatformProfile | undefined {
+function readPlatformProfile(raw: RawConfig, mode: DataSourceMode): PlatformProfile {
   const value = readString(raw, "IMF_PLATFORM_PROFILE", "").toLowerCase();
-  if (value === "docker" || value === "kubernetes") return value;
-  if (value === "" && mode === "simulated") return undefined;
+  const enabled = ENABLED_PLATFORM_PROFILES.find((profile) => profile === value);
+  if (enabled) return enabled;
+  if (value === "" && mode === "simulated") return "docker";
+  const choices = ENABLED_PLATFORM_PROFILES.map((profile) => `"${profile}"`).join(" or ");
+  if (value === "kubernetes") {
+    throw new RuntimeConfigError(
+      "IMF_PLATFORM_PROFILE=kubernetes is not supported in this release: " +
+        `Docker Compose is the only deployment. Set it to ${choices}.`,
+    );
+  }
   throw new RuntimeConfigError(
     value === ""
-      ? 'IMF_PLATFORM_PROFILE is required in live mode. Set it to "docker" or "kubernetes".'
-      : `IMF_PLATFORM_PROFILE must be "docker" or "kubernetes", got "${value}".`,
+      ? `IMF_PLATFORM_PROFILE is required in live mode. Set it to ${choices}.`
+      : `IMF_PLATFORM_PROFILE must be ${choices}, got "${value}".`,
   );
 }
 
@@ -204,7 +222,5 @@ export function getPlatformProfileLabel(): string {
       return "Docker Compose";
     case "kubernetes":
       return "Kubernetes";
-    default:
-      return "Not specified";
   }
 }

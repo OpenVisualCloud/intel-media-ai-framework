@@ -13,11 +13,10 @@
     "IMF_RAY_DASHBOARD_URL",
     "IMF_GRAFANA_URL",
     "IMF_LANGFUSE_URL",
-    "IMF_KUBERNETES_DASHBOARD_URL",
     "IMF_PGADMIN_URL",
     "IMF_MCP_SEARCH_URL",
     "IMF_MCP_MEDIA_URL",
     "IMF_MCP_CURATION_URL"
   ],
-  "patterns": ["^IMF_K8S_[A-Z0-9_]+_(NAMESPACE|SELECTOR)$"]
+  "patterns": []
 }

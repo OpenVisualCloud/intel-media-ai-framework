@@ -19,8 +19,8 @@ export function ObservabilityPage() {
         purpose="Open the correct operational-analysis tool for the question you are investigating."
       />
       <ComingSoon
-        title="This page will be available for Kubernetes deployments"
-        description="The observability stack is not part of the Docker installation. With a Kubernetes deployment, this page shows:"
+        title="Not part of the Docker Compose installation"
+        description="The observability stack is not part of the Docker Compose installation. When it is deployed, this page shows:"
         plannedCapabilities={[
           "Grafana: infrastructure metrics and logs",
           "Langfuse: LLM traces",

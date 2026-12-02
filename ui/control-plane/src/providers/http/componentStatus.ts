@@ -28,28 +28,7 @@ export interface ComponentReading {
 
 const isDocker = () => runtimeConfig.app.platformProfile === "docker";
 
-/**
- * Hidden, not removed: components the Docker install does not deploy. They are
- * Kubernetes-only, optional toolkit add-ons (Flowise, Langfuse), or Redis, which
- * runs but no Intel Media AI Framework component uses. Their code stays; the Kubernetes profile shows
- * them all. To show one under Docker again, delete its id here.
- */
-const HIDDEN_UNDER_DOCKER = new Set([
-  "flowise",
-  "flowise-storage",
-  "langfuse",
-  "grafana",
-  "ray",
-  "ray-cluster",
-  "kubernetes-dashboard",
-  "redis",
-  "shared-redis",
-  "agentic-config",
-  "kuberay-config",
-  "hosts",
-]);
-
-export const shownOnPlatform = ({ id }: { id: string }) => !(isDocker() && HIDDEN_UNDER_DOCKER.has(id));
+export { shownOnPlatform } from "../../config/platformVisibility";
 
 /** Services that run as workloads and are also reachable over HTTP. */
 const PROBED_SERVICES = {

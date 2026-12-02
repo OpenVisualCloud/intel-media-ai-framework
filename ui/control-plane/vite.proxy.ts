@@ -13,7 +13,9 @@ import { parse as parseYaml } from "yaml";
  *
  *   /config.json          runtime configuration rendered from IMF_* values
  *   /proxy/<service>/...  read-only, allowlisted calls to platform services
- *   /k8s/...              read-only, allowlisted Kubernetes API calls
+ *   /k8s/...              read-only, allowlisted Kubernetes API calls (kept
+ *                         for a later release, never served in this one:
+ *                         see KUBERNETES_PROFILE_ENABLED)
  *
  * The browser only ever talks to this origin, which removes cross-origin
  * restrictions, self-signed certificate prompts, and any need for the browser
@@ -58,7 +60,7 @@ const LITELLM_PROJECTIONS: Record<string, (body: unknown) => unknown> = {
  * are forwarded. LiteLLM in particular receives the gateway key from this
  * layer, so forwarding its whole prefix would expose the admin API.
  */
-export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[] }> = {
+export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[]; kubernetesOnly?: boolean }> = {
   litellm: {
     urlEnv: "IMF_LITELLM_URL",
     paths: ["/health", "/health/readiness", "/v1/models", ...Object.keys(LITELLM_PROJECTIONS)],
@@ -68,7 +70,7 @@ export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[] }> = {
   grafana: { urlEnv: "IMF_GRAFANA_URL", paths: ["/api/health"] },
   langflow: { urlEnv: "IMF_LANGFLOW_URL", paths: ["/health"] },
   ray: { urlEnv: "IMF_RAY_DASHBOARD_URL", paths: ["/api/version"] },
-  dashboard: { urlEnv: "IMF_KUBERNETES_DASHBOARD_URL", paths: ["/"] },
+  dashboard: { urlEnv: "IMF_KUBERNETES_DASHBOARD_URL", paths: ["/"], kubernetesOnly: true },
   pgadmin: { urlEnv: "IMF_PGADMIN_URL", paths: ["/misc/ping"] },
   "mcp-search": { urlEnv: "IMF_MCP_SEARCH_URL", paths: ["/health"] },
   "mcp-media": { urlEnv: "IMF_MCP_MEDIA_URL", paths: ["/health"] },
@@ -172,8 +174,10 @@ interface KubeConfig {
  *
  * Supported: client certificates and bearer tokens, inline (`*-data`) or as
  * file paths. Exec plugins and auth providers (cloud logins) are not: use a
- * token-based kubeconfig for a read-only service account instead (see
- * deploy/kubernetes/control-plane-rbac.yaml).
+ * token-based kubeconfig for a read-only service account instead. The
+ * list-only RBAC manifest for it, deploy/kubernetes/control-plane-rbac.yaml,
+ * was removed with the Kubernetes profile; it is in git history before
+ * Docker Compose became the only deployment.
  */
 function readKubeCredentials(env: ServingEnv): KubeCredentials | undefined {
   const configPath = value(env, "KUBECONFIG")?.split(path.delimiter)[0] ?? path.join(os.homedir(), ".kube", "config");
@@ -294,8 +298,26 @@ function projectResponse(project: (body: unknown) => unknown, source: string): N
   };
 }
 
+/**
+ * Docker Compose is the only deployment this release offers. The Kubernetes
+ * serving code (/k8s reads, the Kubernetes Dashboard probe) is kept for a
+ * later release but never mounted, and the kubernetes profile stops the server
+ * at start-up instead of running half-configured. Enabling it again means
+ * setting this, adding "kubernetes" to ENABLED_PLATFORM_PROFILES in
+ * src/config/runtimeConfig.ts, which the browser checks, and publishing
+ * IMF_KUBERNETES_DASHBOARD_URL and IMF_K8S_* again in config.allowlist.json.
+ */
+const KUBERNETES_PROFILE_ENABLED = false;
+
 function usesKubernetes(env: ServingEnv): boolean {
-  return value(env, "IMF_PLATFORM_PROFILE")?.toLowerCase() === "kubernetes";
+  const kubernetes = value(env, "IMF_PLATFORM_PROFILE")?.toLowerCase() === "kubernetes";
+  if (kubernetes && !KUBERNETES_PROFILE_ENABLED) {
+    throw new Error(
+      "IMF_PLATFORM_PROFILE=kubernetes is not supported in this release: " +
+        'Docker Compose is the only deployment. Set it to "docker".',
+    );
+  }
+  return kubernetes;
 }
 
 export function createProxyConfig(env: ServingEnv, base: string): Record<string, ProxyOptions> {
@@ -306,6 +328,7 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
   // Upstream certificates are verified unless explicitly disabled. Add a
   // private CA with NODE_EXTRA_CA_CERTS rather than turning checks off.
   const verifyTls = value(env, "IMF_TLS_INSECURE_SKIP_VERIFY") !== "true";
+  const kubernetes = usesKubernetes(env);
   if (!verifyTls) {
     console.warn(
       "[Intel Media AI Framework] IMF_TLS_INSECURE_SKIP_VERIFY=true: upstream certificates are not verified.",
@@ -314,7 +337,7 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
 
   for (const [segment, upstream] of Object.entries(UPSTREAMS)) {
     const target = value(env, upstream.urlEnv);
-    if (!target) continue;
+    if (!target || (upstream.kubernetesOnly && !kubernetes)) continue;
 
     const route = `${prefix}proxy/${segment}`;
     const apiKey = segment === "litellm" ? value(env, "IMF_LITELLM_API_KEY") : undefined;
@@ -344,7 +367,7 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
     };
   }
 
-  if (usesKubernetes(env)) {
+  if (kubernetes) {
     const credentials = readKubeCredentials(env);
     if (credentials) {
       const route = `${prefix}k8s`;
@@ -438,7 +461,11 @@ export function imfServingPlugin(
 
       if (!upstream) return refuse(res, 404, "Unknown service.");
       if (!proxy[`${prefix}proxy/${segment}`]) {
-        return refuse(res, 404, `${upstream.urlEnv} is not configured.`);
+        const reason =
+          upstream.kubernetesOnly && !usesKubernetes(env)
+            ? "Not part of the Docker Compose installation."
+            : `${upstream.urlEnv} is not configured.`;
+        return refuse(res, 404, reason);
       }
       if (!upstream.paths.includes(upstreamPath)) {
         return refuse(res, 403, "Path is not on the read allowlist.");
@@ -447,7 +474,11 @@ export function imfServingPlugin(
     }
 
     if (!proxy[`${prefix}k8s`]) {
-      return refuse(res, 404, "Kubernetes API is not configured.");
+      return refuse(
+        res,
+        404,
+        usesKubernetes(env) ? "Kubernetes API is not configured." : "Not part of the Docker Compose installation.",
+      );
     }
     const apiPath = pathname.slice(`${prefix}k8s`.length);
     if (!KUBERNETES_READS.some((pattern) => pattern.test(apiPath))) {

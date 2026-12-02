@@ -56,25 +56,25 @@ export const mockCredentialReferences: CredentialReference[] = [
     id: "grafana",
     service: "Grafana",
     configured: true,
-    sourceType: "Kubernetes Secret",
+    sourceType: "Environment file",
   },
   {
     id: "litellm",
     service: "LiteLLM",
     configured: true,
-    sourceType: "Kubernetes Secret",
+    sourceType: "Environment file",
   },
   {
     id: "langfuse",
     service: "Langfuse",
     configured: true,
-    sourceType: "Kubernetes Secret",
+    sourceType: "Environment file",
   },
   {
     id: "postgresql",
     service: "PostgreSQL",
     configured: true,
-    sourceType: "Kubernetes Secret",
+    sourceType: "Environment file",
   },
   {
     id: "pgadmin",
@@ -111,6 +111,6 @@ export const mockSourceFiles: SourceFilePreview[] = [
   },
 ];
 
-export const mockDeploymentMode = "Single-node Kubernetes";
+export const mockDeploymentMode = "Docker Compose";
 export const mockConfigurationSource = "Repository configuration files";
 export const mockInstallationNote = "Feature coming soon.";

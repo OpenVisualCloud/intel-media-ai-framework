@@ -37,12 +37,10 @@ function Header() {
           <span className="sr-only">Environment: </span>
           {runtimeConfig.app.environmentName}
         </span>
-        {runtimeConfig.app.platformProfile ? (
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-[var(--color-ink)] ring-1 ring-inset ring-[var(--color-line)]">
-            <span className="sr-only">Platform: </span>
-            {getPlatformProfileLabel()}
-          </span>
-        ) : null}
+        <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-[var(--color-ink)] ring-1 ring-inset ring-[var(--color-line)]">
+          <span className="sr-only">Platform: </span>
+          {getPlatformProfileLabel()}
+        </span>
         <span
           className={[
             "rounded-full px-2.5 py-1 font-medium ring-1 ring-inset",

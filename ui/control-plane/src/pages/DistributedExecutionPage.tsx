@@ -18,15 +18,9 @@ export function DistributedExecutionPage() {
         purpose="Review the Ray cluster summary and open the Ray Dashboard for detailed inspection."
       />
       <ComingSoon
-        title="This page will be available for Kubernetes deployments"
-        description="Ray is not part of the Docker installation. With a Kubernetes deployment, this page shows:"
-        plannedCapabilities={[
-          "Ray cluster status",
-          "Head node and workers",
-          "Jobs",
-          "KubeRay operator",
-          "Link to the Ray Dashboard",
-        ]}
+        title="Not part of the Docker Compose installation"
+        description="Ray is not part of the Docker Compose installation. When it is deployed, this page shows:"
+        plannedCapabilities={["Ray cluster status", "Head node and workers", "Jobs", "Link to the Ray Dashboard"]}
       />
     </>
   );
