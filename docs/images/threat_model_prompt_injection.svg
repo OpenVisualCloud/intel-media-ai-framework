@@ -14,8 +14,11 @@
   .note{fill:#fff4f4;stroke:#c00000;stroke-width:1.8}
   .life{fill:none;stroke:#9aa0a8;stroke-width:1.6;stroke-dasharray:5 5}
   .flow{fill:none;stroke:#1e40af;stroke-width:2.6}
-  .flow-data{fill:none;stroke:#15803d;stroke-width:2.6}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:3;stroke-dasharray:0.5 7;stroke-linecap:round}
+  .flow-db{fill:none;stroke:#1e40af;stroke-width:2.6;stroke-dasharray:11 6}
   .reply{fill:none;stroke:#475569;stroke-width:2.2;stroke-dasharray:7 5}
+  .tunnel{fill:#ede9fe;fill-opacity:0.75;stroke:#6d28d9;stroke-width:2.2}
+  .lock{fill:#6d28d9} .shackle{fill:none;stroke:#6d28d9;stroke-width:2.2}
   .atk{fill:none;stroke:#c00000;stroke-width:2.8;stroke-dasharray:9 5}
   .atks{fill:none;stroke:#c00000;stroke-width:2.8}
   .badge{fill:#c00000} .step{fill:#1e40af} .step-data{fill:#15803d} .step-atk{fill:#c00000}
@@ -32,18 +35,15 @@
   .mlb{font-size:24px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mlg{font-size:24px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mla{font-size:24px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .tl{font-size:19px;font-weight:700;fill:#5b21b6;paint-order:stroke;stroke:#ede9fe;stroke-width:6px}
   .lg{font-size:19px;fill:#1e293b}
   .lt{font-size:22px;font-weight:700;fill:#0f172a}
 </style>
 <defs>
-  <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
-  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
-  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#c00000"/></marker>
-  <marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#c00000"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
 </defs>
 <rect width="1620" height="1424" class="bg"/>
 <path d="M112,114 L112,1086" class="life"/>
@@ -146,7 +146,7 @@
 <path d="M44,1322 L110,1322" class="flow" marker-end="url(#ab)"/>
 <text x="124" y="1329" class="lg" text-anchor="start">API / MCP call</text>
 <path d="M370,1322 L436,1322" class="flow-data" marker-end="url(#ag)"/>
-<text x="450" y="1329" class="lg" text-anchor="start">File / DB access</text>
+<text x="450" y="1329" class="lg" text-anchor="start">File access</text>
 <path d="M705,1322 L771,1322" class="atks" marker-end="url(#ar)"/>
 <text x="785" y="1329" class="lg" text-anchor="start">Tainted call / write</text>
 <path d="M1080,1322 L1146,1322" class="atk" marker-end="url(#ar)"/>

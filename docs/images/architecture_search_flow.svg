@@ -18,8 +18,11 @@
   .note{fill:#eff6ff;stroke:#3b82f6;stroke-width:1.6}
   .life{fill:none;stroke:#94a3b8;stroke-width:1.6;stroke-dasharray:5 5}
   .flow{fill:none;stroke:#1e40af;stroke-width:2.6}
-  .flow-data{fill:none;stroke:#15803d;stroke-width:2.6}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:3;stroke-dasharray:0.5 7;stroke-linecap:round}
+  .flow-db{fill:none;stroke:#1e40af;stroke-width:2.6;stroke-dasharray:11 6}
   .reply{fill:none;stroke:#475569;stroke-width:2.2;stroke-dasharray:7 5}
+  .tunnel{fill:#ede9fe;fill-opacity:0.75;stroke:#6d28d9;stroke-width:2.2}
+  .lock{fill:#6d28d9} .shackle{fill:none;stroke:#6d28d9;stroke-width:2.2}
   .step{fill:#1e40af} .step-data{fill:#15803d} .badge{fill:#0f766e}
   text{fill:#0f172a}
   .ht{font-size:28px;font-weight:700;fill:#0f172a}
@@ -33,16 +36,14 @@
   .ml{font-size:24px;font-weight:600;fill:#0f172a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mlb{font-size:24px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mlg{font-size:24px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .tl{font-size:19px;font-weight:700;fill:#5b21b6;paint-order:stroke;stroke:#ede9fe;stroke-width:6px}
   .lg{font-size:19px;fill:#1e293b}
   .lt{font-size:22px;font-weight:700;fill:#0f172a}
 </style>
 <defs>
-  <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
-  <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
-  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">
-    <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+<marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#1e40af"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">    <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
 </defs>
 <rect width="1460" height="1388" class="bg"/>
 <rect x="20" y="128" width="1420" height="504" rx="6" class="phase"/>
@@ -89,18 +90,18 @@
 <circle cx="584" cy="338" r="15" class="step"/>
 <text x="584" y="343.5" class="bt" text-anchor="middle">3</text>
 <text x="488" y="324" class="ml" text-anchor="middle">Query vector</text>
-<path d="M376,404 L843,404" class="flow-data" marker-end="url(#ag)"/>
-<circle cx="392" cy="404" r="15" class="step-data"/>
+<path d="M376,404 L843,404" class="flow-db" marker-end="url(#ab)"/>
+<circle cx="392" cy="404" r="15" class="step"/>
 <text x="392" y="409.5" class="bt" text-anchor="middle">4</text>
-<text x="608" y="390" class="mlg" text-anchor="middle">Hybrid search + RRF</text>
+<text x="608" y="390" class="mlb" text-anchor="middle">Hybrid search + RRF</text>
 <path d="M376,470 L603,470" class="flow" marker-end="url(#ab)"/>
 <circle cx="392" cy="470" r="15" class="step"/>
 <text x="392" y="475.5" class="bt" text-anchor="middle">5</text>
 <text x="488" y="456" class="mlb" text-anchor="middle">Rerank hits</text>
-<path d="M376,536 L843,536" class="flow-data" marker-end="url(#ag)"/>
-<circle cx="392" cy="536" r="15" class="step-data"/>
+<path d="M376,536 L843,536" class="flow-db" marker-end="url(#ab)"/>
+<circle cx="392" cy="536" r="15" class="step"/>
 <text x="392" y="541.5" class="bt" text-anchor="middle">6</text>
-<text x="608" y="522" class="mlg" text-anchor="middle">Log search_trace</text>
+<text x="608" y="522" class="mlb" text-anchor="middle">Log search_trace</text>
 <path d="M360,602 L133,602" class="reply" marker-end="url(#ar)"/>
 <circle cx="344" cy="602" r="15" class="step"/>
 <text x="344" y="607.5" class="bt" text-anchor="middle">7</text>
@@ -109,10 +110,10 @@
 <circle cx="152" cy="732" r="15" class="step"/>
 <text x="152" y="737.5" class="bt" text-anchor="middle">8</text>
 <text x="248" y="718" class="mlb" text-anchor="middle">retrieve_evidence()</text>
-<path d="M376,804 L843,804" class="flow-data" marker-end="url(#ag)"/>
-<circle cx="392" cy="804" r="15" class="step-data"/>
+<path d="M376,804 L843,804" class="flow-db" marker-end="url(#ab)"/>
+<circle cx="392" cy="804" r="15" class="step"/>
 <text x="392" y="809.5" class="bt" text-anchor="middle">9</text>
-<text x="608" y="790" class="mlg" text-anchor="middle">Fetch evidence + audit</text>
+<text x="608" y="790" class="mlb" text-anchor="middle">Fetch evidence + audit</text>
 <path d="M360,884 L133,884" class="reply" marker-end="url(#ar)"/>
 <circle cx="344" cy="884" r="15" class="step"/>
 <text x="344" y="889.5" class="bt" text-anchor="middle">10</text>
@@ -134,8 +135,10 @@
 <text x="42" y="1302" class="lt" text-anchor="start">Legend</text>
 <path d="M44,1340 L112,1340" class="flow" marker-end="url(#ab)"/>
 <text x="128" y="1347" class="lg" text-anchor="start">MCP / HTTP / API call</text>
-<path d="M450,1340 L518,1340" class="flow-data" marker-end="url(#ag)"/>
-<text x="534" y="1347" class="lg" text-anchor="start">File / DB access</text>
-<path d="M820,1340 L888,1340" class="reply" marker-end="url(#ar)"/>
-<text x="904" y="1347" class="lg" text-anchor="start">Tool / API response</text>
+<path d="M390,1340 L458,1340" class="flow-db" marker-end="url(#ab)"/>
+<text x="474" y="1347" class="lg" text-anchor="start">Database connection</text>
+<path d="M730,1340 L798,1340" class="flow-data" marker-end="url(#ag)"/>
+<text x="814" y="1347" class="lg" text-anchor="start">File / volume access</text>
+<path d="M1070,1340 L1138,1340" class="reply" marker-end="url(#ar)"/>
+<text x="1154" y="1347" class="lg" text-anchor="start">Tool / API response</text>
 </svg>

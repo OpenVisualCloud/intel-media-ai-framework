@@ -137,7 +137,7 @@ class FlowSpec(NamedTuple):
 def _markers(specs: tuple[tuple[str, str], ...]) -> str:
     # Arrowheads use orient="auto": every SVG renderer supports it, unlike "auto-start-reverse".
     items = [
-        f'  <marker id="{mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto">\n'
+        f'<marker id="{mid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto">'
         f'    <path d="M0,0 L10,5 L0,10 z" fill="{color}"/></marker>'
         for mid, color in specs
     ]
@@ -233,6 +233,13 @@ class Canvas:
         if hexagon.rows:
             self.rows(hexagon.centre, hexagon.rows, 26, len(hexagon.rows))
 
+    def tunnel(self, box: Box, lock_x: float | None = None) -> None:
+        """Translucent capsule wrapping the flows that cross it, with a padlock (SSH tunnel); centred by default."""
+        self.rect(box, "tunnel", min(box.w, box.h) / 2)
+        cx, cy = (box.x + box.w / 2 if lock_x is None else lock_x), box.y + box.h / 2
+        self.raw(f'<path d="M{cx - 4.5:g},{cy - 1:g} v-5 a4.5,4.5 0 0,1 9,0 v5" class="shackle"/>')
+        self.raw(f'<rect x="{cx - 7.5:g}" y="{cy - 2:g}" width="15" height="11" rx="2" class="lock"/>')
+
     def path(self, d: str, cls: str = "flow", arrow: bool = True) -> None:
         mid = self.theme.arrow_markers.get(cls, self.theme.default_marker)
         marker = f' marker-end="url(#{mid})"' if arrow else ""
@@ -286,8 +293,11 @@ ARCH_THEME = Theme(
   .note{fill:#eff6ff;stroke:#3b82f6;stroke-width:1.6}
   .life{fill:none;stroke:#94a3b8;stroke-width:1.6;stroke-dasharray:5 5}
   .flow{fill:none;stroke:#1e40af;stroke-width:2.6}
-  .flow-data{fill:none;stroke:#15803d;stroke-width:2.6}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:3;stroke-dasharray:0.5 7;stroke-linecap:round}
+  .flow-db{fill:none;stroke:#1e40af;stroke-width:2.6;stroke-dasharray:11 6}
   .reply{fill:none;stroke:#475569;stroke-width:2.2;stroke-dasharray:7 5}
+  .tunnel{fill:#ede9fe;fill-opacity:0.75;stroke:#6d28d9;stroke-width:2.2}
+  .lock{fill:#6d28d9} .shackle{fill:none;stroke:#6d28d9;stroke-width:2.2}
   .step{fill:#1e40af} .step-data{fill:#15803d} .badge{fill:#0f766e}
   text{fill:#0f172a}
   .ht{font-size:28px;font-weight:700;fill:#0f172a}
@@ -301,11 +311,12 @@ ARCH_THEME = Theme(
   .ml{font-size:24px;font-weight:600;fill:#0f172a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mlb{font-size:24px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mlg{font-size:24px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .tl{font-size:19px;font-weight:700;fill:#5b21b6;paint-order:stroke;stroke:#ede9fe;stroke-width:6px}
   .lg{font-size:19px;fill:#1e293b}
   .lt{font-size:22px;font-weight:700;fill:#0f172a}
 """,
     markers=(("ab", "#1e40af"), ("ag", "#15803d"), ("ar", "#475569")),
-    arrow_markers={"flow": "ab", "flow-data": "ag", "reply": "ar"},
+    arrow_markers={"flow": "ab", "flow-db": "ab", "flow-data": "ag", "reply": "ar"},
     default_marker="ab",
 )
 
@@ -324,8 +335,11 @@ THREAT_THEME = Theme(
   .note{fill:#fff4f4;stroke:#c00000;stroke-width:1.8}
   .life{fill:none;stroke:#9aa0a8;stroke-width:1.6;stroke-dasharray:5 5}
   .flow{fill:none;stroke:#1e40af;stroke-width:2.6}
-  .flow-data{fill:none;stroke:#15803d;stroke-width:2.6}
+  .flow-data{fill:none;stroke:#15803d;stroke-width:3;stroke-dasharray:0.5 7;stroke-linecap:round}
+  .flow-db{fill:none;stroke:#1e40af;stroke-width:2.6;stroke-dasharray:11 6}
   .reply{fill:none;stroke:#475569;stroke-width:2.2;stroke-dasharray:7 5}
+  .tunnel{fill:#ede9fe;fill-opacity:0.75;stroke:#6d28d9;stroke-width:2.2}
+  .lock{fill:#6d28d9} .shackle{fill:none;stroke:#6d28d9;stroke-width:2.2}
   .atk{fill:none;stroke:#c00000;stroke-width:2.8;stroke-dasharray:9 5}
   .atks{fill:none;stroke:#c00000;stroke-width:2.8}
   .badge{fill:#c00000} .step{fill:#1e40af} .step-data{fill:#15803d} .step-atk{fill:#c00000}
@@ -342,11 +356,12 @@ THREAT_THEME = Theme(
   .mlb{font-size:24px;font-weight:700;fill:#1e3a8a;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mlg{font-size:24px;font-weight:700;fill:#166534;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
   .mla{font-size:24px;font-weight:700;fill:#c00000;paint-order:stroke;stroke:#ffffff;stroke-width:6px}
+  .tl{font-size:19px;font-weight:700;fill:#5b21b6;paint-order:stroke;stroke:#ede9fe;stroke-width:6px}
   .lg{font-size:19px;fill:#1e293b}
   .lt{font-size:22px;font-weight:700;fill:#0f172a}
 """,
     markers=(("ab", "#1e40af"), ("ag", "#15803d"), ("ar", "#c00000"), ("as", "#475569")),
-    arrow_markers={"flow": "ab", "flow-data": "ag", "atk": "ar", "atks": "ar", "reply": "as"},
+    arrow_markers={"flow": "ab", "flow-db": "ab", "flow-data": "ag", "atk": "ar", "atks": "ar", "reply": "as"},
     default_marker="ab",
 )
 
@@ -356,11 +371,15 @@ THREAT_THEME = Theme(
 HOST_W = 1440
 HOST_H = 1004
 HOST_Y = 20
+# Host frame x on both slides; negative host-relative x (operator workstation) lies in the left column.
+HOST_OX = 420
+SSH_TUNNEL = Box(-232, 59, 256, 34)  # user-created port forwarding carrying the Operator Browser's HTTP traffic
 
 HOST_GROUPS: tuple[HostGroup, ...] = (
-    HostGroup(Box(20, 94, 424, 138), "Operator", "grp", "TD2 Operator"),
-    HostGroup(Box(464, 94, 276, 138), "Clients & Agents", "grp", "TD3 AI Agent"),
-    HostGroup(Box(760, 94, 636, 138), "Management UIs", "grp", "TD4 Management UIs"),
+    HostGroup(Box(-400, 0, 364, 120), "Operator Workstation", "grp", "TD2 Operator Workstation"),
+    HostGroup(Box(20, 94, 208, 138), "Operator", "grp", "TD2 Operator"),
+    HostGroup(Box(404, 94, 276, 138), "Clients & Agents", "grp", "TD3 AI Agent"),
+    HostGroup(Box(700, 94, 696, 138), "Management UIs", "grp", "TD4 Management UIs"),
     HostGroup(Box(20, 330, 1376, 162), "MCP Services", "grp-mcp", "TD5 MCP Services"),
     HostGroup(Box(20, 594, 688, 396), "Storage & State", "grp-store", "TD7 Data at Rest"),
     HostGroup(Box(732, 594, 664, 396), "Model Serving", "grp-llm", "TD6 Model Serving"),
@@ -370,17 +389,25 @@ HOST_NODES: tuple[HostNode, ...] = (
     # Row 1: Operator, AI Agent, Management UIs
     HostNode(
         "installer",
-        Box(36, 142, 186, 76),
+        Box(36, 142, 176, 76),
         ("Installer", "installation.sh"),
         "actor",
         "comp",
         threat_badges=("AV7",),
     ),
-    HostNode("browser", Box(238, 142, 190, 76), ("Operator", "Browser"), "actor", "comp", 2),
-    HostNode("agent", Box(480, 142, 244, 76), ("AI Agent /", "MCP Client"), "actor", "comp", 2, threat_badges=("AV3",)),
+    HostNode("browser", Box(-384, 44, 140, 64), ("Operator", "Browser"), "actor", "comp", 2),
+    HostNode(
+        "agent",
+        Box(420, 142, 244, 76),
+        ("External AI Agent /", "MCP Client"),
+        "actor",
+        "comp",
+        2,
+        threat_badges=("AV3",),
+    ),
     HostNode(
         "langflow",
-        Box(778, 142, 290, 76),
+        Box(718, 142, 190, 76),
         ("Langflow", ":7860"),
         "comp-ui",
         "surf",
@@ -389,8 +416,18 @@ HOST_NODES: tuple[HostNode, ...] = (
         threat_badges=("AV1", "AV3", "AV5"),
     ),
     HostNode(
+        "demo",
+        Box(952, 142, 186, 76),
+        ("Demo UI", ":5173"),
+        "comp-ui",
+        "surf",
+        1,
+        ("AS11 Demo UI", ":5173"),
+        threat_badges=("AV1", "AV5"),
+    ),
+    HostNode(
         "ctrlplane",
-        Box(1088, 142, 290, 76),
+        Box(1154, 142, 224, 76),
         ("Control Plane", ":8080"),
         "comp-ui",
         "surf",
@@ -421,7 +458,7 @@ HOST_NODES: tuple[HostNode, ...] = (
     ),
     HostNode(
         "mc",
-        Box(680, 378, 294, 98),
+        Box(680, 378, 260, 98),
         ("media-curation", ":8766"),
         "comp-mcp",
         "surf",
@@ -431,7 +468,7 @@ HOST_NODES: tuple[HostNode, ...] = (
     ),
     HostNode(
         "vcs",
-        Box(1082, 378, 298, 98),
+        Box(1124, 378, 256, 98),
         ("video-curation-", "search", ":8000"),
         "comp-mcp",
         "surf",
@@ -503,36 +540,41 @@ HOST_NODES: tuple[HostNode, ...] = (
 )
 
 # Shared flows strictly in Initiator -> Destination direction.
-# Blue (.flow): MCP / HTTP / API calls. Green (.flow-data): file / storage / DB / cache access.
+# Blue: MCP / HTTP / API calls (.flow), DB / cache connections (dashed .flow-db). Green dotted: file access.
 HOST_FLOWS: tuple[FlowSpec, ...] = (
-    # Operator Browser -> Langflow & Control Plane (top corridor above AI Agent)
-    FlowSpec(((333, 142), (333, 68), (1233, 68), (1233, 138)), "flow", True),
-    FlowSpec(((923, 68), (923, 138)), "flow", True),
-    # AI Agent & Langflow -> MCP Services bus
-    FlowSpec(((602, 218), (602, 306), (457, 306), (457, 374)), "flow", True),
-    FlowSpec(((602, 306), (1231, 306), (1231, 374)), "flow", True),
-    FlowSpec(((827, 306), (827, 374)), "flow", True),
-    FlowSpec(((923, 218), (923, 306)), "flow", False),
-    # Langflow & Control Plane -> LiteLLM Gateway (right corridor)
-    FlowSpec(((1040, 218), (1040, 248), (1418, 248), (1418, 574), (940, 574), (940, 638)), "flow", True),
+    # Operator Browser -> SSH tunnel -> Langflow, Demo UI & Control Plane (top corridor above External AI Agent)
+    FlowSpec(((-244, 76), (1266, 76), (1266, 138)), "flow", True),
+    FlowSpec(((813, 76), (813, 138)), "flow", True),
+    FlowSpec(((1045, 76), (1045, 138)), "flow", True),
+    # Demo UI -> Langflow (runs the default flow through the Langflow API)
+    FlowSpec(((952, 180), (912, 180)), "flow", True),
+    # External AI Agent & Langflow -> MCP Services bus
+    FlowSpec(((542, 218), (542, 306), (457, 306), (457, 374)), "flow", True),
+    FlowSpec(((542, 306), (1250, 306), (1250, 374)), "flow", True),
+    FlowSpec(((810, 306), (810, 374)), "flow", True),
+    FlowSpec(((810, 218), (810, 306)), "flow", False),
+    # Langflow, Demo UI & Control Plane -> LiteLLM Gateway (right corridor)
+    FlowSpec(((880, 218), (880, 248), (1418, 248), (1418, 574), (940, 574), (940, 638)), "flow", True),
+    FlowSpec(((990, 218), (990, 248)), "flow", False),
     FlowSpec(((1320, 218), (1320, 248)), "flow", False),
     # MCP inter-service calls (media-curation orchestrates siblings; media-processing invokes parsers)
     FlowSpec(((680, 427), (614, 427)), "flow", True),
-    FlowSpec(((974, 427), (1078, 427)), "flow", True),
+    FlowSpec(((940, 427), (1120, 427)), "flow", True),
     FlowSpec(((304, 427), (266, 427)), "flow", True),
     # File / storage access (Green): Media parsers & media-processing -> Workspace & OpenVINO cache
     FlowSpec(((149, 476), (149, 638)), "flow-data", True),
     FlowSpec(((374, 476), (374, 572), (262, 572), (262, 638)), "flow-data", True),
-    FlowSpec(((322, 476), (322, 520), (10, 520), (10, 808), (32, 808)), "flow-data", True),
-    # Database access (Green; obvious labels omitted): media-curation & video-curation-search -> PostgreSQL
-    FlowSpec(((827, 476), (827, 514), (526, 514), (526, 638)), "flow-data", True),
-    FlowSpec(((1152, 476), (1152, 514), (827, 514)), "flow-data", False),
+    FlowSpec(((400, 476), (400, 612), (336, 612), (336, 808), (328, 808)), "flow-data", True),
+    # Database connections (Blue dashed; obvious labels omitted): media-curation, video-curation-search & Demo UI
+    FlowSpec(((827, 476), (827, 514), (526, 514), (526, 638)), "flow-db", True),
+    FlowSpec(((1152, 476), (1152, 514), (827, 514)), "flow-db", False),
+    FlowSpec(((1104, 218), (1104, 514)), "flow-db", False),
     # Model inference API calls (Blue): media-processing & video-curation-search -> LiteLLM
     FlowSpec(((550, 476), (550, 544), (835, 544), (835, 638)), "flow", True),
     FlowSpec(((1276, 476), (1276, 544), (890, 544), (890, 638)), "flow", True),
-    # LiteLLM -> PostgreSQL & Redis (Green; obvious labels omitted)
-    FlowSpec(((752, 697), (696, 697)), "flow-data", True),
-    FlowSpec(((1136, 697), (1164, 697)), "flow-data", True),
+    # LiteLLM -> PostgreSQL & Redis (Blue dashed; obvious labels omitted)
+    FlowSpec(((752, 697), (696, 697)), "flow-db", True),
+    FlowSpec(((1136, 697), (1164, 697)), "flow-db", True),
     # LiteLLM -> vLLM & Florence-2 (Blue)
     FlowSpec(((944, 752), (944, 834)), "flow", True),
     FlowSpec(((1044, 752), (1044, 796), (1273, 796), (1273, 834)), "flow", True),
@@ -543,10 +585,11 @@ HOST_FLOWS: tuple[FlowSpec, ...] = (
 
 # Relative labels for non-obvious shared flows (DB/cache/weights labels intentionally omitted)
 HOST_FLOW_LABELS: tuple[Label, ...] = (
-    Label(Pt(720, 59), "HTTP", "fl"),
+    Label(Pt(-136, 83), "SSH tunnel", "tl"),
+    Label(Pt(720, 67), "HTTP", "fl"),
     Label(Pt(718, 297), "MCP (HTTP)", "fl"),
     Label(Pt(647, 414), "MCP", "fl"),
-    Label(Pt(1028, 414), "index_chunk", "fl"),
+    Label(Pt(1020, 414), "index_chunk", "fl"),
     Label(Pt(1396, 565), "status / OpenAI", "fl", "end"),
     Label(Pt(149, 558), "read inputs", "fld"),
     Label(Pt(328, 563), "artifacts", "fld"),
@@ -558,7 +601,7 @@ HOST_FLOW_LABELS: tuple[Label, ...] = (
 
 
 def _render_host(canvas: Canvas, ox: float, threat: bool) -> None:
-    """Draw the shared Single-Host Deployment frame, groups, boxes, and flows."""
+    """Draw the shared Single-Host Deployment frame, groups, boxes, flows, and the operator's SSH tunnel."""
     canvas.rect(Box(ox, HOST_Y, HOST_W, HOST_H), "host", 14)
     canvas.text(Label(Pt(ox + 24, HOST_Y + 40), "Single-Host Deployment", "ht", "start"))
     for grp in HOST_GROUPS:
@@ -572,6 +615,7 @@ def _render_host(canvas: Canvas, ox: float, threat: bool) -> None:
         canvas.shape(Shape(node.box.shift(ox, HOST_Y), rows, cls, badges, node.text_y_offset, node.bold_rows))
     for flow in HOST_FLOWS:
         canvas.path(_polyline_path(flow.points, ox, HOST_Y), flow.cls, flow.arrow)
+    canvas.tunnel(SSH_TUNNEL.shift(ox, HOST_Y), ox - 18)  # padlock between workstation and host frames
     for lbl in HOST_FLOW_LABELS:
         canvas.text(Label(Pt(lbl.at.x + ox, lbl.at.y + HOST_Y), lbl.text, lbl.cls, lbl.anchor))
 
@@ -579,31 +623,44 @@ def _render_host(canvas: Canvas, ox: float, threat: bool) -> None:
 # 1. System Architecture Overview
 
 
-def _overview_legend(canvas: Canvas, top: float) -> None:
-    canvas.legend_box(Box(20, top, HOST_W, 174), "#cbd5e1")
-    canvas.swatches(
-        (
-            (Box(40, top + 52, 48, 28), "actor", "Client / Operator"),
-            (Box(40, top + 104, 48, 28), "comp-mcp", "MCP Server"),
-            (Box(355, top + 52, 48, 28), "comp-ui", "Management UI"),
-            (Box(355, top + 104, 48, 28), "comp-llm", "Model Gateway / Server"),
-        )
-    )
-    canvas.cylinder(Box(710, top + 50, 48, 32), "store")
-    canvas.text(Label(Pt(770, top + 73), "Database / Storage", "lg", "start"))
-    canvas.rect(Box(710, top + 104, 48, 28), "subbox", 6)
-    canvas.text(Label(Pt(770, top + 125), "Stored Data Subbox", "lg", "start"))
-    canvas.path(f"M1050,{top + 66:g} L1116,{top + 66:g}", "flow")
-    canvas.text(Label(Pt(1130, top + 73), "MCP / HTTP / API call", "lg", "start"))
-    canvas.path(f"M1050,{top + 118:g} L1116,{top + 118:g}", "flow-data")
-    canvas.text(Label(Pt(1130, top + 125), "File / DB / cache access", "lg", "start"))
-    canvas.badges(Pt(1438, top + 24), ("Agentic Toolkit",))
+OVERVIEW_LEGEND: tuple[tuple[str, str], ...] = (
+    ("actor", "Client / Operator"),
+    ("comp-mcp", "MCP Server"),
+    ("comp-ui", "Management UI"),
+    ("comp-llm", "Model Gateway / Server"),
+    ("store", "Database / Storage"),
+    ("subbox", "Stored Data Subbox"),
+    ("flow", "MCP / HTTP / API call"),
+    ("flow-db", "DB / cache connection"),
+    ("flow-data", "File / volume access"),
+    ("tunnel", "SSH port forwarding"),
+)
+
+
+def _overview_legend(canvas: Canvas) -> None:  # vertical, in the left column, bottom-aligned with the host frame
+    height = 68 + 54 * len(OVERVIEW_LEGEND)
+    top = HOST_Y + HOST_H - height
+    canvas.legend_box(Box(20, top, 364, height), "#cbd5e1")
+    canvas.badges(Pt(382, top + 24), ("Agentic Toolkit",))
+    for i, (cls, text) in enumerate(OVERVIEW_LEGEND):
+        y = top + 74 + 54 * i  # row centre
+        if cls == "store":
+            canvas.cylinder(Box(48, y - 16, 48, 32), cls)
+        elif cls == "tunnel":
+            canvas.path(f"M36,{y:g} L108,{y:g}", "flow", False)
+            canvas.tunnel(Box(40, y - 15, 64, 30))
+        elif cls.startswith("flow"):
+            canvas.path(f"M38,{y:g} L104,{y:g}", cls)
+        else:
+            canvas.rect(Box(48, y - 14, 48, 28), cls, 14 if cls == "actor" else 6)
+        canvas.text(Label(Pt(122, y + 7), text, "lg", "start"))
 
 
 def architecture_overview() -> str:
-    canvas = Canvas(HOST_W + 40, 1238, "Media AI Framework: system architecture and component connections", ARCH_THEME)
-    _render_host(canvas, 20, threat=False)
-    _overview_legend(canvas, 1044)
+    title = "Media AI Framework: system architecture and component connections"
+    canvas = Canvas(HOST_OX + HOST_W + 20, HOST_Y + HOST_H + 20, title, ARCH_THEME)
+    _render_host(canvas, HOST_OX, threat=False)
+    _overview_legend(canvas)
     return canvas.svg()
 
 
@@ -628,7 +685,7 @@ def _draw_sequence(spec: SequenceSpec) -> str:
         badge_cls = "step-data" if msg.kind == "flow-data" else "step"
         canvas.raw(f'<circle cx="{x1 + step * 24:g}" cy="{msg.y:g}" r="15" class="{badge_cls}"/>')
         canvas.text(Label(Pt(x1 + step * 24, msg.y + 5.5), str(number), "bt"))
-        text_cls = "mlb" if msg.kind == "flow" else ("mlg" if msg.kind == "flow-data" else "ml")
+        text_cls = "mlb" if msg.kind in ("flow", "flow-db") else ("mlg" if msg.kind == "flow-data" else "ml")
         for i, row in enumerate(reversed(msg.text)):
             canvas.text(Label(Pt((x1 + x2) / 2, msg.y - 14 - i * 27), row, text_cls))
     for box, rows in spec.notes:
@@ -639,8 +696,9 @@ def _draw_sequence(spec: SequenceSpec) -> str:
     canvas.legend_box(Box(20, ly, spec.width - 40, 102), "#cbd5e1", title_offset=32)
     samples = (
         (44, "flow", "MCP / HTTP / API call"),
-        (450, "flow-data", "File / DB access"),
-        (820, "reply", "Tool / API response"),
+        (390, "flow-db", "Database connection"),
+        (730, "flow-data", "File / volume access"),
+        (1070, "reply", "Tool / API response"),
     )
     for x, cls, text in samples:
         canvas.path(f"M{x},{ly + 70:g} L{x + 68},{ly + 70:g}", cls)
@@ -673,7 +731,7 @@ CURATION_SPEC = SequenceSpec(
         Message("mp", "ws", 268, ("Hash inputs/",), "flow-data"),
         Message("mp", "agent", 328, ("URIs + SHA-256",), "reply"),
         Message("agent", "mc", 392, ("start_curation()",)),
-        Message("mc", "pg", 454, ("Queue job",), "flow-data"),
+        Message("mc", "pg", 454, ("Queue job",), "flow-db"),
         Message("mc", "agent", 516, ("job_id",), "reply"),
         Message("mc", "mp", 638, ("probe_video()",)),
         Message("mp", "ws", 700, ("Verify & read",), "flow-data"),
@@ -683,12 +741,12 @@ CURATION_SPEC = SequenceSpec(
         Message("mp", "ll", 984, ("VLM completions",)),
         Message("mc", "vcs", 1048, ("index_chunk()",)),
         Message("vcs", "ll", 1112, ("Embeddings",)),
-        Message("vcs", "pg", 1176, ("Upsert vectors",), "flow-data"),
+        Message("vcs", "pg", 1176, ("Upsert vectors",), "flow-db"),
         Message("mc", "mp", 1336, ("extract +", "transcribe_audio()")),
         Message("mp", "ll", 1400, ("Whisper ASR",)),
         Message("mc", "vcs", 1462, ("index_chunk()",)),
-        Message("vcs", "pg", 1524, ("Upsert text",), "flow-data"),
-        Message("mc", "pg", 1582, ("Checkpoint job",), "flow-data"),
+        Message("vcs", "pg", 1524, ("Upsert text",), "flow-db"),
+        Message("mc", "pg", 1582, ("Checkpoint job",), "flow-db"),
         Message("agent", "mc", 1700, ("get_curation_job()",)),
         Message("mc", "agent", 1764, ("Status & counts",), "reply"),
     ),
@@ -718,12 +776,12 @@ SEARCH_SPEC = SequenceSpec(
         Message("agent", "vcs", 206, ("search(query)",)),
         Message("vcs", "ll", 272, ("Embed query",)),
         Message("ll", "vcs", 338, ("Query vector",), "reply"),
-        Message("vcs", "pg", 404, ("Hybrid search + RRF",), "flow-data"),
+        Message("vcs", "pg", 404, ("Hybrid search + RRF",), "flow-db"),
         Message("vcs", "ll", 470, ("Rerank hits",)),
-        Message("vcs", "pg", 536, ("Log search_trace",), "flow-data"),
+        Message("vcs", "pg", 536, ("Log search_trace",), "flow-db"),
         Message("vcs", "agent", 602, ("Ranked moments",), "reply"),
         Message("agent", "vcs", 732, ("retrieve_evidence()",)),
-        Message("vcs", "pg", 804, ("Fetch evidence + audit",), "flow-data"),
+        Message("vcs", "pg", 804, ("Fetch evidence + audit",), "flow-db"),
         Message("vcs", "agent", 884, ("Evidence + URIs",), "reply"),
         Message("agent", "mp", 1020, ("clip / OCR / track",)),
         Message("mp", "ws", 1114, ("Read / write", "artifacts"), "flow-data"),
@@ -736,19 +794,25 @@ SEARCH_SPEC = SequenceSpec(
 
 # 4. Threat-model architecture diagram (shared Single-Host layout shifted by THREAT_OX)
 
-THREAT_OX = 420
+THREAT_OX = HOST_OX
+
+
+def _th(x: float, y: float) -> tuple[float, float]:
+    """Host-relative point -> absolute threat-diagram point (for attack paths that end inside the host)."""
+    return (THREAT_OX + x, HOST_Y + y)
+
 
 THREAT_EXT_DOMAINS: tuple[tuple[Box, str, str], ...] = (
-    (Box(20, 114, 300, 214), "TD0 Internet & suppliers", "domu"),
+    (Box(20, 156, 300, 214), "TD0 Internet & suppliers", "domu"),
     (Box(20, 614, 300, 138), "TD8 Untrusted media", "domu"),
 )
 
 THREAT_EXT_SHAPES: tuple[Shape, ...] = (
-    Shape(Box(20, 20, 300, 64), ("ADV6 Malicious", "Employee"), "actor", (), 0.0, 2, 24.0),
-    Shape(Box(38, 160, 264, 44), ("Hugging Face",), "comp"),
-    Shape(Box(38, 214, 264, 44), ("Container registries",), "comp"),
-    Shape(Box(38, 268, 264, 44), ("GitHub",), "comp"),
-    Shape(Box(20, 358, 300, 86), ("ADV5 Network", "Adversary", "TD1 browser / LAN"), "actor", (), 0.0, 2, 23.0),
+    Shape(Box(38, 202, 264, 44), ("Hugging Face",), "comp"),
+    Shape(Box(38, 256, 264, 44), ("Container registries",), "comp"),
+    Shape(Box(38, 310, 264, 44), ("GitHub",), "comp"),
+    Shape(Box(20, 402, 300, 64), ("ADV6 Malicious", "Employee"), "actor", (), 0.0, 2, 24.0),
+    Shape(Box(20, 490, 300, 86), ("ADV5 Network", "Adversary", "TD1 browser / LAN"), "actor", (), 0.0, 2, 23.0),
     Shape(Box(38, 668, 264, 68), ("Video & audio", "files"), "comp", (), 0.0, 2, 24.0),
     Shape(Box(20, 788, 300, 72), ("ADV2 / ADV3", "Media & ML"), "actor", (), 0.0, 2, 24.0),
 )
@@ -756,64 +820,38 @@ THREAT_EXT_SHAPES: tuple[Shape, ...] = (
 # Attack paths strictly in Initiator -> Destination direction (Red, dashed .atk)
 THREAT_ATTACKS: tuple[FlowSpec, ...] = (
     # ADV6 -> TD0 (compromises upstream supplier)
-    FlowSpec(((170, 84), (170, 110)), "atk", True),
+    FlowSpec(((170, 402), (170, 374)), "atk", True),
     # Installer -> TD0 (AV7: installer initiates download from compromised upstream)
-    FlowSpec(((THREAT_OX + 36, HOST_Y + 180), (324, HOST_Y + 180)), "atk", True),
-    # ADV5 (malicious web page / DNS rebinding) -> Langflow, Control Plane & MCP Services (AV1, AV5)
-    FlowSpec(
-        (
-            (320, 401),
-            (356, 401),
-            (356, HOST_Y + 276),
-            (THREAT_OX + 1152, HOST_Y + 276),
-            (THREAT_OX + 1152, HOST_Y + 222),
-        ),
-        "atk",
-        True,
-    ),
-    FlowSpec(((THREAT_OX + 840, HOST_Y + 276), (THREAT_OX + 840, HOST_Y + 222)), "atk", True),
+    FlowSpec(((THREAT_OX + 36, HOST_Y + 196), (324, HOST_Y + 196)), "atk", True),
+    # ADV5 (malicious web page / DNS rebinding) -> Langflow, Demo UI, Control Plane & MCP Services (AV1, AV5)
+    FlowSpec(((320, 533), (356, 533), (356, HOST_Y + 276), _th(1200, 276), _th(1200, 222)), "atk"),
+    FlowSpec(((THREAT_OX + 760, HOST_Y + 276), (THREAT_OX + 760, HOST_Y + 222)), "atk", True),
+    FlowSpec(((THREAT_OX + 1050, HOST_Y + 276), (THREAT_OX + 1050, HOST_Y + 222)), "atk", True),
     FlowSpec(((THREAT_OX + 392, HOST_Y + 276), (THREAT_OX + 392, HOST_Y + 374)), "atk", True),
-    FlowSpec(((THREAT_OX + 754, HOST_Y + 276), (THREAT_OX + 754, HOST_Y + 374)), "atk", True),
-    FlowSpec(((THREAT_OX + 1140, HOST_Y + 276), (THREAT_OX + 1140, HOST_Y + 374)), "atk", True),
+    FlowSpec(((THREAT_OX + 700, HOST_Y + 276), (THREAT_OX + 700, HOST_Y + 374)), "atk", True),
+    FlowSpec(((THREAT_OX + 1160, HOST_Y + 276), (THREAT_OX + 1160, HOST_Y + 374)), "atk", True),
     # ADV2 / ADV3 -> TD8 -> AS7 Media Workspace (AV2, AV3)
     FlowSpec(((170, 788), (170, 756)), "atk", True),
     FlowSpec(((320, HOST_Y + 690), (THREAT_OX + 32, HOST_Y + 690)), "atk", True),
     # Compromised AS1 media-processing -> AS9 Secrets on disk (AV6)
-    FlowSpec(
-        (
-            (THREAT_OX + 342, HOST_Y + 476),
-            (THREAT_OX + 342, HOST_Y + 920),
-            (THREAT_OX + 328, HOST_Y + 920),
-        ),
-        "atk",
-        True,
-    ),
-    # Hijacked AI Agent -> AS2 media-curation (AV4)
-    FlowSpec(
-        (
-            (THREAT_OX + 670, HOST_Y + 218),
-            (THREAT_OX + 670, HOST_Y + 358),
-            (THREAT_OX + 872, HOST_Y + 358),
-            (THREAT_OX + 872, HOST_Y + 374),
-        ),
-        "atk",
-        True,
-    ),
+    FlowSpec((_th(420, 476), _th(420, 622), _th(348, 622), _th(348, 920), _th(328, 920)), "atk"),
+    # Hijacked External AI Agent -> AS2 media-curation (AV4)
+    FlowSpec((_th(640, 218), _th(640, 358), _th(872, 358), _th(872, 374)), "atk"),
 )
 
 THREAT_ATTACK_LABELS: tuple[Label, ...] = (
-    Label(Pt(242, 104), "compromise", "al"),
-    Label(Pt(388, HOST_Y + 168), "AV7", "al"),
+    Label(Pt(186, 394), "compromise", "al", "start"),
+    Label(Pt(388, HOST_Y + 184), "AV7", "al"),
     Label(Pt(596, HOST_Y + 266), "AV1 DNS rebinding", "al"),
-    Label(Pt(1425, HOST_Y + 266), "AV1, AV5", "al"),
+    Label(Pt(THREAT_OX + 1290, HOST_Y + 266), "AV1, AV5", "al"),
     Label(Pt(388, HOST_Y + 676), "AV2, AV3", "al"),
-    Label(Pt(THREAT_OX + 342, HOST_Y + 876), "AV6", "al"),
+    Label(Pt(THREAT_OX + 430, HOST_Y + 566), "AV6", "al", "start"),
     Label(Pt(THREAT_OX + 770, HOST_Y + 351), "AV4", "al"),
 )
 
 
 def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
-    canvas.legend_box(Box(20, top, THREAT_OX + HOST_W, 186), "#c9ccd1", fill="none")
+    canvas.legend_box(Box(20, top, THREAT_OX + HOST_W, 230), "#c9ccd1", fill="none")
     canvas.swatches(
         (
             (Box(40, top + 48, 48, 28), "dom", "Trust domain (TDn)"),
@@ -825,15 +863,18 @@ def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
     )
     canvas.cylinder(Box(380, top + 90, 48, 32), "store")
     canvas.text(Label(Pt(440, top + 113), "Data store (red: surface)", "lg", "start"))
-    canvas.path(f"M745,{top + 62:g} L812,{top + 62:g}", "flow")
-    canvas.path(f"M745,{top + 106:g} L812,{top + 106:g}", "flow-data")
-    canvas.path(f"M745,{top + 150:g} L812,{top + 150:g}", "atk")
+    for i, cls in enumerate(("flow", "flow-db", "flow-data", "atk")):
+        canvas.path(f"M745,{top + 62 + 44 * i:g} L812,{top + 62 + 44 * i:g}", cls)
     canvas.badges(Pt(1248, top + 62), ("AVn",))
+    canvas.path(f"M1184,{top + 194:g} L1256,{top + 194:g}", "flow", False)
+    canvas.tunnel(Box(1188, top + 179, 64, 30))
     notes = (
         (Pt(826, top + 69), "MCP / HTTP / API call"),
-        (Pt(826, top + 113), "File / DB / cache access"),
-        (Pt(826, top + 157), "Attack (initiator -> target)"),
+        (Pt(826, top + 113), "DB / cache connection"),
+        (Pt(826, top + 157), "File / volume access"),
+        (Pt(826, top + 201), "Attack (initiator -> target)"),
         (Pt(1264, top + 69), "Attack vectors on surface"),
+        (Pt(1270, top + 201), "SSH port forwarding"),
         (Pt(1188, top + 113), "Firewall ports: 2080-2088, 4000, 6379"),
         (Pt(1188, top + 157), "Full AV3: prompt-injection flow chart"),
     )
@@ -842,12 +883,8 @@ def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
 
 
 def threat_model_architecture() -> str:
-    canvas = Canvas(
-        THREAT_OX + HOST_W + 40,
-        1252,
-        "Media AI Framework: trust domains, attack surfaces and attack vectors",
-        THREAT_THEME,
-    )
+    title = "Media AI Framework: trust domains, attack surfaces and attack vectors"
+    canvas = Canvas(THREAT_OX + HOST_W + 40, 1296, title, THREAT_THEME)
     for box, title, cls in THREAT_EXT_DOMAINS:
         canvas.group(box, title, cls)
     for shape in THREAT_EXT_SHAPES:
@@ -882,7 +919,7 @@ THREAT_SEQ_MESSAGES: tuple[Message, ...] = (
     Message("ll", "mp", 534, ("Injected caption", "/ transcript"), "reply", tainted=True),
     Message("mp", "mc", 674, ("Tainted", "tool result"), "reply", tainted=True),
     Message("mc", "vcs", 748, ("index_chunk()",), tainted=True),
-    Message("vcs", "pg", 834, ("Store in AS6", "(agentdb)"), "flow-data", tainted=True),
+    Message("vcs", "pg", 834, ("Store in AS6", "(agentdb)"), "flow-db", tainted=True),
     Message("agent", "vcs", 974, ("search(query)",)),
     Message("vcs", "agent", 1046, ("Search hit (injected text)",), "reply", tainted=True),
 )
@@ -911,7 +948,7 @@ def _threat_seq_legend(canvas: Canvas, top: float) -> None:
     canvas.legend_box(Box(20, top, 1580, 146), "#c9ccd1")
     samples = (
         (44, top + 68, "flow", "API / MCP call"),
-        (370, top + 68, "flow-data", "File / DB access"),
+        (370, top + 68, "flow-data", "File access"),
         (705, top + 68, "atks", "Tainted call / write"),
         (1080, top + 68, "atk", "Tainted reply"),
     )

@@ -29,7 +29,8 @@ The stack combines two layers:
 - **Framework components (this repository):** three decoupled MCP servers (`media-processing`, `media-curation`,
   `video-curation-search`), published JSON Schema contracts (`contracts/media-mcp/`), a Florence-2 vision-language
   adapter (`plugins/florence2/`), an administration Control Plane (`ui/control-plane/`), the Langflow visual
-  agent-flow builder (`ui/langflow/`), and the single-host installer (`installation.sh`).
+  agent-flow builder (`ui/langflow/`), a Demo UI chat front end for the default Langflow flow (`ui/demo/`), and the
+  single-host installer (`installation.sh`).
 - **Platform foundation ([Enterprise Agent Toolkit](https://github.com/intel/enterprise-agent-toolkit)):**
   fetched at a pinned commit and patched via `plugins/enterprise-agentic-toolkit.patch` to provide the LiteLLM
   model gateway, vLLM CPU model servers, PostgreSQL with `pgvector`, and Redis.
@@ -55,7 +56,8 @@ A core design principle is **decoupling between MCP services**:
 | [`plugins/florence2/`](../plugins/florence2/) | Lightweight FastAPI + Transformers OpenAI-compatible server for `florence-community/Florence-2-base` |
 | [`plugins/enterprise-agentic-toolkit.patch`](../plugins/enterprise-agentic-toolkit.patch) | Patch applied to the pinned Enterprise Agent Toolkit checkout (model configs, vLLM cache volumes, Postgres binding, rerank routing) |
 | [`ui/control-plane/`](../ui/control-plane/README.md) | Read-only administration dashboard (React SPA + serving proxy for `/config.json` and `/proxy/*`) |
-| [`ui/langflow/`](../ui/langflow/compose.yaml) | Langflow visual agent-flow builder calling LiteLLM and the MCP servers |
+| [`ui/langflow/`](../ui/langflow/compose.yaml) | Langflow visual agent-flow builder calling LiteLLM and the MCP servers, and the default flow (`flows/Default_Media_Curation_Flow.json`) |
+| [`ui/demo/`](../ui/demo/README.md) | Demo UI: chat front end that runs the default Langflow flow and shows indexed frames, search hits, execution traces, and models |
 
 ## 3. System architecture
 
@@ -78,6 +80,11 @@ A core design principle is **decoupling between MCP services**:
 | `agentic-redis` | Redis Stack routing cache for LiteLLM | `:6379` | `agentic-net` |
 | Control Plane | Read-only platform status dashboard and service launcher | `127.0.0.1:8080` | Host network |
 | Langflow | Visual agent-flow builder and runtime calling LiteLLM and the MCP servers | `127.0.0.1:7860` | Host network |
+| Demo UI | Chat front end for the default Langflow flow; reads frames from PostgreSQL, media from the workspace, and models from LiteLLM | `127.0.0.1:5173` | Host network |
+
+The **External AI Agent / MCP Client** in the diagram is any agent runtime you connect to the MCP servers yourself,
+such as an IDE assistant or an agent SDK application; `installation.sh` does not deploy one. The agent that the
+installer does deploy is the `Agent` component of the default Langflow flow, which runs inside Langflow.
 
 ## 4. Core subsystems
 
@@ -159,7 +166,16 @@ registered in LiteLLM.
   renders runtime configuration at `/config.json` from an allowlist and exposes read-only `GET`/`HEAD` proxies
   under `/proxy/<service>/*` (attaching the LiteLLM key server-side).
 - **Langflow (`ui/langflow`):** Deployed on host networking (`127.0.0.1:7860`), providing a visual agent-flow
-  builder and runtime pre-configured with LiteLLM and all three MCP servers.
+  builder and runtime pre-configured with LiteLLM and all three MCP servers. The installer imports
+  `Default_Media_Curation_Flow` once into the "Intel Media AI Framework" project: an `Agent` component whose model
+  is served through LiteLLM and whose tools come from the three MCP servers. Flows, MCP server entries, provider
+  variables, and API keys live in Langflow's SQLite database in the `langflow-data` volume; later edits in Langflow
+  are not written back to the JSON file.
+- **Demo UI (`ui/demo`):** A React SPA served by `vite preview` on host networking (`127.0.0.1:5173`). Its server
+  routes (`vite-demo-server.ts`, `vite.config.ts`) proxy the default flow's run, definition, and trace endpoints to
+  Langflow with a server-side Langflow API key (`imf-demo-ui`), list indexed frames from `agentdb` in a read-only
+  session, serve the input video and frame images from the read-only workspace mount, and list LiteLLM's models.
+  The Demo UI does no media processing or inference itself; the Langflow agent does.
 
 ## 5. Typical data flows
 
@@ -227,7 +243,7 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
 | Media Workspace | Host bind mount (`MEDIA_WORKSPACE_HOST_PATH`) | `media-processing` (RW) | `inputs/` (operator-supplied source media) and `artifacts/` (hash-addressed frames, crops, clips, chunks, WAV audio, WebVTT subtitles, provenance JSON) |
 | OpenVINO Model Cache | Host bind mount (`MEDIA_MODEL_CACHE_HOST_PATH`) | `media-processing` (RO) | Verified OpenVINO IR profiles for detection, pose, person ReID, and OCR |
 | Model Weight Volumes | Docker named volumes (`vllm-model-cache-*`, `florence2-model-cache`) | `agentic-vllm-*`, `agentic-florence2-base` | Cached Hugging Face model weights (one volume per vLLM model) |
-| Secrets on disk | Mode-`0600` files in checkout (`enterprise-agent-toolkit/docker/.env`, `vault.yml`, `postgres/init.sql`, `mcp-servers/.env`, `ui/control-plane/.env`) | Installer & stack services | Generated database passwords, LiteLLM keys, Redis ACLs, Hugging Face token, and proxy settings |
+| Secrets on disk | Mode-`0600` files in checkout (`enterprise-agent-toolkit/docker/.env`, `vault.yml`, `postgres/init.sql`, `mcp-servers/.env`, `ui/control-plane/.env`, `ui/demo/.env`) | Installer & stack services | Generated database passwords, LiteLLM keys, Langflow API key for the Demo UI, Redis ACLs, Hugging Face token, and proxy settings |
 | Langflow data | Docker named volume (`langflow-data`) | `imf-langflow` | Langflow SQLite database, imported flows, provider config, and API keys |
 | Redis | Docker named volume (`redis-data`) | `agentic-redis` / `agentic-litellm` | LiteLLM routing cache |
 
@@ -245,8 +261,9 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
   `docker-compose.override.yaml` disables `pgvector-db`, attaches all three MCP services to both `mcp-net` and
   `docker_agentic-net`, and points `video-curation-search` and `media-curation` at `agentic-postgres` (`agentdb`)
   and `agentic-litellm`.
-- **UI stack (`ui/`):** Control Plane and Langflow run with `network_mode: host` bound to `127.0.0.1` so both the
-  browser and server-side probes/flows can reach loopback-bound services over the same URLs.
+- **UI stack (`ui/`):** Control Plane, Langflow, and the Demo UI run with `network_mode: host` bound to `127.0.0.1`
+  so both the browser and server-side probes/flows can reach loopback-bound services over the same URLs. The Demo
+  UI is installed only together with Langflow.
 
 ## 8. Related documentation
 
@@ -257,3 +274,4 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
 - [Media Curation architecture](../mcp-servers/media-curation/docs/architecture.md)
 - [Video Curation Search architecture](../mcp-servers/video-curation-search/docs/architecture.md)
 - [Control Plane UI](../ui/control-plane/README.md)
+- [Demo UI](../ui/demo/README.md)
