@@ -50,6 +50,8 @@
 <text x="36" y="188" class="dt" text-anchor="start">TD0 Internet &amp; suppliers</text>
 <rect x="20" y="614" width="300" height="138" rx="10" class="domu"/>
 <text x="36" y="646" class="dt" text-anchor="start">TD8 Untrusted media</text>
+<rect x="20" y="884" width="300" height="136" rx="10" class="domu"/>
+<text x="36" y="916" class="dt" text-anchor="start">TD9 Other local UIDs</text>
 <rect x="38" y="202" width="264" height="44" rx="6" class="comp"/>
 <text x="170" y="231" class="nt" text-anchor="middle">Hugging Face</text>
 <rect x="38" y="256" width="264" height="44" rx="6" class="comp"/>
@@ -69,6 +71,9 @@
 <rect x="20" y="788" width="300" height="72" rx="26" class="actor"/>
 <text x="170" y="819" class="nt" text-anchor="middle">ADV2 / ADV3</text>
 <text x="170" y="843" class="nt" text-anchor="middle">Media &amp; ML</text>
+<rect x="38" y="932" width="264" height="72" rx="26" class="actor"/>
+<text x="170" y="963" class="nt" text-anchor="middle">ADV1 Local</text>
+<text x="170" y="987" class="nt" text-anchor="middle">process</text>
 <rect x="420" y="20" width="1440" height="1004" rx="14" class="host"/>
 <text x="444" y="60" class="ht" text-anchor="start">Single-Host Deployment</text>
 <rect x="20" y="20" width="364" height="120" rx="10" class="dom"/>
@@ -102,25 +107,31 @@
 <text x="1233" y="194.5" class="nt" text-anchor="middle">AS10 Langflow</text>
 <text x="1233" y="219.5" class="nd" text-anchor="middle">:7860</text>
 <rect x="1282.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1305.1" y="167" class="bt" text-anchor="middle">AV5</text>
+<text x="1305.1" y="167" class="bt" text-anchor="middle">AV9</text>
 <rect x="1231.4" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1254.3" y="167" class="bt" text-anchor="middle">AV3</text>
+<text x="1254.3" y="167" class="bt" text-anchor="middle">AV5</text>
 <rect x="1180.6" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1203.5" y="167" class="bt" text-anchor="middle">AV1</text>
+<text x="1203.5" y="167" class="bt" text-anchor="middle">AV3</text>
+<rect x="1129.8" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1152.7" y="167" class="bt" text-anchor="middle">AV1</text>
 <rect x="1372" y="162" width="186" height="76" rx="6" class="surf"/>
 <text x="1465" y="194.5" class="nt" text-anchor="middle">AS11 Demo UI</text>
 <text x="1465" y="219.5" class="nd" text-anchor="middle">:5173</text>
 <rect x="1512.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1535.1" y="167" class="bt" text-anchor="middle">AV5</text>
+<text x="1535.1" y="167" class="bt" text-anchor="middle">AV9</text>
 <rect x="1461.4" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1484.3" y="167" class="bt" text-anchor="middle">AV1</text>
+<text x="1484.3" y="167" class="bt" text-anchor="middle">AV5</text>
+<rect x="1410.6" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1433.5" y="167" class="bt" text-anchor="middle">AV1</text>
 <rect x="1574" y="162" width="224" height="76" rx="6" class="surf"/>
 <text x="1686" y="194.5" class="nt" text-anchor="middle">AS4 Control Plane</text>
 <text x="1686" y="219.5" class="nd" text-anchor="middle">:8080</text>
 <rect x="1752.2" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1775.1" y="167" class="bt" text-anchor="middle">AV5</text>
+<text x="1775.1" y="167" class="bt" text-anchor="middle">AV9</text>
 <rect x="1701.4" y="149" width="45.8" height="25" rx="12" class="badge"/>
-<text x="1724.3" y="167" class="bt" text-anchor="middle">AV1</text>
+<text x="1724.3" y="167" class="bt" text-anchor="middle">AV5</text>
+<rect x="1650.6" y="149" width="45.8" height="25" rx="12" class="badge"/>
+<text x="1673.5" y="167" class="bt" text-anchor="middle">AV1</text>
 <rect x="456" y="398" width="226" height="98" rx="6" class="surf"/>
 <text x="569" y="441.5" class="nt" text-anchor="middle">AS5 Media</text>
 <text x="569" y="466.5" class="nt" text-anchor="middle">parsers</text>
@@ -153,9 +164,11 @@
 <text x="600" y="716.5" class="nt" text-anchor="middle">AS7 Media</text>
 <text x="600" y="741.5" class="nt" text-anchor="middle">Workspace</text>
 <rect x="698.2" y="649" width="45.8" height="25" rx="12" class="badge"/>
-<text x="721.1" y="667" class="bt" text-anchor="middle">AV3</text>
+<text x="721.1" y="667" class="bt" text-anchor="middle">AV8</text>
 <rect x="647.4" y="649" width="45.8" height="25" rx="12" class="badge"/>
-<text x="670.3" y="667" class="bt" text-anchor="middle">AV2</text>
+<text x="670.3" y="667" class="bt" text-anchor="middle">AV3</text>
+<rect x="596.6" y="649" width="45.8" height="25" rx="12" class="badge"/>
+<text x="619.5" y="667" class="bt" text-anchor="middle">AV2</text>
 <path class="store" d="M456,792 a144,12 0 0,0 288,0 v72 a144,12 0 0,1 -288,0 z"/>
 <ellipse class="store" cx="600" cy="792" rx="144" ry="12"/>
 <text x="600" y="831.5" class="nt" text-anchor="middle">OpenVINO</text>
@@ -165,7 +178,9 @@
 <text x="600" y="944.5" class="nt" text-anchor="middle">AS9 Secrets</text>
 <text x="600" y="969.5" class="nt" text-anchor="middle">on disk</text>
 <rect x="698.2" y="879" width="45.8" height="25" rx="12" class="badge"/>
-<text x="721.1" y="897" class="bt" text-anchor="middle">AV6</text>
+<text x="721.1" y="897" class="bt" text-anchor="middle">AV8</text>
+<rect x="647.4" y="879" width="45.8" height="25" rx="12" class="badge"/>
+<text x="670.3" y="897" class="bt" text-anchor="middle">AV6</text>
 <path class="store" d="M780,674 a166,12 0 0,0 332,0 v190 a166,12 0 0,1 -332,0 z"/>
 <ellipse class="store" cx="946" cy="674" rx="166" ry="12"/>
 <text x="946" y="720.5" class="nt" text-anchor="middle">PostgreSQL + pgvector</text>
@@ -247,6 +262,7 @@
 <path d="M320,710 L452,710" class="atk" marker-end="url(#ar)"/>
 <path d="M840,496 L840,642 L768,642 L768,940 L748,940" class="atk" marker-end="url(#ar)"/>
 <path d="M1060,238 L1060,378 L1292,378 L1292,394" class="atk" marker-end="url(#ar)"/>
+<path d="M302,960 L452,960" class="atk" marker-end="url(#ar)"/>
 <text x="186" y="394" class="al" text-anchor="start">compromise</text>
 <text x="388" y="204" class="al" text-anchor="middle">AV7</text>
 <text x="596" y="286" class="al" text-anchor="middle">AV1 DNS rebinding</text>
@@ -254,6 +270,7 @@
 <text x="388" y="696" class="al" text-anchor="middle">AV2, AV3</text>
 <text x="850" y="586" class="al" text-anchor="start">AV6</text>
 <text x="1190" y="371" class="al" text-anchor="middle">AV4</text>
+<text x="388" y="946" class="al" text-anchor="middle">AV8</text>
 <rect x="20" y="1044" width="1860" height="230" rx="10" fill="none" stroke="#c9ccd1"/>
 <text x="42" y="1076" class="lt" text-anchor="start">Legend</text>
 <rect x="40" y="1092" width="48" height="28" rx="6" class="dom"/>

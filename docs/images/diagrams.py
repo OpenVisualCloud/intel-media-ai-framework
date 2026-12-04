@@ -413,7 +413,7 @@ HOST_NODES: tuple[HostNode, ...] = (
         "surf",
         1,
         ("AS10 Langflow", ":7860"),
-        threat_badges=("AV1", "AV3", "AV5"),
+        threat_badges=("AV1", "AV3", "AV5", "AV9"),
     ),
     HostNode(
         "demo",
@@ -423,7 +423,7 @@ HOST_NODES: tuple[HostNode, ...] = (
         "surf",
         1,
         ("AS11 Demo UI", ":5173"),
-        threat_badges=("AV1", "AV5"),
+        threat_badges=("AV1", "AV5", "AV9"),
     ),
     HostNode(
         "ctrlplane",
@@ -433,7 +433,7 @@ HOST_NODES: tuple[HostNode, ...] = (
         "surf",
         1,
         ("AS4 Control Plane", ":8080"),
-        threat_badges=("AV1", "AV5"),
+        threat_badges=("AV1", "AV5", "AV9"),
     ),
     # Row 2: MCP Services
     HostNode(
@@ -485,7 +485,7 @@ HOST_NODES: tuple[HostNode, ...] = (
         "stores",
         2,
         ("AS7 Media", "Workspace"),
-        threat_badges=("AV2", "AV3"),
+        threat_badges=("AV2", "AV3", "AV8"),
     ),
     HostNode("openvino", Box(36, 760, 288, 96), ("OpenVINO", "Model Cache"), "store", "store", 2),
     HostNode(
@@ -496,7 +496,7 @@ HOST_NODES: tuple[HostNode, ...] = (
         "stores",
         2,
         ("AS9 Secrets", "on disk"),
-        threat_badges=("AV6",),
+        threat_badges=("AV6", "AV8"),
     ),
     HostNode(
         "postgres",
@@ -805,6 +805,7 @@ def _th(x: float, y: float) -> tuple[float, float]:
 THREAT_EXT_DOMAINS: tuple[tuple[Box, str, str], ...] = (
     (Box(20, 156, 300, 214), "TD0 Internet & suppliers", "domu"),
     (Box(20, 614, 300, 138), "TD8 Untrusted media", "domu"),
+    (Box(20, 884, 300, 136), "TD9 Other local UIDs", "domu"),
 )
 
 THREAT_EXT_SHAPES: tuple[Shape, ...] = (
@@ -815,6 +816,7 @@ THREAT_EXT_SHAPES: tuple[Shape, ...] = (
     Shape(Box(20, 490, 300, 86), ("ADV5 Network", "Adversary", "TD1 browser / LAN"), "actor", (), 0.0, 2, 23.0),
     Shape(Box(38, 668, 264, 68), ("Video & audio", "files"), "comp", (), 0.0, 2, 24.0),
     Shape(Box(20, 788, 300, 72), ("ADV2 / ADV3", "Media & ML"), "actor", (), 0.0, 2, 24.0),
+    Shape(Box(38, 932, 264, 72), ("ADV1 Local", "process"), "actor", (), 0.0, 2, 24.0),
 )
 
 # Attack paths strictly in Initiator -> Destination direction (Red, dashed .atk)
@@ -837,6 +839,7 @@ THREAT_ATTACKS: tuple[FlowSpec, ...] = (
     FlowSpec((_th(420, 476), _th(420, 622), _th(348, 622), _th(348, 920), _th(328, 920)), "atk"),
     # Hijacked External AI Agent -> AS2 media-curation (AV4)
     FlowSpec((_th(640, 218), _th(640, 358), _th(872, 358), _th(872, 374)), "atk"),
+    FlowSpec(((302, HOST_Y + 940), (THREAT_OX + 32, HOST_Y + 940)), "atk"),  # ADV1 -> AS9 (AV8; AV9 as badges)
 )
 
 THREAT_ATTACK_LABELS: tuple[Label, ...] = (
@@ -847,6 +850,7 @@ THREAT_ATTACK_LABELS: tuple[Label, ...] = (
     Label(Pt(388, HOST_Y + 676), "AV2, AV3", "al"),
     Label(Pt(THREAT_OX + 430, HOST_Y + 566), "AV6", "al", "start"),
     Label(Pt(THREAT_OX + 770, HOST_Y + 351), "AV4", "al"),
+    Label(Pt(388, HOST_Y + 926), "AV8", "al"),
 )
 
 

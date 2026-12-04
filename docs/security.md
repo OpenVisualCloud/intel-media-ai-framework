@@ -30,8 +30,9 @@ on a shared host, a shared network or with real data, work through every section
 
 The MCP servers, the control plane, and Langflow (by default) have **no login**. They trust every connection that
 reaches them on `127.0.0.1`. On the host, the only thing that separates an attacker from your data is who can run
-a process there. The threat model therefore treats every local user and process as trusted; this section is what
-makes that true.
+a process there. The threat model therefore treats every local caller of those services as trusted; this section is
+what makes that true. Processes under other UIDs are still kept away from secret files, process arguments and
+loopback ports where the stack can do so (`AV8` and `AV9` in the [threat model](threat_model.md)).
 
 - **Use a dedicated, single-tenant host.** Do not install the stack on a machine where untrusted users have
   shell accounts, or where untrusted workloads run, including other containers.

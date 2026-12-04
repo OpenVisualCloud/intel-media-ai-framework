@@ -16,8 +16,9 @@ change how the stack is reached.
 **Out of scope.** The following are not analysed here. They are controls **your environment** provides;
 [security.md](security.md) explains how, and [section 14](#14-environment-assumptions) lists them as assumptions:
 
-- local users and processes on the deployment host (`ADV1`), and insiders with access to it (`ADV6` on the host):
-  the host must be single-tenant;
+- local users and processes on the deployment host calling the unauthenticated loopback services (`ADV1` as a
+  caller), and insiders with access to the host (`ADV6` on the host): the host must be single-tenant. A local
+  process reading secrets and data or squatting loopback ports stays in scope (`AV8`, `AV9`);
 - MCP clients and operators misusing the tools they are given (`ADV2` as a client): the stack has no authorization
   model, so which clients may connect, and with which tools, is decided outside it;
 - network exposure of the third-party Enterprise Agent Toolkit services (vLLM, LiteLLM, Redis), which the toolkit
@@ -137,7 +138,7 @@ parameterised SQL, schema checksums, and encrypted storage/backups.
 
 | ID | Security objective | Description | Protected assets |
 |---|---|---|---|
-| SO1 | Media and derived-data confidentiality | Unauthorized read access or unintended disclosure of source media and derived artifacts (captions, transcripts, embeddings, and query/audit records) | A1, A2, A4, A7 |
+| SO1 | Media and derived-data confidentiality | Unauthorized read access or unintended disclosure of source media and derived artifacts | A1, A2, A4, A7 |
 | SO2 | Index, pipeline, and agent integrity | Unauthorized modification or poisoning of indexed media, derived data, and model outputs, and prevent untrusted media content from hijacking AI agent or Langflow tool actions | A1, A2, A3, A7, A9 |
 | SO3 | Credential and secret protection | API keys, database credentials, and Redis/proxy/Hugging Face tokens | A5, A6, A8 |
 | SO4 | Service access control and isolation | Restrict access to model endpoints, MCP servers, databases, and management UIs (Control plane, Langflow, and Demo UI) | A2, A3, A5, A6, A7, A10 |
@@ -153,7 +154,7 @@ threat model, and the corresponding system persona in a Media AI Framework deplo
 
 | ID | Adversary | Is in scope | System persona |
 |---|---|---|---|
-| ADV1 | Unprivileged Software Adversary - Malware | Yes | **In scope:** co-located low-privilege process running on the deployment host. **Out of scope:** a non-operator OS user |
+| ADV1 | Unprivileged Software Adversary - Malware | Yes | A co-located process (malware, a compromised service, or a login session) running on the deployment host under any UID other than the operator's, without `sudo`, `docker`-group membership or added capabilities. **In scope:** reading secrets and data from files and process listings, and binding loopback ports that a stack service has released (`AV8`, `AV9`). **Out of scope:** calling the unauthenticated MCP servers and management UIs on loopback |
 | ADV2 | Authorized Software Adversary | Yes | **In scope:** an authorized media contributor whose files reach workspace `inputs/`. **Out of scope:** an MCP client, agent or limited operator misusing the MCP tools or management UIs it is allowed to reach |
 | ADV3 | Machine Learning Adversary | Yes | A malicious media content author or adversarial ML client whose media content (visible frame text, spoken audio) or inputs target the stack's VLM, ASR, OCR, detection, embedding, or reranking models |
 | ADV4 | System Software Adversary | No | A host root administrator, `docker`-group member, or hypervisor/virtualization administrator with full OS-level control of the host |
@@ -169,32 +170,41 @@ threat model, and the corresponding system persona in a Media AI Framework deplo
 
 Why some adversaries are out of scope:
 
-- **`ADV1` as non-operator user and`ADV2` as an MCP client.** The stack has no authorization model to break:
-  every client that reaches a server may call every tool, under one identity, and chooses its own tenant and
-  classification. Deciding which clients may connect and which tools each agent gets is the environment's job
-  ([assumptions 4 and 5](#14-environment-assumptions)). `ADV2` stays in scope as the source of media files,
-  which the software must parse safely (`AV2`).
+- **`ADV1` as a caller of loopback services.** The MCP servers, the control plane, the Demo UI and Langflow (by
+  default) have no login and trust every connection on the host's loopback interface. Host and Origin checks stop
+  browsers, not local processes, which can send any `Host` header and no `Origin`. Keeping untrusted processes off
+  the host is the environment's job ([assumption 1](#14-environment-assumptions)). `ADV1` stays in scope for what the
+  software can protect without a login: secret and data files, secrets in process arguments (`AV8`), and the
+  loopback ports its own components connect to (`AV9`). The OS does not tell a user from a process: both are a UID,
+  so the scope follows from what `ADV1` does, not from how it was started.
+- **`ADV2` as an MCP client.** The stack has no authorization model to break: every client that reaches a server
+  may call every tool, under one identity, and chooses its own tenant and classification. Deciding which clients may
+  connect and which tools each agent gets is the environment's job
+  ([assumptions 4 and 5](#14-environment-assumptions)). `ADV2` stays in scope as the source of media files, which
+  the software must parse safely (`AV2`).
 - **`ADV4`, `ADV7`–`ADV13`** are outside the scope of this software stack and rely on host OS isolation, physical
   security, and infrastructure controls.
 
 ## 7. Trust domains
 
 A trust domain is a set of components that share one level of trust and one set of controls. Data or calls that
-cross from one domain to another cross a **trust boundary**, and that is where checks must happen. Because the host
-is single-tenant (`ADV1` is out of scope), local host processes and loopback callers belong to `TD2 Operator` rather
-than a separate loopback trust domain. The last column shows who secures each domain.
+cross from one domain to another cross a **trust boundary**, and that is where checks must happen. Loopback callers
+belong to `TD2 Operator` rather than a separate loopback trust domain, because the host is single-tenant for calls to
+loopback services ([assumption 1](#14-environment-assumptions)). Processes under other UIDs (`ADV1`) form `TD9`,
+which is untrusted for files, process listings and ports. The last column shows who secures each domain.
 
 | ID | Trust domain | Members | Trust level | Secured by |
 |---|---|---|---|---|
 | TD0 | Internet and suppliers | Hugging Face, container registries, GitHub, PyPI, npm, astral.sh, get.docker.com, storage.openvinotoolkit.org | Untrusted; content pinned or verified where possible | Software (pinning, hashes) and Environment (mirrors, review) |
 | TD1 | Shared network | Other machines on the LAN or VPC, and web pages loaded in browsers | Untrusted | Software (Host and Origin checks) and **Environment** (firewall, segmentation) |
-| TD2 | Operator | Whoever runs `installation.sh`, with `sudo` and `docker` group membership, the operator browser, and local processes on the single-tenant host | Fully trusted (root-equivalent; `ADV1` out of scope) | **Environment** (single-tenant host, account control) |
+| TD2 | Operator | Whoever runs `installation.sh`, with `sudo` and `docker` group membership, the operator browser, and the processes running under the operator's account | Fully trusted (root-equivalent) | **Environment** (single-tenant host, account control) |
 | TD3 | External AI agent / MCP client | Agent runtimes you bring, such as IDE assistants and agent SDK applications, that call the MCP servers directly; `installation.sh` deploys none (the Langflow agent belongs to TD4) | Semi-trusted: may call tools, but its intent can be hijacked | **Environment** (agent configuration) |
 | TD4 | Management UIs | Control plane, Langflow, and Demo UI (host network namespace, loopback); Langflow also executes agent flows, which the Demo UI starts with a Langflow API key | Privileged, no login by default (Langflow auto-login) | Software (read-only proxy, SSRF allowlist, server-side keys, read-only database session) and **Environment** (loopback, SSH tunnels, Langflow login) |
 | TD5 | MCP services (`mcp-net` + `agentic-net`) | `media-processing` (including native media parsers), `media-curation`, `video-curation-search` (all three share `mcp-servers/.env` and join `agentic-net`) | Trusted code; validates inputs from TD3 and TD4 | Software |
 | TD6 | Model serving (`agentic-net`) | LiteLLM, vLLM, Florence-2, Redis | Trusted code running third-party weights; its output is untrusted text | Software and **Environment** (firewall) |
 | TD7 | Data at rest | PostgreSQL (including persisted `AS6` model output), workspace, OpenVINO model cache, model weight volumes, `.env` files (including `ui/demo/.env`), toolkit vault, and `langflow-data` | Most sensitive | Software (file modes, DB roles) and **Environment** (host access, encryption, backups) |
 | TD8 | Untrusted media content | The bytes of every input file, including text and speech inside it | **Untrusted** | Software (confinement, verification) and **Environment** (intake) |
+| TD9 | Other local UIDs | Processes on the host under any UID other than the operator's, without `sudo` or `docker`-group membership (`ADV1`) | **Untrusted** for files, process arguments and ports; trusted as loopback callers ([assumption 1](#14-environment-assumptions)) | Software (file modes, secrets kept off command lines) and **Environment** (single-tenant host, `hidepid`, checkout mode `0700`) |
 
 ## 8. Architecture diagram
 
@@ -213,6 +223,8 @@ than a separate loopback trust domain. The last column shows who secures each do
 | TD5, TD7 to TD3, TD4 | Persisted model output (`AS6` in PostgreSQL) and direct OCR/tool output into agent or Langflow context | Length limits, subtitle escaping; data-URI rejection on `media-processing` captions and transcripts | Agent tool policy and human approval: output (including OCR text) is not marked untrusted; the agent must be configured to treat it as data |
 | TD4 to TD7 | Demo UI reads indexed frames, input video and frame images directly, bypassing the MCP servers | Read-only PostgreSQL session (`default_transaction_read_only=on`) with a statement timeout; workspace mounted read-only; frame images served only by `<sha256>.jpg` name | Protect `ui/demo/.env`: read-only access is a session setting, and the `agentuser` password in it can also write |
 | TD8 to TD5 | Media bytes into the parsers | Path confinement, SHA-256 verification, symlink refusal, size limit, unprivileged read-only container | Trusted media intake: any file in `inputs/` is parsed by complex native code |
+| TD9 to TD7, TD2 | Another local UID reading secret and data files, or the operator's process arguments | Secret files written with mode `0600` (`installation.sh`, `up.sh`) | Checkout mode `0700` and `hidepid=2` on `/proc`: the installer passes the LiteLLM master key and database passwords as `curl` and `sed` arguments, the toolkit's `deploy.sh` writes `.env` world-readable before the installer restricts it, and the workspace is created with the default umask |
+| TD9 to TD4, TD5, TD6 | Another local UID binding a loopback port that a stack service has released | None: clients connect to fixed `127.0.0.1` ports without verifying the peer | Single-tenant host; monitor for services that are down or crash-looping |
 | TD0 to TD2, TD7 | Code, images and weights into the host | Toolkit pinned to a revision; offline hash-locked wheels and digest-pinned base image for `media-processing`; hash-verified PyPI installs for other Python services; SHA-256 checks on `media-processing` models and on `yq` | Image and model review / mirrors: other images (including Langflow) use version tags; three default `media-processing` models download via a container script before SHA-256 checks; installer pipes `uv`/`get.docker.com` scripts; model weights are not pinned to a revision |
 
 ## 9. Indirect prompt injection
@@ -238,9 +250,9 @@ control is how **you** configure the agent.
 | AS4 | Control plane, including its read-only proxy to LiteLLM | TD4 | `127.0.0.1:8080` | Loopback binding and `Host` check; GET/HEAD-only and allowlisted proxy paths (no traversal); LiteLLM key absent from browser |
 | AS5 | Media parsers: GStreamer demuxers and decoders, MP4 and WAV header parsing | TD5 | Any file in `inputs/` | Malformed/corrupt/oversized MP4, WAV, and video fuzzing; SHA-256 check, size cap, and container hardening (non-root, read-only rootfs, no caps) |
 | AS6 | Model and OCR output: captions and transcripts persisted inside PostgreSQL (`agentdb`), plus direct OCR/tool text returned by `media-processing` | TD7 (`PostgreSQL`) | Every indexed caption/transcript, OCR text, and search hit | Length limits, WebVTT escaping, and data-URI rejection; prompt-injection tests verifying adversarial text/speech cannot trigger unintended agent actions |
-| AS7 | Workspace (`inputs/`, `artifacts/`) | TD7 | Host directory mounted into media-processing | Path-traversal and symlink refusal (`inputs/` and `artifacts/`), exclusive artifact writes, host directory permissions (`0750`), and disk-usage limits |
+| AS7 | Workspace (`inputs/`, `artifacts/`) | TD7 | Host directory mounted into media-processing | Path-traversal and symlink refusal (`inputs/` and `artifacts/`), exclusive artifact writes, host directory permissions (`0750`, not readable by other local UIDs), and disk-usage limits |
 | AS8 | Installation-time downloads: toolkit, container images (including Langflow), model weights, packages, installer scripts | TD0 | Every install and re-install | Toolkit commit-pin check, hash-locked wheel/package and `yq` SHA-256 verification, model SHA-256 verification (`verify-models`), and Trivy scans |
-| AS9 | Secrets on disk and in container environments (shared `mcp-servers/.env`, toolkit `.env`/`vault.yml`/`init.sql`, `ui/control-plane/.env`) | TD7 | Configuration files on disk | Mode `0600` on all secret files (including `postgres/init.sql` and `imf-proxy.conf`); no secrets in logs, errors, or browser output; scoped LiteLLM virtual keys |
+| AS9 | Secrets on disk and in container environments (shared `mcp-servers/.env`, toolkit `.env`/`vault.yml`/`init.sql`, `ui/control-plane/.env`) | TD7 | Configuration files on disk | Mode `0600` on all secret files (including `postgres/init.sql` and `imf-proxy.conf`), with no world-readable window during install; no secrets in logs, errors, browser output, or process arguments (`/proc/<pid>/cmdline`); scoped LiteLLM virtual keys |
 | AS10 | Langflow web UI and flow runtime (`imf-langflow`) | TD4 | `127.0.0.1:7860` (host network, auto-login by default) | Loopback binding; login enabled (`LANGFLOW_AUTO_LOGIN=false`); `LANGFLOW_SSRF_ALLOWED_HOSTS` restriction; scoped LiteLLM key; restricted agent flow tool sets |
 | AS11 | Demo UI (`imf-demo-ui`) and its server routes: proxy to the default flow's run, definition and traces in Langflow; frames from PostgreSQL; input video and frame images from the workspace; LiteLLM model list | TD4 | `127.0.0.1:5173` (host network, no login) | Loopback binding and Vite `Host` check; Langflow and LiteLLM keys and the PostgreSQL password kept server-side (absent from browser code); proxy limited to the configured flow; read-only PostgreSQL session; frame-name validation (no traversal) and read-only workspace mount; container hardening (non-root, read-only rootfs, no capabilities) |
 
@@ -260,25 +272,27 @@ in **Attack method** maps concrete attack techniques to STRIDE categories: **S**
 | AV5 | Management UI misuse | ADV5 | AS4, AS10, AS11 | I: reading LiteLLM status and model inventory through the unauthenticated control plane (`AS4`), reading stored LiteLLM credentials and flows via auto-login Langflow (`AS10`), or reading indexed frames, captions, the input video and execution traces through the Demo UI (`AS11`) when reached through a forwarded port or reverse proxy; E: abusing an overly broad LiteLLM key on `AS4`/`AS10`, executing arbitrary Python components in Langflow (`AS10`) on the host network namespace to reach every loopback service, or running the default flow and its agent tools with the Demo UI's injected Langflow API key, including request `tweaks` that override component settings (`AS11`) | GET-only control-plane proxy with path allowlists; keys never sent to browser (control plane and Demo UI); Demo UI proxy limited to the configured flow and its database session read-only; Langflow loopback binding and SSRF host allowlist | Enable Langflow login (`LANGFLOW_AUTO_LOGIN=false`, [§5](security.md#5-langflow)); restricted LiteLLM keys; SSH tunnels or authenticating TLS reverse proxy | Both | M |
 | AV6 | Secret theft after a container compromise | After AV2 | AS9 | I: reading `POSTGRES_PASSWORD`, proxy credentials, and the LiteLLM keys from the shared `mcp-servers/.env` inside any MCP container, and reaching vLLM directly on `agentic-net`; E: reusing the LiteLLM master key or database passwords for full gateway or database control; T: modifying `agentdb` with the shared `agentuser` credentials | Secret files mode `0600`, including the toolkit's `postgres/init.sql`; key kept server-side in the control plane; parameterised SQL | Scoped LiteLLM virtual keys; encrypted disks and backups | Both | M |
 | AV7 | Supply-chain compromise | ADV6 | AS8 | T: tampering with upstream toolkit code, version-tagged container images (including Langflow), unpinned model weights, or piped `uv`/`get.docker.com`/`dlstreamer_samples` download scripts; E: gaining code execution as the operator via unverified installer scripts, compromised upstream download scripts, or models that need `trust-remote-code` | Toolkit pinned to a revision; offline hash-locked wheels and digest-pinned base image for `media-processing`; hash-verified online PyPI installs for other Python services; SHA-256 verified `media-processing` models (HTTPS allowlist for direct/derived profiles); SHA-256 verified `yq` | Review and mirror images and models; pre-install Docker and `uv`; choose models without remote code | Both | M |
+| AV8 | Local secret and data disclosure | ADV1 | AS7, AS9 | I: reading the LiteLLM master key from the `curl -H "Authorization: Bearer ..."` arguments that `installation.sh` keeps running during the model wait, and `POSTGRES_PASSWORD`, `PGPASSWORD`, `LITELLM_API_KEY` and `LANGFLOW_API_KEY` from its `sed -i` arguments, in `/proc/<pid>/cmdline`; reading the toolkit `.env` that `deploy.sh` writes world-readable before `installation.sh` runs `chmod 600`; reading source media and `0644` artifacts in a workspace that `mcp-servers/up.sh` creates with the default umask; E: reusing the stolen keys against LiteLLM and PostgreSQL | Secret files mode `0600` once the installer finishes (`mcp-servers/.env`, toolkit `.env` and `postgres/init.sql`, `ui/control-plane/.env`, `ui/demo/.env`); Docker client proxy configuration written under `umask 077` | Checkout directory mode `0700` ([§2](security.md#2-run-the-installer-safely)); mount `/proc` with `hidepid=2`; workspace mode `0750`; single-tenant host | Both | M |
+| AV9 | Loopback port squatting | ADV1 | AS4, AS10, AS11 | S: binding `127.0.0.1:7860` or `:4000` while Langflow or LiteLLM is restarting, crash-looping (`AV4`) or not yet started, so that the Demo UI sends its Langflow API key, and Langflow and the Demo UI send the LiteLLM master key, to `ADV1`; binding `:8080`, `:5173` or `:7860` so the operator's browser opens a fake control plane, Demo UI or Langflow login page; D: holding a port so that the service cannot start | None: clients connect to fixed loopback ports without verifying the peer | Single-tenant host; health and port monitoring ([§9](security.md#monitoring)); scoped LiteLLM keys to limit what a captured key grants | **Environment** | L |
 
 ### Threat matrix
 
 The matrix maps each asset ([section 4](#4-assets)) against each attack surface ([section 10](#10-attack-surfaces)),
-listing the applicable attack vectors (`AV1`–`AV7`) at each intersection (`—` indicates no direct attack vector in
+listing the applicable attack vectors (`AV1`–`AV9`) at each intersection (`—` indicates no direct attack vector in
 scope).
 
 | Asset | AS1 | AS2 | AS3 | AS4 | AS5 | AS6 | AS7 | AS8 | AS9 | AS10 | AS11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| **A1** Source media (`inputs/`) | AV1 | AV1 | — | — | AV2 | — | AV2 | — | — | AV1, AV5 | AV1, AV5 |
-| **A2** Derived data | AV1 | AV1 | AV1 | — | AV2 | AV3 | AV2, AV3 | — | AV6 | AV1, AV5 | AV1, AV5 |
+| **A1** Source media (`inputs/`) | AV1 | AV1 | — | — | AV2 | — | AV2, AV8 | — | — | AV1, AV5 | AV1, AV5 |
+| **A2** Derived data | AV1 | AV1 | AV1 | — | AV2 | AV3 | AV2, AV3, AV8 | — | AV6 | AV1, AV5 | AV1, AV5 |
 | **A3** Search index integrity | — | AV1 | AV1 | — | — | AV3 | AV3 | — | AV6 | AV1, AV5 | AV1, AV5 |
 | **A4** Search traces and read audits | — | — | AV1, AV4 | — | — | — | — | — | AV6 | — | — |
-| **A5** LiteLLM master key | — | — | — | AV1, AV5 | — | — | — | AV7 | AV6 | AV1, AV5 | — |
-| **A6** PostgreSQL credentials | — | — | — | — | — | — | — | AV7 | AV6 | — | — |
+| **A5** LiteLLM master key | — | — | — | AV1, AV5 | — | — | — | AV7 | AV6, AV8 | AV1, AV5, AV9 | AV9 |
+| **A6** PostgreSQL credentials | — | — | — | — | — | — | — | AV7 | AV6, AV8 | — | — |
 | **A7** PostgreSQL database data | — | AV1, AV4 | AV1, AV4 | — | — | AV3 | — | — | AV6 | AV1, AV5 | AV1, AV5 |
-| **A8** Other secrets (HF, Redis, proxy, Langflow API keys) | — | — | — | — | — | — | — | AV7 | AV6 | — | AV1, AV5 |
+| **A8** Other secrets (HF, Redis, proxy, Langflow API keys) | — | — | — | — | — | — | — | AV7 | AV6, AV8 | AV9 | AV1, AV5, AV9 |
 | **A9** Model weights and profiles | — | — | — | — | — | — | — | AV7 | — | — | — |
-| **A10** Host runtime and compute capacity | AV1, AV4 | AV1, AV4 | AV1, AV4 | — | AV2 | — | — | AV7 | AV6 | AV1, AV5 | AV1, AV5 |
+| **A10** Host runtime and compute capacity | AV1, AV4 | AV1, AV4 | AV1, AV4 | AV9 | AV2 | — | — | AV7 | AV6 | AV1, AV5, AV9 | AV1, AV5, AV9 |
 
 ## 12. Built-in security controls
 
@@ -344,7 +358,9 @@ control in [security.md](security.md).
 
 | Limitation | Effect | Compensating control |
 |---|---|---|
-| The MCP servers have no authentication or authorisation | Anyone who reaches them can use every tool, under one fixed identity (the reason `ADV1`, and `ADV2` as a client, are out of scope) | Single-tenant host and SSH tunnels |
+| The MCP servers have no authentication or authorisation | Anyone who reaches them can use every tool, under one fixed identity (the reason `ADV1` as a loopback caller, and `ADV2` as a client, are out of scope) | Single-tenant host and SSH tunnels |
+| The installer passes the LiteLLM master key and database passwords as command arguments, and the toolkit's `deploy.sh` writes its `.env` world-readable until `installation.sh` restricts it | Any local UID can read them from `/proc` while the command runs, or from `.env` during that window (`AV8`) | Checkout mode `0700`; `/proc` mounted with `hidepid=2`; single-tenant host |
+| Components connect to fixed loopback ports without verifying the peer | A local process that binds a port while its service is down receives the API keys sent to it (`AV9`) | Single-tenant host; health and port monitoring; scoped LiteLLM keys |
 | Tenant and classification are caller-supplied; `get_index_state` skips classification filtering; `media-curation` job read/cancel accept no `tenant` | Isolation between tenants/classifications is not enforced against a dishonest caller, and a gateway cannot scope curation job reads/cancels by `tenant` | Trusted clients only, or one deployment per tenant |
 | `index_chunk` accepts bundles with no proof that they came from `media-processing` | Any caller allowed to use it can store arbitrary text under any content identifier | Give `index_chunk` only to the agents and services that need it |
 | All three MCP containers share `mcp-servers/.env` and join `agentic-net` | Compromising `media-processing` exposes `POSTGRES_PASSWORD`, `LITELLM_API_KEY` and direct unauthenticated model ports | Trusted media intake; keep host patched; restricted LiteLLM keys |
@@ -364,7 +380,9 @@ The stack is secure only while these hold. Each is a control **you** provide; [s
 how.
 
 1. **The host is single-tenant**: no untrusted user or process runs on it, and only its administrators are in the
-   `docker` group, because loopback is the access boundary for the MCP servers and management UIs (`ADV1`).
+   `docker` group, because loopback is the access boundary for the MCP servers and management UIs (`ADV1` as a
+   caller). If other local UIDs cannot be avoided, keep the checkout at mode `0700` and mount `/proc` with
+   `hidepid=2` to limit `AV8`.
 2. **A firewall blocks ports 2080-2088, 4000 and 6379** from other machines, or the host is not on a shared network.
 3. **Remote access uses SSH tunnels** only (or an authenticating TLS reverse proxy), and nothing is published beyond
    loopback.
