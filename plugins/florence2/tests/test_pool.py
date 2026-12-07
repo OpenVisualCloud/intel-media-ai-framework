@@ -6,6 +6,7 @@ Standard library only: python3 -I -m unittest discover -s plugins/florence2/test
 from __future__ import annotations
 
 import concurrent.futures
+import logging
 import multiprocessing
 import time
 import unittest
@@ -25,6 +26,10 @@ def _slow_load(barrier: Any, count: Any, delays: Any) -> None:
 
 def _failing_load(barrier: Any, count: Any, delays: Any) -> None:
     if delays.get():
+        # The failure is the point of the test. The worker has no logging handler, so concurrent.futures'
+        # "Exception in initializer" traceback would reach stderr through logging's lastResort and read as a
+        # failed run; a handler of its own keeps it out.
+        logging.getLogger("concurrent.futures").addHandler(logging.NullHandler())
         raise RuntimeError("no model")
     announce_loaded(barrier)
 

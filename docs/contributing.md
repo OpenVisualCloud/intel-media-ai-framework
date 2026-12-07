@@ -25,7 +25,8 @@ Run them from the repository root without committing:
 ./check.sh --all       # the whole repository
 ./check.sh --hook pyright --all   # one hook; ./check.sh --help lists every option
 ./check.sh --test      # mcp-server host tests in parallel; Docker integration tests serially; needs Docker
-                       # also the tests/ harness's offline self-tests
+                       # also the tests/ harness's offline self-tests, and that every uv.lock,
+                       # uv-generated requirements*.txt and package-lock.json matches its source
 ```
 
 The first run installs everything under `.tools/` (git-ignored) and `~/.cache/pre-commit`. That covers uv,
@@ -47,8 +48,9 @@ install the recommended extensions (`.vscode/extensions.json`). bandit and trivy
 Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for the projects' `uv.lock` files, the
 repository's one uv pin (`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), the linters'
 requirements, markdownlint-cli, the pre-commit hook revisions and the GitHub Actions. It does not
-regenerate the projects' exported `requirements*.txt` files: after merging a lock update, regenerate them as
-described at the top of that file.
+regenerate the projects' exported `requirements*.txt` files: regenerate them on the update's branch as
+described at the top of that file. `./check.sh --test` (`.github/linters/bin/check_dependency_sync.py`) fails
+while any of them, a `uv.lock` or a `package-lock.json` is out of date with the file it is generated from.
 
 The same checks run in CI (`.github/workflows/ci.yml`) on the files a pull request changes, and then
 `./check.sh --test` runs both projects' test suites in full: media-processing's unit, contract and

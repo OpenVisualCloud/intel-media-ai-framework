@@ -28,8 +28,9 @@ including uncommitted and untracked files):
   --files FILE...       exactly these files (must be the last option)
 
   --coverity            run the Coverity static analysis check
-  --test                run the mcp-servers test suites (host tests in parallel, Docker integration serially)
-                        and the offline self-tests of the tests/ harness
+  --test                run the mcp-servers test suites (host tests in parallel, Docker integration serially),
+                        the offline self-tests of the tests/ harness, and check that every lock and generated
+                        requirements file matches the file it is generated from
 
 Other options:
   --hook ID             run only the hook with this id (e.g. pylint, pyright, ruff-format, trivy)
@@ -117,35 +118,48 @@ if [ "$mode" = tests ]; then
     shift 2
     log "$project: pytest${*:+ $*}"
     # shellcheck disable=SC2086 # $workers is a pytest-xdist option list.
-    (cd "$project" && "$(project_env_dir "$project")/bin/python" -m pytest "$@" -n $workers)
+    (cd "$project" && "$(project_env_dir "$project")/bin/python" -m pytest "$@" -n $workers) ||
+      failed+=("$project: pytest${*:+ $*}")
   }
-  status=0
+  # The suites that failed, named again at the end so a failure early in the run does not scroll out of sight.
+  failed=()
+  # Every uv.lock, uv-generated requirements file and package-lock.json against the file it is generated from.
+  log "dependency files: .github/linters/bin/check_dependency_sync.py"
+  python3 -I .github/linters/bin/check_dependency_sync.py ||
+    failed+=("dependency files: .github/linters/bin/check_dependency_sync.py")
   # media-processing's host-side layers and its lock and manifest checks; integration and fault need the
   # built image. Its tests also run the Makefile's own targets, so make is needed either way.
   make_args=(PYTHON="$(project_env_dir media-processing)/bin/python" UV="$UV")
   [ -z "${TEST_WORKERS:-}" ] || make_args+=(PYTEST_WORKERS="$TEST_WORKERS")
   log "media-processing: make check-fast"
-  make -C mcp-servers/media-processing check-fast "${make_args[@]}" || status=1
-  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract || status=1
+  make -C mcp-servers/media-processing check-fast "${make_args[@]}" || failed+=("media-processing: make check-fast")
+  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract
   # Concurrent pgvector containers can collide while rootless Docker assigns their host ports. Keep this
   # container-backed suite serial; the unit and contract suites above still use xdist.
-  run_tests mcp-servers/video-curation-search 0 tests/integration || status=1
-  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract || status=1
+  run_tests mcp-servers/video-curation-search 0 tests/integration
+  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract
   # As above, concurrent integration workers can collide while rootless Docker assigns PostgreSQL host ports.
-  run_tests mcp-servers/media-curation 0 tests/integration || status=1
+  run_tests mcp-servers/media-curation 0 tests/integration
   # The tests/ harness's own offline self-tests; its scenarios need an installed stack and are not run here.
-  run_tests tests "auto --maxprocesses=16" selftests || status=1
+  run_tests tests "auto --maxprocesses=16" selftests
   # The installer's kept options and the compose file the patched toolkit generates from them (bash, git, yq).
   log "installer: plugins/tests/test-installer-options.sh"
-  PATH="$BIN_DIR:$PATH" bash plugins/tests/test-installer-options.sh || status=1
+  PATH="$BIN_DIR:$PATH" bash plugins/tests/test-installer-options.sh ||
+    failed+=("installer: plugins/tests/test-installer-options.sh")
   # Florence-2's /metrics text, and how its server splits the CPUs and memory among its worker processes
   # (standard library only; the server's model is not loaded).
   log "florence2: unittest"
-  python3 -I -m unittest discover -s plugins/florence2/tests -t plugins/florence2 || status=1
+  python3 -I -m unittest discover -s plugins/florence2/tests -t plugins/florence2 || failed+=("florence2: unittest")
   # The installer's per-engine CPU sets, from recorded and synthetic CPU topologies (bash and awk only).
   log "installer: plugins/tests/test-engine-cpus.sh"
-  bash plugins/tests/test-engine-cpus.sh || status=1
-  exit "$status"
+  bash plugins/tests/test-engine-cpus.sh || failed+=("installer: plugins/tests/test-engine-cpus.sh")
+  if ((${#failed[@]})); then
+    log "FAILED: ${#failed[@]} test suite(s):"
+    for suite in "${failed[@]}"; do log "  $suite"; done
+    exit 1
+  fi
+  log "all test suites passed"
+  exit 0
 fi
 
 check_hook_pins
