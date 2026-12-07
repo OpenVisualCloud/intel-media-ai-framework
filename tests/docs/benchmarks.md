@@ -14,8 +14,10 @@ the end-to-end scenarios, and uses the same configuration (see the README's Conf
 - **A quiet host.** Every step checks that nothing outside the stack used more than 2 cores, or 2 % of the host's
   CPUs if that is more, and that no engine received requests the benchmark did not send. A step that fails either
   check is reported as invalid, with the processes that caused it. A step is also invalid when the measured
-  engine's threads wait for a CPU more than 0.5 % of their run time: another process waits on, or runs on, the
-  engine's CPUs, which slows the engine even when that process uses only a few cores. A step in which those threads
+  engine's busy threads wait for a CPU more than 0.5 % of their run time: another process waits on, or runs on, the
+  engine's CPUs, which slows the engine even when that process uses only a few cores. Busy threads are those that
+  did at least 1 % of the engine's work in the step; a thread that barely runs waits behind the engine's own threads
+  (vLLM's gloo threads share a CPU with a compute thread), not behind another process. A step in which those threads
   ran less than 1 core-second is not judged: the ratio is noise on so little, so it is reported with no verdict.
   A benchmark holds the stack lock that end-to-end sessions take (`inputs/.maif-test.lock`), so the two never run on
   one stack at once, and a host lock, so two benchmark runs on one host never overlap.

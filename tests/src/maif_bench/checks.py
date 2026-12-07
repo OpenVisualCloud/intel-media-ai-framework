@@ -22,12 +22,20 @@ from maif_bench.stack import names
 W1_FLOOR_CORES = 2.0
 W1_SHARE = 0.02
 W1_TOP = 3
-#: W4: Σ Δwait / Σ Δrun of the measured engine's threads (A/A 0.0015-0.0026; a foreign task at 40 % on two engine
-#: CPUs 0.018; one foreign task on one of N busy engine CPUs about 1 / (2N - 1)).
+#: W4: Σ Δwait / Σ Δrun of the measured engine's busy threads (W4_BUSY_SHARE). On a 2-socket Xeon Gold 6430L, over
+#: llm.decode (32 engine CPUs), embed and rerank (8 each): A/A 0.0002-0.0015 in 15 blocks; a foreign task at 40 % on
+#: one engine CPU 0.012-0.038, on two 0.025-0.077. One foreign task on one of N busy engine CPUs reads about
+#: 1 / (2N - 1), so an engine of 64 CPUs or more would come near the bound.
 W4_BOUND = 0.005
 #: W4 judges a block only when the engine's threads ran at least this long in it (1 core-second; a quiet LLM block
 #: reads about 0.001 over 18 s of 64 busy threads, so the floor costs it nothing and a light block gets no verdict).
 W4_FLOOR_NS = 10**9
+#: W4 counts only the threads that ran at least this share of the engine's Σ Δrun in the block. A thread that barely
+#: ran but often woke up waits behind the engine's own threads, not behind another process: vLLM starts 13
+#: gloo_tcp_loop threads after its worker has bound itself to its first CPU, so they share that CPU with a busy
+#: compute thread and wait about 80 ms per block for 10 ms of run. Spread over an LLM block that is nothing; over a
+#: 1 s embedding block it read 0.016. Name-free: whatever the engine, its idle threads are dropped.
+W4_BUSY_SHARE = 0.01
 #: The processes a daemon cgroup may hold for W1 to subtract it (comm is cut at 15 characters).
 DAEMON_OK = re.compile(r"^(dockerd|rootlesskit.*|containerd.*|slirp4netns|pasta|docker-proxy)$")
 
@@ -164,20 +172,24 @@ def counted(engines: Mapping[str, Role], facts: RunFacts) -> tuple[str, ...]:
 
 
 def _run_wait(r0: Reading, r1: Reading, container: str) -> tuple[int, int] | None:
-    """(Σ Δrun_ns, Σ Δwait_ns) of the container's threads present at both edges; None when it has none, or a
-    counter went backwards (a reused thread id: invalid data, not a value)."""
+    """(Σ Δrun_ns, Σ Δwait_ns) of the container's busy threads present at both edges: those that ran at least
+    W4_BUSY_SHARE of the threads' Σ Δrun. None when there are none, or a counter went backwards (a reused thread id:
+    invalid data, not a value)."""
     before = {t[0]: t for t in r0.threads.get(container, ())}
-    run = wait = 0
+    deltas = []
     for tid, run_ns, wait_ns in r1.threads.get(container, ()):
         if (b := before.get(tid)) is not None:
             if run_ns < b[1] or wait_ns < b[2]:
                 return None
-            run, wait = run + run_ns - b[1], wait + wait_ns - b[2]
+            deltas.append((run_ns - b[1], wait_ns - b[2]))
+    least = W4_BUSY_SHARE * sum(run for run, _ in deltas)
+    busy = [(run, wait) for run, wait in deltas if run >= least]
+    run, wait = sum(run for run, _ in busy), sum(wait for _, wait in busy)
     return (run, wait) if run > 0 else None
 
 
 def cpu_wait(r0: Reading, r1: Reading, container: str) -> float | None:
-    """Σ Δwait_ns / Σ Δrun_ns over the container's threads present at both edges; None when it has none."""
+    """Σ Δwait_ns / Σ Δrun_ns over the container's busy threads present at both edges; None when it has none."""
     found = _run_wait(r0, r1, container)
     return found[1] / found[0] if found else None
 

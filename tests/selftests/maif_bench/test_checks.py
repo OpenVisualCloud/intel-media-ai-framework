@@ -251,6 +251,26 @@ def test_w4_run_delay_within_the_bound_is_valid_and_a_product_engine_is_not_chec
     assert not any(r.startswith("W4") for r in product.reasons)
 
 
+def test_w4_counts_only_the_busy_threads_so_an_idle_thread_waiting_behind_them_is_not_a_foreign_task(
+    host: FakeHost,
+) -> None:
+    idle = (WORKER, WORKER + 2)  # vLLM's gloo_tcp_loop: pinned to a busy compute thread's CPU, it barely runs
+    host.proc(WORKER, "VLLM::EngineCor", scope("vllm-llm"), ppid=LLM)
+    for pid, tid in (*THREADS, idle):
+        host.thread(pid, tid, 5 * 10**9, 10**7)
+
+    def work() -> None:  # the busy threads 1 s each, 2 ms waiting; the idle one 10 ms (0.3 %), 90 ms waiting
+        for pid, tid in THREADS:
+            host.thread(pid, tid, 6 * 10**9, 10**7 + 2 * 10**6)
+        host.thread(*idle, 5 * 10**9 + 10**7, 10**7 + 9 * 10**7)
+
+    engines = ((_engine({}),), (_engine({"length": 1}, tokens=(10, 1)),))
+    r0, r1 = _edges(host, work, engines=engines)
+    assert checks.cpu_wait(r0, r1, "vllm-llm") == pytest.approx(0.002)  # all four threads: 0.032
+    found = checks.validate(_counted(1), r0, r1, FACTS)
+    assert found.status == "valid" and not any(r.startswith("W4") for r in found.reasons)
+
+
 def test_w4_threads_that_cannot_be_read_are_absent_with_no_verdict(host: FakeHost) -> None:
     with (host.roots.cgroup / scope("vllm-llm") / "cgroup.procs").open("a", encoding="utf-8") as procs:
         procs.write("4999\n")  # a pid that exited between cgroup.procs and /proc
