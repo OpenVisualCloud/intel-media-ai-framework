@@ -43,3 +43,14 @@ def test_every_compose_service_runs_least_privileged(name):
     assert "cap_add" not in service
     assert "no-new-privileges:true" in service["security_opt"]
     assert service["read_only"] is True
+
+
+@pytest.mark.parametrize("name", ("media-curation", "media-processing", "video-curation-search"))
+def test_every_mcp_service_declares_its_hostname_for_the_host_guard(name):
+    """Each MCP server answers its own hostname and loopback (DNS-rebinding defense); without hostname set
+    to the Compose service name, sibling containers dialling that name would be answered 421."""
+    service = _compose_services()[name]
+
+    assert service["hostname"] == name
+    assert service["ports"]
+    assert all(str(port).startswith("127.0.0.1:") for port in service["ports"])
