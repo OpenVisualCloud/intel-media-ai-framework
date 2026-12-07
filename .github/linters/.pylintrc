@@ -7,16 +7,18 @@ py-version=3.12
 jobs=0
 # Do not keep score history in ~/.cache/pylint; the score is not a gate.
 persistent=no
-# PyGObject (gi) and DL Streamer's bindings (gstgva) come from the DL Streamer image, not from PyPI.
-ignored-modules=gi,gstgva
+# PyGObject (gi) and DL Streamer's bindings (gstgva) come from the DL Streamer image, not from PyPI. Atheris is
+# installed only in the fuzz environments that .github/fuzzing/fuzz.sh creates.
+ignored-modules=gi,gstgva,atheris
 # media-curation's tests build upstream payloads with the real models of the other two servers, which its lint
 # environment does not install. media-processing's own root is appended, mirroring its pytest pythonpath = ["."]
 # and pyrightconfig.json, because its acquisition/, publication/, scripts/ and examples/ import from there; no
 # other project has packages of those names. video-curation-search's tests/ is appended too: its tests import the
 # shared vectors, media_payloads and schema_apply modules from there, which pytest finds through the conftest.py
 # beside them, and pylint otherwise resolved them only when the files it was given happened to share that parent.
+# .github/fuzzing is appended for the fuzz harnesses' shared fuzzlib module, as fuzz.sh puts it on their path.
 # Relative to the repository root, where the hooks run.
-init-hook='import sys; sys.path[:0] = ["mcp-servers/media-processing/src", "mcp-servers/video-curation-search/src"]; sys.path.extend(["mcp-servers/media-processing", "mcp-servers/video-curation-search/tests"])'
+init-hook='import sys; sys.path[:0] = ["mcp-servers/media-processing/src", "mcp-servers/video-curation-search/src"]; sys.path.extend(["mcp-servers/media-processing", "mcp-servers/video-curation-search/tests", ".github/fuzzing"])'
 
 [FORMAT]
 max-line-length=120

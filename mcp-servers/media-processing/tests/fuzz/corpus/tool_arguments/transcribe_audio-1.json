@@ -1,0 +1,1 @@
+{"idempotency_key": "t2", "workspace_id": "@WS", "audio": {"artifact_uri": "@AUDIO_URI", "expected_sha256": "@AUDIO_SHA"}, "options": {"language": "en-US", "publish_subtitles": true}, "execution": {"timeout_seconds": 20}}

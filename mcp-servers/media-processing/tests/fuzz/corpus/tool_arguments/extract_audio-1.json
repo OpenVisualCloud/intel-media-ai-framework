@@ -1,0 +1,1 @@
+{"idempotency_key": "k2", "source": {"uri": "workspace://inputs/clip.mp4", "expected_sha256": "@SHA"}, "options": {"source_range": {"start_ns": 0, "end_ns": 1000000000}, "stream_index": 0, "piece_duration_ns": 6000000000, "overlap_ns": 1000000000}}

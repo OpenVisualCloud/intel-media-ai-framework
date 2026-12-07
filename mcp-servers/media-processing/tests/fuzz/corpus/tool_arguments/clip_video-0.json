@@ -1,0 +1,1 @@
+{"workspace_id": "@WS", "idempotency_key": "k1", "source": {"uri": "workspace://inputs/clip.mp4", "expected_sha256": "@SHA"}, "options": {"source_range": {"start_ns": 1200000000, "end_ns": 1800000000}}, "execution": {"timeout_seconds": 10}}
