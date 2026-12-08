@@ -20,21 +20,23 @@ WORKSPACE_ID_DESCRIPTION = (
 IDEMPOTENCY_KEY_DESCRIPTION = (
     "Your own name for one attempt, so that a retry returns the first attempt's recorded result "
     "instead of doing the work again. Reuse it with the same arguments to retry; reuse it with "
-    "different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is valid, and a "
-    "UUID is a reasonable choice."
+    "different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to 256 "
+    "characters is valid, and a UUID is a reasonable choice."
 )
 
 #: The same texts as annotations for a handler parameter. **The advertised input schema is derived from
 #: the handler signature, not from the request model**, so a description on the model alone never reaches
-#: a caller for a scalar argument. These aliases carry the description and no constraint: the request
-#: model stays the one enforcer of length, so which error a caller receives does not change.
+#: a caller for a scalar argument. The key's alias carries the request model's 1..256 length bound as
+#: well: the model runs after the SDK has accepted the arguments, so a bound only the model knew made a
+#: refused key escape the handler as a bare `Error executing tool`, with no field named, while the
+#: schema promised any string. Stated here, the SDK refuses it like every other argument.
 #:
 #: `workspace_id` is optional **only as an argument**. The request model still requires it, because the
 #: handler fills the absent one in from the workspace the server was configured with: a caller that
 #: omits it and a caller that supplies the right one therefore produce the identical request, which is
 #: what keeps one idempotency key from hashing two ways.
 WorkspaceIdArgument = Annotated[str | None, Field(description=WORKSPACE_ID_DESCRIPTION)]
-IdempotencyKeyArgument = Annotated[str, Field(description=IDEMPOTENCY_KEY_DESCRIPTION)]
+IdempotencyKeyArgument = Annotated[str, Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)]
 
 
 ApplicationStatus = Literal["ok", "partial", "cancelled", "error"]

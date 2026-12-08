@@ -82,22 +82,42 @@ def parse_workspace_uri(uri: str, root: WorkspaceRoot) -> PurePosixPath:
     """The path a `workspace://` URI names inside one root, or a refusal.
 
     Shared with the artifact reader so a second root cannot grow a second, subtly different parser.
+
+    **The segments are checked as the caller wrote them, before `PurePosixPath` sees them.** pathlib
+    collapses `a//b` to `a/b` and reads a leading `//` as an absolute path, so a check on its parts
+    cannot see an empty segment, and `workspace://inputs//etc/passwd` once became `/etc/passwd`, which
+    `os.open` resolves from `/` whatever `dir_fd` it is given. Every segment must be a plain name: not
+    empty, not `.` or `..`, and free of backslashes and control characters (NUL included). The raw
+    URI is checked as well as the decoded path, because `urlsplit` silently drops a raw tab, CR or
+    LF, so `inputs/a<LF>b` would otherwise name `inputs/ab`.
     """
-    parsed = urlsplit(uri)
+    if any(_is_forbidden_character(character) for character in uri):
+        raise _unavailable()
+    try:
+        parsed = urlsplit(uri)
+    except ValueError as error:  # an unbalanced `[` in the authority, for one
+        raise _unavailable() from error
     decoded_path = unquote(parsed.path)
-    relative_path = PurePosixPath(decoded_path.removeprefix("/"))
+    segments = decoded_path.split("/")[1:]
     not_this_root = (
         parsed.scheme != "workspace" or parsed.netloc != root.authority or bool(parsed.query) or bool(parsed.fragment)
     )
     not_a_plain_path = (
         not decoded_path.startswith("/")
-        or not relative_path.parts
-        or any(part in {".", ".."} for part in relative_path.parts)
-        or "\\" in decoded_path
+        or any(segment in {"", ".", ".."} for segment in segments)
+        or any(_is_forbidden_character(character) for character in decoded_path)
     )
     if not_this_root or not_a_plain_path:
-        raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.")
-    return relative_path
+        raise _unavailable()
+    return PurePosixPath(*segments)
+
+
+def _is_forbidden_character(character: str) -> bool:
+    return character == "\\" or ord(character) < 0x20 or ord(character) == 0x7F
+
+
+def _unavailable() -> SourcePolicyError:
+    return SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.")
 
 
 class WorkspaceSourceResolver:
@@ -222,6 +242,13 @@ class WorkspaceSourceResolver:
 
     @staticmethod
     def _open_source(input_root: Path, relative_path: PurePosixPath) -> int:
+        # `dir_fd` confines only a relative name: an absolute one, or one holding a separator, is
+        # resolved from somewhere else. The parser already refuses both; this keeps the walk safe on
+        # its own if a second caller ever hands it a path the parser did not produce.
+        if not relative_path.parts or any(
+            part in {"", ".", ".."} or "/" in part or "\x00" in part for part in relative_path.parts
+        ):
+            raise _unavailable()
         directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
         directory_fd = os.open(input_root, directory_flags)
         try:

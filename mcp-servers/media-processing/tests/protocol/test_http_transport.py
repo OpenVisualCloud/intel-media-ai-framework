@@ -300,14 +300,23 @@ def test_an_unknown_method_is_reported_as_not_found(server) -> None:
 
 
 @pytest.mark.parametrize("method", ["GET", "DELETE"])
-def test_get_and_delete_are_refused_on_the_mcp_endpoint(server, method: str) -> None:
+@pytest.mark.parametrize("version", [MODERN, "2025-06-18", ""])
+def test_get_and_delete_are_refused_on_the_mcp_endpoint(server, method: str, version: str) -> None:
+    # Whatever the version header says, including none: the SDK's stateless app opens an event
+    # stream that nothing writes to for a GET on the handshake-era path, which holds a connection
+    # open until the client leaves. The server has no stream to offer, so every version gets the same
+    # `405`.
     url, _ = server
+    headers = {"Accept": "text/event-stream", "MCP-Protocol-Version": version}
 
+    # Streamed, so that a server which does open the idle event stream fails this test on the status
+    # line instead of hanging it on a body that never ends.
     with httpx.Client(timeout=30) as client:
-        response = client.request(method, url, headers={"MCP-Protocol-Version": MODERN, "Accept": "text/event-stream"})
+        with client.stream(method, url, headers={k: v for k, v in headers.items() if v}) as response:
+            status, allow = response.status_code, response.headers.get("allow")
 
-    assert response.status_code == 405
-    assert response.headers["allow"] == "POST"
+    assert status == 405
+    assert allow == "POST"
 
 
 def test_a_health_route_answers_without_a_handshake_or_a_session(server) -> None:
@@ -326,24 +335,24 @@ def test_a_health_route_answers_without_a_handshake_or_a_session(server) -> None
     assert response.json() == {"status": "ok"}
 
 
-def test_the_health_route_answers_any_host_while_the_tools_do_not(server) -> None:
-    """The one asymmetry in this transport, pinned so it is a decision rather than a surprise.
+def test_the_health_route_applies_the_same_host_and_origin_rule_as_the_tools(server) -> None:
+    """A probe that answers `200` where the tools answer `421` hides exactly the misconfiguration it is for.
 
-    The SDK registers a custom route outside its own transport-security middleware, so the allowed-host
-    rule that answers `421` for the tools does not reach `/health`. Enforcing it here would mean a
-    second copy of the SDK's host matching, which is a worse trade than the exposure: the route takes
-    no input, changes nothing, and returns a fixed body that names no workspace, tool or model. What
-    keeps it bounded is the same thing that bounds everything else — the server binds loopback by
-    default and `docs/using/transport.md` says not to publish it on a routable address.
+    The SDK registers a custom route outside its own transport-security middleware, so the rule is
+    applied to `/health` here, by the SDK's own validator and the same configured lists, rather than
+    by a second copy of the matching.
     """
     url, _ = server
+    health_url = url.replace(HTTP_PATH, "/health")
 
-    health = _get_with_host(url.replace(HTTP_PATH, "/health"), "elsewhere.example")
+    wrong_host = _get_with_host(health_url, "elsewhere.example")
     tools = _post(url, _request("tools/list"), _headers("tools/list", Host="elsewhere.example"))
+    with httpx.Client(timeout=30) as client:
+        wrong_origin = client.get(health_url, headers={"Origin": "http://evil.example"})
 
-    assert health.status_code == 200
-    assert health.json() == {"status": "ok"}
-    assert tools.status_code == 421
+    assert wrong_host.status_code == tools.status_code == 421
+    assert wrong_origin.status_code == 403
+    assert "ok" not in wrong_host.text + wrong_origin.text
 
 
 def _get_with_host(url: str, host: str) -> httpx.Response:

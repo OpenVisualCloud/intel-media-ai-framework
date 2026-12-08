@@ -3,6 +3,7 @@ from typing import NoReturn
 
 import pytest
 from mcp import Client
+from mcp.types import TextContent
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
@@ -276,3 +277,54 @@ async def test_every_advertised_tool_describes_the_request_fields_they_all_share
         bare += [f"{tool.name}:{path}" for path in expected if not described[path]]
 
     assert not bare, "these advertised request fields carry no description: " + ", ".join(bare)
+
+
+@pytest.mark.anyio
+async def test_every_idempotency_key_is_advertised_with_the_bound_the_request_enforces(
+    tmp_path,
+) -> None:
+    """A schema that says `string` for a key the request model bounds to 1..256 is a promise it breaks.
+
+    The model is the enforcer, but it runs after the SDK has accepted the arguments, so a key it
+    refuses used to escape the handler as a bare `Error executing tool`. Advertising the bound makes
+    the SDK refuse it with the field named, like every other argument, and tells the caller up front.
+    """
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir()
+    context = LocalExecutionContextProvider().provision(
+        VerifiedIdentity(principal_id="developer", tenant_id="local"),
+        workspace_root,
+    )
+    server = create_server(
+        execution_context=context,
+        source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
+        media_discoverer=StubVideoDiscoverer(),
+        artifact_store=WorkspaceArtifactStore(),
+        idempotency_repository=InMemoryIdempotencyRepository(),
+        media_adapters=MediaAdapters(
+            audio_extractor=StubAudioExtractor(),
+            frame_sampler=StubFrameSampler(),
+            video_clipper=StubVideoClipper(),
+        ),
+    )
+
+    async with Client(server, mode=PROTOCOL_VERSION) as client:
+        listing = await client.list_tools()
+        keyed = [t for t in listing.tools if "idempotency_key" in t.input_schema["properties"]]
+        assert {t.name for t in keyed} == {"extract_audio", "sample_frames", "clip_video"}
+        for tool in keyed:
+            advertised = tool.input_schema["properties"]["idempotency_key"]
+            assert (advertised["minLength"], advertised["maxLength"]) == (1, 256), tool.name
+            for key in ("", "k" * 257):
+                reply = await client.call_tool(
+                    tool.name,
+                    {
+                        "idempotency_key": key,
+                        "source": {"uri": "workspace://inputs/a.mp4", "expected_sha256": "0" * 64},
+                    },
+                )
+                # The stubs raise if reached, so a refusal here is also proof nothing ran.
+                assert reply.is_error
+                first = reply.content[0]
+                assert isinstance(first, TextContent)
+                assert "idempotency_key" in first.text, (tool.name, reply.content)

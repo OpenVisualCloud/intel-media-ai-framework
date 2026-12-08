@@ -445,8 +445,8 @@ a video track present even though it ignores it, so call probe_audio for a stand
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
-  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is
-  valid, and a UUID is a reasonable choice. (string, required)
+  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to
+  256 characters is valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
 - `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
@@ -568,8 +568,8 @@ never enlarged, and only stream 0 is supported.
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
-  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is
-  valid, and a UUID is a reasonable choice. (string, required)
+  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to
+  256 characters is valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
 - `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
@@ -691,8 +691,8 @@ it — compare the returned range with yours, and read start_drift_ns for how fa
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
-  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is
-  valid, and a UUID is a reasonable choice. (string, required)
+  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to
+  256 characters is valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
 - `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
@@ -797,8 +797,8 @@ clip_video.
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
-  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is
-  valid, and a UUID is a reasonable choice. (string, required)
+  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to
+  256 characters is valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
 - `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
@@ -928,8 +928,8 @@ segments stay authoritative.
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
-  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is
-  valid, and a UUID is a reasonable choice. (string, required)
+  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to
+  256 characters is valid, and a UUID is a reasonable choice. (string, required)
 - `audio`: The audio to transcribe, as a reference to an artifact this server published earlier.
   This is **not** a source argument. A `workspace://inputs/...` URI is refused: this tool
   transcribes what `extract_audio` produced rather than a container it would have to demux itself,
@@ -1058,8 +1058,8 @@ which model answers is operator configuration and is reported in the result. It 
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
-  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string is
-  valid, and a UUID is a reasonable choice. (string, required)
+  it with different arguments and the call is refused with IDEMPOTENCY_CONFLICT. Any string of 1 to
+  256 characters is valid, and a UUID is a reasonable choice. (string, required)
 - `images`: The frame or crop artifacts to describe, 1 to 64, in your order. Every image must come
   from one source: one call answers about one video. (object[], required)
 - `images[].artifact_uri`: The image, as `workspace://artifacts/<name>`. Copy it unchanged from the

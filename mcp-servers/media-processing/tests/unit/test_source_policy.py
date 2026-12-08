@@ -83,6 +83,49 @@ async def test_workspace_root_symlink_checksum_and_size_limits(tmp_path) -> None
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "path_part",
+    [
+        "/{outside}",  # `//` once parsed as an absolute path and opened from `/`
+        "%2F{outside}",  # the same separator, percent-encoded
+        "nested//clip.mp4",  # pathlib would silently collapse the empty segment
+        "nested/clip.mp4/",
+        "clip%00.mp4",
+        "clip%0A.mp4",
+        "clip%7F.mp4",
+        "nested/cl\nip.mp4",  # urlsplit drops a raw newline or tab, so the parser checks the raw URI too
+        "nested/cl\tip.mp4",
+    ],
+)
+async def test_uris_that_are_not_plain_relative_names_never_leave_the_root(tmp_path, path_part) -> None:
+    """Found by tests/fuzz/fuzz_source_resolver.py: every URI here is refused before anything is opened,
+    including the ones that name a real file outside the workspace with its correct digest."""
+    workspace_root = tmp_path / "workspace"
+    (workspace_root / "inputs" / "nested").mkdir(parents=True)
+    (workspace_root / "inputs" / "nested" / "clip.mp4").write_bytes(b"mp4")
+    outside = tmp_path / "outside.mp4"
+    outside.write_bytes(b"outside")
+    context = LocalExecutionContextProvider().provision(
+        VerifiedIdentity(principal_id="developer", tenant_id="local"), workspace_root
+    )
+    uri = "workspace://inputs/" + path_part.format(outside=str(outside).lstrip("/"))
+    digest = sha256(b"outside" if "{outside}" in path_part else b"mp4").hexdigest()
+
+    with pytest.raises(SourcePolicyError) as error:
+        async with WorkspaceSourceResolver().lease(context, SourceRef(uri=uri, expected_sha256=digest)):
+            pass
+    assert error.value.code == "SOURCE_UNAVAILABLE"
+    assert str(tmp_path) not in str(error.value)
+
+
+@pytest.mark.parametrize("uri", ["workspace://[inputs/clip.mp4", "workspace://inputs]/clip.mp4"])
+def test_a_malformed_authority_is_a_refusal_not_a_value_error(uri) -> None:
+    with pytest.raises(SourcePolicyError) as error:
+        workspace_module.parse_workspace_uri(uri, workspace_module.INPUT_ROOT)
+    assert error.value.code == "SOURCE_UNAVAILABLE"
+
+
+@pytest.mark.anyio
 async def test_verified_snapshot_isolated_from_hard_link_mutation(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"

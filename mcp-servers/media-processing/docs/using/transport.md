@@ -33,8 +33,8 @@ change without a test failing here first:
 |---|---|
 | `Origin` outside the allowed list | `403`, before dispatch |
 | `Host` outside the allowed list | `421` |
-| GET or DELETE on `/mcp` | `405` with `Allow: POST` |
-| GET on `/health` | `200` with `{"status":"ok"}`, no session and no protocol headers required. **The one route the allowed-host rule does not cover**, because the SDK registers a custom route outside its own transport security: it takes no input, changes nothing, and names no workspace, tool or model, and the loopback bind is what bounds it |
+| Any method but POST on `/mcp`, whatever `MCP-Protocol-Version` says (or none) | `405` with `Allow: POST` |
+| GET on `/health` | `200` with `{"status":"ok"}`, no session and no protocol headers required. The same `Host` and `Origin` rule as `/mcp` applies (`421`, `403`), so a probe that gets `200` here would get a real answer from the tools too. It takes no input, changes nothing, and names no workspace, tool or model |
 | A routing header disagreeing with the body | `400` with `-32020` `HeaderMismatch` |
 | An unsupported requested protocol version | `400` with `-32022`, naming the modern-path version |
 | An unknown method | `404` with `-32601` |

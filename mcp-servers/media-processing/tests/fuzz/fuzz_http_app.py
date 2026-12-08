@@ -317,7 +317,7 @@ def _check_admission(method: str, candidate: str, path: str, headers, outcome: t
     served = status is not None and status < 300
     if method != "POST" and path == "/mcp" and allowed and served:
         raise fuzzlib.violation("non-post-served-on-mcp-path", f"{where} streamed-open={streamed}")
-    if not allowed and not candidate.startswith("/health") and served:
+    if not allowed and served:
         raise fuzzlib.violation("disallowed-caller-served-2xx", f"{where} body={response[:120]!r}")
     if reached and not allowed:
         raise fuzzlib.violation("disallowed-caller-reached-tool-handler", where)

@@ -11,6 +11,7 @@ import json
 
 import anyio
 import pytest
+from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE
 
 from media_mcp.mcp.http import (
     MAX_INSPECTED_BODY_BYTES,
@@ -69,6 +70,16 @@ def test_a_body_that_claims_nothing_modern_is_left_to_the_sdk(body: bytes) -> No
     # A malformed body is deliberately not this guard's business: the SDK has a more accurate answer
     # for it, and answering first would replace that with a worse one.
     assert not carries_modern_envelope(body)
+
+
+def test_a_body_too_deep_to_decode_claims_nothing() -> None:
+    # `json.loads` raises RecursionError, not ValueError, on deep nesting. A body that cannot be
+    # decoded claims nothing, exactly like any other malformed one, so the SDK answers it with its own
+    # parse error instead of the guard turning a 10 KB request into a bare 500.
+    deep = b"[" * 20_000
+
+    assert not carries_modern_envelope(deep)
+    assert request_id(deep) is None
 
 
 def test_the_rejection_answers_the_identifier_the_request_used() -> None:
@@ -204,9 +215,26 @@ def test_a_chunked_body_is_reassembled_for_the_decision_and_replayed_in_order() 
     assert _status(served) == 200
 
 
-def test_a_body_past_the_inspection_ceiling_is_passed_through_untouched() -> None:
-    # Nothing this server accepts carries inline media, so a body this large is already outside the
-    # contract. The SDK owns refusing it, and buffering it here to say so would be the defect.
+def test_a_modern_envelope_padded_past_the_old_64_kib_ceiling_is_still_refused() -> None:
+    # The guard exists so that a modern request is never silently answered on the handshake-era path.
+    # A ceiling below what the SDK accepts lets a caller pad their way around it, so the ceiling is
+    # the transport's own body limit and nothing the SDK will serve escapes inspection.
+    padded = json.loads(_modern_body())
+    padded["pad"] = "a" * 70_000
+    app, sent = _drive(_scope(), [json.dumps(padded).encode()])
+
+    assert _status(sent) == 400
+    assert _body(sent)["error"]["code"] == -32020
+    assert app.calls == 0
+
+
+def test_the_inspection_ceiling_is_the_transports_body_limit() -> None:
+    assert MAX_INSPECTED_BODY_BYTES == DEFAULT_MAX_REQUEST_BODY_SIZE
+
+
+def test_a_body_past_the_transports_body_limit_is_passed_through_untouched() -> None:
+    # The SDK refuses it with 413 before anything reads it, so nothing past this size can be served
+    # and buffering it here to say so would be the defect.
     oversized = b"x" * (MAX_INSPECTED_BODY_BYTES + 1)
     app, sent = _drive(_scope(), [oversized])
 
@@ -217,13 +245,12 @@ def test_a_body_past_the_inspection_ceiling_is_passed_through_untouched() -> Non
 @pytest.mark.parametrize(
     "scope",
     [
-        _scope(method="GET"),
-        _scope(method="DELETE"),
         _scope(path="/elsewhere"),
+        _scope(method="GET", path="/health"),
         {"type": "lifespan"},
     ],
 )
-def test_only_a_post_to_the_mcp_path_is_inspected(scope: dict) -> None:
+def test_a_request_to_another_path_or_of_another_type_is_not_inspected(scope: dict) -> None:
     app = RecordingApp()
     guard = ProtocolVersionGuard(app, path=MCP_PATH)
     reads = 0
@@ -240,3 +267,19 @@ def test_only_a_post_to_the_mcp_path_is_inspected(scope: dict) -> None:
 
     assert app.calls == 1
     assert reads <= 1
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize("version", [None, "2025-06-18", MODERN])
+def test_get_and_delete_on_the_mcp_path_are_refused_whatever_the_version_header(
+    method: str, version: str | None
+) -> None:
+    # The SDK's stateless app opens an event stream for a GET that names a handshake-era version or
+    # none, and nothing on this server ever writes to it, so each such request would hold a
+    # connection and a task until the client left. The refusal is the same `405` the modern path gets.
+    headers = [] if version is None else [(PROTOCOL_VERSION_HEADER, version)]
+    app, sent = _drive(_scope(method=method, headers=headers), [b""])
+
+    assert _status(sent) == 405
+    assert dict(next(m for m in sent if m["type"].endswith("start"))["headers"])[b"allow"] == b"POST"
+    assert app.calls == 0

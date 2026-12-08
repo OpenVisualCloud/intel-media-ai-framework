@@ -14,11 +14,15 @@ Two decisions are ours:
   state as application handles, not transport sessions, and the stateful mode of the SDK's app both
   issues a session identifier and then demands it back — measured, and the reason this is not merely
   a preference.
-- **One rung of the validation ladder is missing, and this module supplies it.** The SDK selects the
+- **Two rungs of the validation ladder are missing, and this module supplies them.** The SDK selects the
   modern path from the `MCP-Protocol-Version` header, so a request carrying the modern `_meta`
   envelope with that header absent is served on the handshake-era path instead of being rejected:
   it gets a valid reply that silently lacks every modern result field. A missing routing header must
   be answered with `-32020`, so `ProtocolVersionGuard` answers that one case.
+- **Any method but POST on the MCP path is refused whatever the version header says.** The SDK refuses
+  one that names the modern version, but a stateless server has no stream to offer a GET that names
+  a handshake-era version or none, and the SDK opens one anyway: an event stream nothing ever
+  writes to, held until the client leaves.
 
 The response stream is never wrapped, because progress notifications and the stream-close
 cancellation signal both live on it.
@@ -33,19 +37,27 @@ from typing import Any
 
 import uvicorn
 from mcp.server import MCPServer
-from mcp.server.transport_security import TransportSecuritySettings
+from mcp.server.transport_security import (
+    DEFAULT_MAX_REQUEST_BODY_SIZE,
+    TransportSecurityMiddleware,
+    TransportSecuritySettings,
+)
 from mcp.types import HEADER_MISMATCH, PROTOCOL_VERSION_META_KEY
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from media_mcp.configuration import HttpTransport
 
 #: The routing header the specification requires on every modern request, lowercased as ASGI
 #: delivers it. Spelled here rather than imported, because the SDK's copy lives in a private module.
 PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
-#: A request body is JSON arguments and never media — no result or request carries inline media — so
-#: anything past this is not a body worth inspecting, and is passed through for the SDK to refuse.
-MAX_INSPECTED_BODY_BYTES = 65536
+#: The most of a request body the guard reads, which is the most the SDK will accept. A request body
+#: is JSON arguments and never media, so this is never large in practice, and it is bounded by the
+#: transport's own limit rather than by a smaller number of ours because a ceiling below what the SDK
+#: serves is a bypass: padding a modern-envelope request past it would have it answered on the
+#: handshake-era path. Past this the SDK answers `413` before it reads a byte, so nothing it would
+#: serve goes uninspected. It is also passed to the SDK app, so the two cannot drift apart.
+MAX_INSPECTED_BODY_BYTES = DEFAULT_MAX_REQUEST_BODY_SIZE
 _MISSING_VERSION_HEADER_MESSAGE = (
     f"{PROTOCOL_VERSION_HEADER} header is required for a request carrying the {PROTOCOL_VERSION_META_KEY} envelope"
 )
@@ -62,11 +74,13 @@ def carries_modern_envelope(body: bytes) -> bool:
 
     The pure half of the guard: a decision over bytes, with no transport in sight. A body that is
     not JSON, or not an object, claims nothing — the SDK owns what to say about a malformed one, and
-    answering it here would replace its error with a less accurate one.
+    answering it here would replace its error with a less accurate one. A body nested too deeply for
+    the decoder is malformed in that sense: `RecursionError` is not a `ValueError`, and letting it out
+    would turn a cheap request into a bare `500`.
     """
     try:
         decoded = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return False
     frames = decoded if isinstance(decoded, list) else [decoded]
     return any(_frame_claims_modern(frame) for frame in frames)
@@ -84,7 +98,7 @@ def request_id(body: bytes) -> object:
     """The `id` to answer a rejection with, or `None` when the body does not carry a usable one."""
     try:
         decoded = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return None
     if not isinstance(decoded, dict):
         return None
@@ -101,11 +115,13 @@ class _BufferedBody:
 
 
 class ProtocolVersionGuard:
-    """Reject a modern-envelope request whose `MCP-Protocol-Version` header is absent.
+    """Reject a modern-envelope request whose `MCP-Protocol-Version` header is absent, and anything but a POST.
 
-    Nothing else is inspected. A request that carries the header, is not a POST, or is not addressed
+    No other body is inspected. A request that carries the header, is not a POST, or is not addressed
     to the MCP path is handed straight through without its body being read, so the only requests that
-    pay for a read-ahead are the ones already outside the modern contract.
+    pay for a read-ahead are the ones already outside the modern contract. A GET, DELETE or any other
+    method on the MCP path is answered `405` without reaching the SDK, because for some version headers the SDK would
+    answer it with a stream that never ends.
     """
 
     def __init__(self, app: AsgiApp, *, path: str) -> None:
@@ -113,6 +129,9 @@ class ProtocolVersionGuard:
         self._path = path
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self._is_unserved_method(scope):
+            await _refuse_method(send)
+            return
         if not self._inspects(scope):
             await self._app(scope, receive, send)
             return
@@ -123,6 +142,9 @@ class ProtocolVersionGuard:
             return
         await self._app(scope, replay, send)
 
+    def _is_unserved_method(self, scope: Scope) -> bool:
+        return scope.get("type") == "http" and scope.get("path") == self._path and scope.get("method") != "POST"
+
     def _inspects(self, scope: Scope) -> bool:
         if scope.get("type") != "http" or scope.get("method") != "POST":
             return False
@@ -132,7 +154,7 @@ class ProtocolVersionGuard:
 
 
 async def _read_ahead(receive: Receive) -> _BufferedBody:
-    """Collect the request body, stopping at the inspection ceiling rather than buffering all of it.
+    """Collect the request body, stopping at the inspection ceiling rather than buffering past it.
 
     Every message read is kept so the application still receives the request exactly as the client
     sent it. Past the ceiling the payload is reported as `None`, which means "not inspected" rather
@@ -166,6 +188,18 @@ def _replaying(messages: tuple[Message, ...], receive: Receive) -> Receive:
     return replay
 
 
+async def _refuse_method(send: Send) -> None:
+    """The same `405` with `Allow: POST` the SDK gives a GET that names the modern version."""
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 405,
+            "headers": [(b"allow", b"POST"), (b"content-length", b"0")],
+        }
+    )
+    await send({"type": "http.response.body", "body": b""})
+
+
 async def _reject(send: Send, identifier: object) -> None:
     body = json.dumps(
         {
@@ -187,7 +221,7 @@ async def _reject(send: Send, identifier: object) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
-def _register_health_route(server: MCPServer) -> None:
+def _register_health_route(server: MCPServer, security: TransportSecuritySettings) -> None:
     """Add the one route a deployment can probe without speaking the protocol.
 
     Every other rung of this transport needs a JSON-RPC body, the routing header and an SSE-capable
@@ -195,23 +229,33 @@ def _register_health_route(server: MCPServer) -> None:
     made both of them settle for a TCP connect instead, which passes against a server that answers
     `421` to every real request.
 
-    It is registered on the server rather than wrapped around the app, so the allowed-host rule
-    applies to it exactly as it applies to the tools. A probe dials a loopback name, which the default
-    list already covers.
+    It is registered on the server rather than wrapped around the app, but the SDK applies its Host
+    and Origin check only inside its own transport, not to a custom route. So the route runs the SDK's
+    validator over the same settings the transport was given, and a probe that reaches it under a
+    name the tools refuse gets the same `421` or `403` rather than a `200` that hides the
+    misconfiguration. A probe dials a loopback name, which the default list already covers.
 
     **It reports liveness and nothing else.** It opens no session, reads no media, and says nothing
     about which tools are registered or whether a model is reachable: `tools/list` answers that, and a
     health route that grew a second opinion would be one more thing to keep true.
     """
 
+    validator = TransportSecurityMiddleware(security)
+
     @server.custom_route("/health", methods=["GET"])
-    async def health(_request: Request) -> JSONResponse:
-        return JSONResponse({"status": "ok"})
+    async def health(request: Request) -> Response:
+        refusal = await validator.validate_request(request)
+        return refusal or JSONResponse({"status": "ok"})
 
 
 def http_app(server: MCPServer, transport: HttpTransport) -> AsgiApp:
-    """Wrap the SDK's Streamable HTTP app in the one rung it does not serve."""
-    _register_health_route(server)
+    """Wrap the SDK's Streamable HTTP app in the rungs it does not serve."""
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=list(transport.allowed_hosts),
+        allowed_origins=list(transport.allowed_origins),
+    )
+    _register_health_route(server, security)
     app = server.streamable_http_app(
         streamable_http_path=transport.path,
         # Server-Sent Events rather than a single JSON body, because a request's progress
@@ -219,11 +263,8 @@ def http_app(server: MCPServer, transport: HttpTransport) -> AsgiApp:
         # them. Closing that stream is also the cancellation signal on this transport.
         json_response=False,
         stateless_http=True,
-        transport_security=TransportSecuritySettings(
-            enable_dns_rebinding_protection=True,
-            allowed_hosts=list(transport.allowed_hosts),
-            allowed_origins=list(transport.allowed_origins),
-        ),
+        transport_security=security,
+        max_request_body_size=MAX_INSPECTED_BODY_BYTES,
     )
     return ProtocolVersionGuard(app, path=transport.path)
 

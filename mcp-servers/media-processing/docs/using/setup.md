@@ -318,7 +318,7 @@ envelope, and [Tool API Reference](tool-api.md) covers what each tool takes and 
 |---|---|
 | the tool you wanted is absent from `tools/list` | you did not configure its dependency. See the table above |
 | `list_workspace_inputs` returns an empty list | nothing admissible sits directly below the workspace's `inputs/` |
-| HTTP `421` | the `Host` you dialed is not in the allowed list. `/health` is exempt, so a `200` there beside a `421` on `/mcp` means exactly this |
+| HTTP `421` | the `Host` you dialed is not in the allowed list. `/health` applies the same rule, so it answers `421` too |
 | `SOURCE_CHECKSUM_MISMATCH` | a computed or edited digest; copy it from `list_workspace_inputs` |
 | `SOURCE_UNAVAILABLE` on every call | often `MEDIA_MCP_SOURCE_STAGING_ROOT` naming a directory the server cannot write |
 | `ARTIFACT_WRITE_FAILED` | under rootless Docker, the container user cannot write your workspace. See `--user 0:0` above |
