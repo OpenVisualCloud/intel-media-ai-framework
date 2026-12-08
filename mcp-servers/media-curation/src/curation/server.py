@@ -12,9 +12,11 @@ from contextlib import asynccontextmanager
 
 import psycopg
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from fastmcp.exceptions import ToolError, ValidationError
+from fastmcp.server.middleware import Middleware, MiddlewareContext
+from mcp.types import CallToolRequestParams, ToolAnnotations
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError as PydanticValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -70,10 +72,31 @@ worker = Worker(
     index_timeout_s=config.INDEX_CALL_TIMEOUT_S,
 )
 
+
+class _ConciseArgumentErrors(Middleware):
+    """Report a bad argument as its field and the reason, as the SDK's own summary log already does.
+
+    FastMCP's message is pydantic's `str(error)`, which echoes every rejected value back
+    (`input_value=...`, so a long or hostile one in full) and links to errors.pydantic.dev with the
+    library's version. The field and the reason are what the caller needs to fix the call.
+    """
+
+    async def on_call_tool(self, context: MiddlewareContext[CallToolRequestParams], call_next):
+        try:
+            return await call_next(context)
+        except ValidationError as exc:
+            cause = exc.__cause__
+            if not isinstance(cause, PydanticValidationError):
+                raise
+            details = cause.errors(include_url=False, include_context=False, include_input=False)
+            reasons = "; ".join(f"{'.'.join(str(part) for part in d['loc'])[:80]}: {d['msg']}" for d in details)
+            raise ValidationError(f"invalid arguments for {context.message.name}: {reasons}") from None
+
+
 # Masked: an exception the code did not raise for the caller (a database or library error) is reported
-# by tool name only, since its text can name hosts, tables or values. ToolError and argument validation
-# errors still reach the caller as written.
-mcp = FastMCP("media-curation", mask_error_details=True)
+# by tool name only, since its text can name hosts, tables or values. A ToolError still reaches the caller
+# as written, and an argument validation error as its field and reason (_ConciseArgumentErrors).
+mcp = FastMCP("media-curation", mask_error_details=True, middleware=[_ConciseArgumentErrors()])
 
 
 @mcp.tool(title="Curate a video into the search index", annotations=_STARTS_WORK)

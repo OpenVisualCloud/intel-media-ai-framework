@@ -1,8 +1,9 @@
 """Argument types and result models of the curation tools."""
 
 from typing import Annotated, Any, Literal
+from urllib.parse import unquote, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from .plan import PRESETS, Plan
 
@@ -11,8 +12,38 @@ JobStatus = Literal["queued", "running", "succeeded", "partial", "failed", "canc
 
 _CLOSED = ConfigDict(extra="forbid")
 
+
+def _plain_workspace_name(uri: str) -> str:
+    """Refuse a source media-processing would refuse, so it is never stored or sent on.
+
+    The same rule as media-processing's parse_workspace_uri, which the pattern below cannot state
+    (the regex engine has no lookahead): after percent-decoding, every path segment is a plain name,
+    not empty, not `.` or `..`, with no backslash and no control character. `inputs//etc/hostname`
+    names an absolute path there, and a newline or NUL has no business in a stored job.
+
+    The characters are also checked on the URI as written, because urlsplit silently drops tabs and
+    newlines before the path is looked at.
+    """
+    try:
+        parsed = urlsplit(uri)
+    except ValueError as error:
+        raise ValueError("source_uri is not a valid URI") from error
+    path = unquote(parsed.path)
+    segments = path.split("/")[1:]
+    plain = (
+        (parsed.scheme, parsed.netloc, parsed.query, parsed.fragment) == ("workspace", "inputs", "", "")
+        and path.startswith("/")
+        and not any(segment in {"", ".", ".."} for segment in segments)
+        and not any(character == "\\" or ord(character) < 0x20 or ord(character) == 0x7F for character in uri + path)
+    )
+    if not plain:
+        raise ValueError("source_uri must be workspace://inputs/<name> with plain path segments")
+    return uri
+
+
 SourceUriArg = Annotated[
     str,
+    AfterValidator(_plain_workspace_name),
     Field(
         pattern=r"^workspace://inputs/.+",
         description="The video, as workspace://inputs/<name> from media-processing's list_workspace_inputs.",
@@ -48,7 +79,13 @@ TenantArg = Annotated[
 ]
 JobIdArg = Annotated[
     str,
-    Field(min_length=1, max_length=64, description="The job_id start_curation returned."),
+    Field(
+        min_length=1,
+        max_length=64,
+        # Postgres text cannot hold NUL, so one would fail inside the store as a driver error.
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description="The job_id start_curation returned.",
+    ),
 ]
 
 

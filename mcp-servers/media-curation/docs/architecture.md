@@ -154,7 +154,10 @@ or no `range.end_ns` for a container that declares no duration.
 
 In interval mode a window is a whole number of intervals holding at most 128 frames, so the windows
 tile the range on one grid and no frame is sampled twice. In keyframe mode a window is the plan's
-`keyframe_window_ns` (60 s by default). Within one window the stages run in this order:
+`keyframe_window_ns` (60 s by default). The plan model floors both so one plan cannot make unbounded
+work: `interval_ns` at least 33,333,334 (30 frames a second) and `keyframe_window_ns` at least 1 s, which
+over a 15 minute source is at most 27,000 frames and 900 windows; `range.end_ns` is capped at 15
+minutes for a container that declares no duration. Within one window the stages run in this order:
 
 | Stage | Tool | Batching |
 |---|---|---|
@@ -308,6 +311,7 @@ shape, so the pipeline branches on one thing: `status` and `error.retryable`.
 | One bundle over 128 KiB | That bundle fails alone |
 | The source cannot be probed, is over 15 minutes, or has no video | The job fails with a `fatal_error` |
 | The video ends before its container says | Handled as described above; the job is not marked partial |
+| A stored plan the current limits refuse | The job fails once with `fatal_error` code `INVALID_PLAN`; it is not claimed again |
 | The server stops mid-job | Lease lapses; the job resumes from its last completed unit |
 
 ## Bounds restated from both servers
@@ -326,7 +330,11 @@ a job. Change a bound there, and `limits.py` changes with it, in the same change
   `127.0.0.1:${MEDIA_CURATION_PORT:-8766}`. It starts after PostgreSQL, search and media-processing
   are healthy.
 - **Health.** `GET /health` runs `SELECT 1` against the job database. It does not check media-processing
-  or search, so a healthy server can still have jobs that fail on an unreachable upstream.
+  or search, so a healthy server can still have jobs that fail on an unreachable upstream. A failure is reported
+  as `database unreachable`; the driver's text goes to the log.
+- **Errors.** A failure a tool did not refuse on purpose, such as a store error, reaches the caller as
+  `Error calling tool '<name>'` only (`mask_error_details`) and is logged with its traceback. An
+  invalid argument is reported as its field and reason, without the value.
 - **Transport.** MCP over Streamable HTTP in stateless mode, one JSON body per call.
 - **Tenant.** `CURATION_DEFAULT_TENANT` must equal search's `DEFAULT_TENANT`, or moments a job indexed
   are not found by a search that names no tenant. The Compose file sets it from

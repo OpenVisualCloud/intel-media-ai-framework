@@ -10,12 +10,22 @@ import logging
 import socket
 import uuid
 
+from pydantic import ValidationError
+
 from .jobs import JobStore, LeaseLost, StoredJob, final_status
 from .pipeline import CurationPipeline, FatalJobError, JobCancelled, SourceRequest
 from .plan import Plan
 from .upstream import ToolCaller
 
 logger = logging.getLogger(__name__)
+
+
+def _plan_refusal(error: ValidationError) -> str:
+    """Which plan fields failed and why, without the values the plan held."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
+        for detail in error.errors(include_url=False, include_context=False, include_input=False)
+    )
 
 
 def worker_identity() -> str:
@@ -86,12 +96,19 @@ class Worker:
         """Run one claimed job to a terminal status. Returns the finished row, or None when the
         lease was lost to another worker."""
         job = StoredJob(self._store, row, self.owner)
+        try:
+            plan = Plan.model_validate(row["plan"])
+        except ValidationError as exc:
+            # A job stored under looser limits than today's. Raised here it would leave the lease to
+            # lapse and the next claim to fail the same way, for ever; fail it once instead.
+            logger.warning("job %s holds a plan the current limits refuse", job.job_id)
+            return await self._finish(job, fatal={"code": "INVALID_PLAN", "message": _plan_refusal(exc)})
         pipeline = CurationPipeline(
             self._media,
             self._search,
             job,
             SourceRequest(row["source_uri"], row["source_sha256"]),
-            Plan.model_validate(row["plan"]),
+            plan,
             self._index_timeout_s,
         )
         work = asyncio.create_task(pipeline.run())
@@ -119,6 +136,9 @@ class Worker:
             heartbeat.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await heartbeat
+        return await self._finish(job, fatal=fatal, cancelled=cancelled)
+
+    async def _finish(self, job: StoredJob, *, fatal: dict | None, cancelled: bool = False) -> dict | None:
         try:
             current = await self._store.get(job.job_id)
             if current is None:

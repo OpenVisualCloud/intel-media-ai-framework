@@ -1,7 +1,8 @@
-"""The bounds of the two servers this one calls, restated so the runtime imports neither.
+"""The bounds of the two servers this one calls, restated so the runtime imports neither, and the
+floors curation puts on a plan itself.
 
-tests/contract/test_upstream_limits.py holds every value here to the constant it mirrors, so a change
-on either server fails that test instead of a job.
+tests/contract/test_upstream_limits.py holds every value restated from a server to the constant it
+mirrors, so a change on either server fails that test instead of a job.
 """
 
 # media-processing
@@ -13,6 +14,12 @@ MIN_PIECE_DURATION_NS = 1_000_000_000
 MAX_PIECE_DURATION_NS = 900_000_000_000
 MAX_IDEMPOTENCY_KEY_LENGTH = 256
 MAX_SOURCE_DURATION_NS = 15 * 60 * 1_000_000_000
+
+# curation's own: floors that bound what one accepted plan can ask for (threat model AV8). Faster
+# than 30 fps is no more footage, and over the longest source this admits at most 27,000 frames and
+# 900 keyframe windows; each window is a job unit, a database row and at least one upstream call.
+MIN_FRAME_INTERVAL_NS = 33_333_334
+MIN_KEYFRAME_WINDOW_NS = 1_000_000_000
 
 PROBE_TIMEOUT_S = 30
 SAMPLE_FRAMES_TIMEOUT_S = 300

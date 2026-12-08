@@ -40,8 +40,8 @@ def test_a_plan_object_is_validated():
         ({"frames": {}, "caption": {"regions": True}}, "needs detect"),
         ({"frames": {}}, "carry no text"),
         ({"frames": {"mode": "interval", "interval_ns": None}, "caption": {}}, "interval_ns is required"),
-        ({"frames": {"mode": "keyframe", "interval_ns": 5}, "caption": {}}, "refused"),
-        ({"frames": {"keyframe_window_ns": 5}, "caption": {}}, "applies only"),
+        ({"frames": {"mode": "keyframe", "interval_ns": 2_000_000_000}, "caption": {}}, "refused"),
+        ({"frames": {"keyframe_window_ns": 2_000_000_000}, "caption": {}}, "applies only"),
         ({"transcript": {"piece_duration_ns": 10_000_000_000, "overlap_ns": 6_000_000_000}}, "half"),
         ({"range": {"start_ns": 10, "end_ns": 10}, "transcript": {}}, "greater than"),
         ({"transcript": {}, "steps": []}, "Extra inputs"),
@@ -85,3 +85,37 @@ def test_round_trip_through_json_keeps_the_digest():
 def test_caption_images_per_call_defaults_to_the_upstream_maximum():
     assert plans.DEFAULT_CAPTION_IMAGES_PER_CALL == 64
     assert CaptionPlan().images_per_call == limits.MAX_CAPTION_IMAGES_PER_REQUEST
+
+
+@pytest.mark.parametrize(
+    "frames",
+    [
+        {"interval_ns": 1},
+        {"interval_ns": limits.MIN_FRAME_INTERVAL_NS - 1},
+        {"mode": "keyframe", "keyframe_window_ns": 1},
+        {"mode": "keyframe", "keyframe_window_ns": limits.MIN_KEYFRAME_WINDOW_NS - 1},
+    ],
+)
+def test_a_plan_that_would_create_unbounded_work_is_refused(frames):
+    with pytest.raises(ValidationError, match="greater than or equal to"):
+        Plan.model_validate({"frames": frames, "caption": {}})
+
+
+def test_the_floors_hold_a_longest_source_to_a_bounded_job():
+    longest = limits.MAX_SOURCE_DURATION_NS
+    assert -(-longest // limits.MIN_FRAME_INTERVAL_NS) <= 27_000
+    assert -(-longest // limits.MIN_KEYFRAME_WINDOW_NS) <= 900
+
+
+def test_the_floors_themselves_are_accepted():
+    Plan.model_validate({"frames": {"interval_ns": limits.MIN_FRAME_INTERVAL_NS}, "caption": {}})
+    Plan.model_validate(
+        {"frames": {"mode": "keyframe", "keyframe_window_ns": limits.MIN_KEYFRAME_WINDOW_NS}, "caption": {}}
+    )
+
+
+def test_a_range_cannot_end_past_the_longest_source():
+    # A container that declares no duration leaves range.end_ns as the only bound on the windows.
+    with pytest.raises(ValidationError, match="less than or equal to"):
+        Plan.model_validate({"range": {"end_ns": limits.MAX_SOURCE_DURATION_NS + 1}, "transcript": {}})
+    Plan.model_validate({"range": {"end_ns": limits.MAX_SOURCE_DURATION_NS}, "transcript": {}})

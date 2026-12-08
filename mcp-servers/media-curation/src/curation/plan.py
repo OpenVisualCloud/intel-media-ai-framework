@@ -29,7 +29,12 @@ class RangePlan(BaseModel):
     end_ns: int | None = Field(
         default=None,
         gt=0,
-        description="End of the part to curate, exclusive. Omit for the end of the video.",
+        # A container that declares no duration leaves this the only bound on the windows planned.
+        le=limits.MAX_SOURCE_DURATION_NS,
+        description=(
+            "End of the part to curate, exclusive, at most the 15 minutes media-processing accepts. "
+            "Omit for the end of the video."
+        ),
     )
 
     @model_validator(mode="after")
@@ -48,14 +53,18 @@ class FramesPlan(BaseModel):
     )
     interval_ns: int | None = Field(
         default=DEFAULT_INTERVAL_NS,
-        gt=0,
-        description='Nanoseconds between sampled frames. Required for "interval", refused for "keyframe".',
+        ge=limits.MIN_FRAME_INTERVAL_NS,
+        description=(
+            f"Nanoseconds between sampled frames, at least {limits.MIN_FRAME_INTERVAL_NS} (30 frames a "
+            'second). Required for "interval", refused for "keyframe".'
+        ),
     )
     keyframe_window_ns: int | None = Field(
         default=None,
-        gt=0,
+        ge=limits.MIN_KEYFRAME_WINDOW_NS,
         description=(
-            f'For "keyframe" only: the span sampled per call, at most {limits.MAX_SAMPLED_FRAMES} '
+            f'For "keyframe" only: the span sampled per call, at least '
+            f"{limits.MIN_KEYFRAME_WINDOW_NS // 1_000_000_000} s, at most {limits.MAX_SAMPLED_FRAMES} "
             f"keyframes each. Defaults to {DEFAULT_KEYFRAME_WINDOW_NS // 1_000_000_000} s."
         ),
     )
