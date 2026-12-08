@@ -12,6 +12,7 @@ envelope runs to a thousand lines per tool.
 """
 
 import json
+import re
 import textwrap
 from collections import Counter
 from pathlib import Path
@@ -23,7 +24,6 @@ from publication.tool_surface import (
     advertised_tools,
     flatten,
 )
-
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 TOOL_API_PATH = REPOSITORY_ROOT / "docs" / "using" / "tool-api.md"
@@ -38,6 +38,16 @@ WIDTH = 100
 #: Shown where a contract field carries no `description`. Deliberately loud: this block is what
 #: another team reads, so a gap has to look like one rather than like a field with nothing to say.
 UNDESCRIBED = "*(undescribed)*"
+
+
+#: A placeholder such as `<name>`, or a versioned reference such as `name@x.y.z`, that is not already
+#: in code spans. Markdown reads the first as an HTML tag and the second as a bare email address;
+#: a code span shows both literally.
+_LITERAL = re.compile(r"(?<![`\w])((?:[a-z]+://[\w/-]*)?<[A-Za-z_]+>|[A-Za-z_]+@x\.y\.z)(?![`\w])")
+
+
+def _literal(text: str) -> str:
+    return _LITERAL.sub(r"`\1`", text)
 
 
 def _wrapped(text: str, *, indent: str = "") -> str:
@@ -63,7 +73,8 @@ def _facts(field: SchemaField) -> str:
 
 
 def _bullet(field: SchemaField) -> str:
-    text = f"- `{field.path}`: {field.description.strip() or UNDESCRIBED} ({_facts(field)})"
+    description = _literal(field.description.strip()) or UNDESCRIBED
+    text = f"- `{field.path}`: {description} ({_facts(field)})"
     return _wrapped(text, indent="  ")
 
 
@@ -107,11 +118,7 @@ def _data_bullets(tool: AdvertisedTool) -> list[str]:
     """The per-tool payload: everything under `data`, which is the answer the tool exists to give."""
     if tool.output_schema is None:
         return []
-    return [
-        _bullet(field)
-        for field in flatten(tool.output_schema, depth=FIELD_DEPTH)
-        if field.path.startswith("data")
-    ]
+    return [_bullet(field) for field in flatten(tool.output_schema, depth=FIELD_DEPTH) if field.path.startswith("data")]
 
 
 def _shared_envelope(per_tool: list[dict[str, str]]) -> dict[str, str]:
@@ -138,8 +145,7 @@ def _shared_envelope(per_tool: list[dict[str, str]]) -> dict[str, str]:
     return {
         path: bullet
         for path, bullet in union.items()
-        if counted[path] > 1
-        and len({paths[path] for paths in populated if path in paths}) == 1
+        if counted[path] > 1 and len({paths[path] for paths in populated if path in paths}) == 1
     }
 
 
@@ -165,15 +171,11 @@ def _shared_section(heading: str, lead: str, shared: dict[str, str], footnote: s
 
 
 def _section(tool: AdvertisedTool, shared_request: set[str], shared_result: set[str]) -> str:
-    own_request = [
-        bullet for path, bullet in _request_bullets(tool).items() if path not in shared_request
-    ]
-    own_result = [
-        bullet for path, bullet in _result_bullets(tool).items() if path not in shared_result
-    ]
-    lines = [f"### `{tool.name}`", "", _wrapped(tool.description), "", "**Pass**", ""]
+    own_request = [bullet for path, bullet in _request_bullets(tool).items() if path not in shared_request]
+    own_result = [bullet for path, bullet in _result_bullets(tool).items() if path not in shared_result]
+    lines = [f"### `{tool.name}`", "", _wrapped(tool.description), "", "#### Pass", ""]
     lines += own_request or ["- Nothing beyond the shared arguments."]
-    lines += ["", "**Get back**", ""]
+    lines += ["", "#### Get back", ""]
     lines += [*_data_bullets(tool), *own_result] or ["- Nothing beyond the shared envelope."]
     return "\n".join(lines)
 
@@ -207,8 +209,6 @@ def replace_section(text: str, body: str) -> str:
     if start < 0 or end < 0 or end < start:
         raise SystemExit(f"markers not found in {TOOL_API_PATH}: {START_MARKER} / {END_MARKER}")
     return f"{text[:start]}{START_MARKER}\n\n{body}\n\n{text[end:]}"
-
-
 
 
 def rewritten(path: Path) -> str:

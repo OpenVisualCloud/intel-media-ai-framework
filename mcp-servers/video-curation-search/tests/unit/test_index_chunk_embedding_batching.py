@@ -7,13 +7,13 @@ or persistence.
 """
 
 import httpx
-
 import vectors
-from search import embeddings as embeddings_module
-from search import search_server
 from fakes import FakeConnection, FakeGateway, fake_acquire, fake_fusion, handler
 
-INDEX_CHUNK = handler(search_server.index_chunk)
+from search import embeddings as embeddings_module
+from search import search_server
+
+index_chunk_tool = handler(search_server.index_chunk)
 
 CONTENT_ID = "d" * 64
 
@@ -35,7 +35,8 @@ async def test_many_bundles_in_one_call_cost_a_bounded_number_of_gateway_round_t
 
     def fake_fuse(bundle):
         return {
-            "content_id": CONTENT_ID, "chunk_id": bundle["at"],
+            "content_id": CONTENT_ID,
+            "chunk_id": bundle["at"],
             "fused_caption": f"caption for {bundle['at']}",
         }
 
@@ -43,9 +44,11 @@ async def test_many_bundles_in_one_call_cost_a_bounded_number_of_gateway_round_t
         written.append({"descriptor": descriptor, "embedding": embedding})
         return 1
 
-    gateway = FakeGateway({
-        "data": [{"index": i, "embedding": vectors.constant()} for i in range(20)],
-    })
+    gateway = FakeGateway(
+        {
+            "data": [{"index": i, "embedding": vectors.constant()} for i in range(20)],
+        }
+    )
 
     monkeypatch.setattr(search_server.db, "acquire", fake_acquire(lambda: connection))
     _without_indexing_records(monkeypatch)
@@ -54,7 +57,7 @@ async def test_many_bundles_in_one_call_cost_a_bounded_number_of_gateway_round_t
     monkeypatch.setattr(embeddings_module.httpx, "AsyncClient", gateway)
 
     bundles = [{"at": f"pts_{i}"} for i in range(20)]
-    result = await INDEX_CHUNK(bundles=bundles, classification="public")
+    result = await index_chunk_tool(bundles=bundles, classification="public")
 
     assert result.indexed == 20
     assert len(written) == 20
@@ -72,7 +75,8 @@ async def test_a_batch_wide_embedding_failure_fails_only_the_bundles_in_that_bat
 
     def fake_fuse(bundle):
         return {
-            "content_id": CONTENT_ID, "chunk_id": bundle["at"],
+            "content_id": CONTENT_ID,
+            "chunk_id": bundle["at"],
             "fused_caption": f"caption for {bundle['at']}",
         }
 
@@ -88,11 +92,11 @@ async def test_a_batch_wide_embedding_failure_fails_only_the_bundles_in_that_bat
     monkeypatch.setattr(search_server, "ingest_chunk", fake_ingest)
     monkeypatch.setattr(embeddings_module.httpx, "AsyncClient", gateway)
 
-    result = await INDEX_CHUNK(bundles=[{"at": "pts_0"}, {"at": "pts_1"}], classification="public")
+    result = await index_chunk_tool(bundles=[{"at": "pts_0"}, {"at": "pts_1"}], classification="public")
 
     assert (result.indexed, result.failed) == (0, 2)
-    assert written == []
-    assert all("embedding failed" in entry.reason for entry in result.results)
+    assert not written
+    assert all("embedding failed" in (entry.reason or "") for entry in result.results)
     assert {entry.reason_code for entry in result.results} == {"embedding_failed"}
 
 
@@ -105,7 +109,8 @@ async def test_an_incomplete_embedding_reply_reports_failures_and_writes_nothing
 
     def fake_fuse(bundle):
         return {
-            "content_id": CONTENT_ID, "chunk_id": bundle["at"],
+            "content_id": CONTENT_ID,
+            "chunk_id": bundle["at"],
             "fused_caption": f"caption for {bundle['at']}",
         }
 
@@ -121,8 +126,8 @@ async def test_an_incomplete_embedding_reply_reports_failures_and_writes_nothing
     monkeypatch.setattr(search_server, "ingest_chunk", fake_ingest)
     monkeypatch.setattr(embeddings_module.httpx, "AsyncClient", gateway)
 
-    result = await INDEX_CHUNK(bundles=[{"at": "pts_0"}, {"at": "pts_1"}], classification="public")
+    result = await index_chunk_tool(bundles=[{"at": "pts_0"}, {"at": "pts_1"}], classification="public")
 
     assert (result.indexed, result.failed) == (0, 2)
-    assert written == []
-    assert all("embedding failed" in r.reason for r in result.results)
+    assert not written
+    assert all("embedding failed" in (r.reason or "") for r in result.results)

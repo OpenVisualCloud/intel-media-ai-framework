@@ -1,3 +1,6 @@
+from pathlib import Path
+from typing import NoReturn
+
 import pytest
 from mcp import Client
 
@@ -6,11 +9,12 @@ from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
 from media_mcp.mcp.server import (
     PROTOCOL_VERSION,
-    InferenceDependencies,
     DetectionDependencies,
+    InferenceDependencies,
     MediaAdapters,
     create_server,
 )
+from media_mcp.pipelines.models import ModelProfileResolver
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
 
@@ -40,35 +44,40 @@ async def test_discover_advertises_2026_07_28() -> None:
 # Registration only constructs each service, so these stubs are never invoked. They fail loudly
 # rather than returning a value, which is what proves listing tools touches no media or model.
 class StubVideoDiscoverer:
-    async def discover(self, *args, **kwargs) -> None:
+    async def discover(self, *args, **kwargs) -> NoReturn:
         raise AssertionError("advertising tools must never discover media")
 
 
 class StubAudioExtractor:
-    async def extract(self, *args, **kwargs) -> None:
+    async def extract(self, *args, **kwargs) -> NoReturn:
         raise AssertionError("advertising tools must never extract audio")
 
 
 class StubFrameSampler:
-    async def sample(self, *args, **kwargs) -> None:
+    async def sample(self, *args, **kwargs) -> NoReturn:
         raise AssertionError("advertising tools must never sample frames")
 
 
 class StubVideoClipper:
-    async def clip(self, *args, **kwargs) -> None:
+    async def clip(self, *args, **kwargs) -> NoReturn:
         raise AssertionError("advertising tools must never clip video")
 
 
 class StubImageDetector:
-    async def detect(self, *args, **kwargs) -> None:
+    async def detect(self, *args, **kwargs) -> NoReturn:
         raise AssertionError("advertising tools must never reach the detector")
 
-    async def crop(self, *args, **kwargs) -> None:
+    async def crop(self, *args, **kwargs) -> NoReturn:
         raise AssertionError("advertising tools must never crop an image")
 
 
-class StubModelProfileResolver:
-    async def resolve(self, profile_id: str, *, profile_version=None) -> None:
+class StubModelProfileResolver(ModelProfileResolver):
+    """A subclass because the server takes the concrete resolver; the paths are never opened."""
+
+    def __init__(self) -> None:
+        super().__init__(manifest_path=Path("unused-manifest.json"), cache_root=Path("unused-cache"))
+
+    async def resolve(self, profile_id: str, *, profile_version: int | None = None) -> NoReturn:
         raise AssertionError("advertising tools must never reach the resolver")
 
 
@@ -258,9 +267,7 @@ async def test_every_advertised_tool_describes_the_request_fields_they_all_share
             # its description — already asserted above. Naming it here rather than skipping any tool
             # with an empty schema keeps a tool that lost its arguments by accident a failure.
             advertised = tool.input_schema.get("properties")
-            assert not advertised, (
-                f"{tool.name} is listed as argument-free but advertises {advertised}"
-            )
+            assert not advertised, f"{tool.name} is listed as argument-free but advertises {advertised}"
             continue
         assert expected, f"{tool.name} advertises none of the shared request fields"
         if "idempotency_key" in described:

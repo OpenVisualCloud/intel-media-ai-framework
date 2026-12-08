@@ -13,6 +13,8 @@ defined once here rather than per tool. Two rules they encode:
   empty result.
 """
 
+# pylint: disable=too-many-lines  # one module so every advertised description is reviewed together
+
 from typing import Annotated, Any, ClassVar, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
@@ -49,8 +51,8 @@ REASON_CODES: tuple[str, ...] = get_args(SkipReasonCode) + get_args(FailReasonCo
 # tsquery. Generous against any real description, and short of a pasted transcript.
 MAX_QUERY_LENGTH = 2000
 
-# Well past the point where the embedding model shortens a text anyway (about 350 words for the default model), so this rejects
-# only text that was never going to be embedded whole.
+# Well past the point where the embedding model shortens a text anyway (about 350 words for the default
+# model), so this rejects only text that was never going to be embedded whole.
 MAX_EMBED_TEXT_LENGTH = 20_000
 
 # The MCP transport refuses a request body over 4 MiB before the handler runs, which fails the whole
@@ -160,7 +162,8 @@ TENANT_DESCRIPTION = (
 )
 ALLOWED_CLASSIFICATIONS_DESCRIPTION = (
     "Which classifications to return: a moment is kept only when its asset's classification is in "
-    "this list. Omit it to get the deployment's default, which is public and internal unless the operator changed it. Confidential "
+    "this list. Omit it to get the deployment's default, which is public and internal unless the "
+    "operator changed it. Confidential "
     "and restricted moments are returned only when this list names them, so pass them only when you "
     "were told the caller may see them. This is a filter on what this server returns, not a check "
     "of who is asking. A moment the filter excludes looks exactly like one that does not exist."
@@ -267,7 +270,8 @@ EMBED_JOB_ID_DESCRIPTION = (
     "unchanged; this server never makes one up. Omit it when you were given none."
 )
 EMBED_TEXT_DESCRIPTION = (
-    "The text to turn into an embedding vector. Text beyond the model's input limit (about 350 words for the default model) is shortened to "
+    "The text to turn into an embedding vector. Text beyond the model's input limit (about 350 words "
+    "for the default model) is shortened to "
     "fit, so pass one moment's or one query's worth of text rather "
     "than a whole document; text far past that limit is rejected outright rather than truncated."
 )
@@ -293,7 +297,7 @@ REINDEX_JOB_ID_DESCRIPTION = (
 )
 REINDEX_LIMIT_DESCRIPTION = (
     "How many rows to process in this call. The work runs synchronously inside the call, so this is "
-    'what keeps it from exceeding the request timeout on a large index. When the result\'s status is '
+    "what keeps it from exceeding the request timeout on a large index. When the result's status is "
     '"running" there is more left: call again to continue.'
 )
 
@@ -408,10 +412,7 @@ class TranscriptSegmentBundle(_BundleBase):
         description="One segment from transcribe_audio's data.segments."
     )
     audio_artifact: upstream.ArtifactRef = Field(
-        description=(
-            "The transcribe_audio result's audio_artifact: the artifact this segment's evidence "
-            "cites."
-        )
+        description=("The transcribe_audio result's audio_artifact: the artifact this segment's evidence cites.")
     )
     execution: upstream.ExternalExecutionLineage = Field(
         description="The execution block of the transcribe_audio result this segment came from."
@@ -432,9 +433,7 @@ Bundle = FrameBundle | EventBundle | TranscriptSegmentBundle
 # thing that bounds the two write tools, which run their work synchronously and report per-item
 # outcomes, so aborting one on a wall clock would throw away the report of what it had already
 # committed. On the read tools they keep a single request's cost predictable.
-QueryArg = Annotated[
-    str, Field(min_length=1, max_length=MAX_QUERY_LENGTH, description=QUERY_DESCRIPTION)
-]
+QueryArg = Annotated[str, Field(min_length=1, max_length=MAX_QUERY_LENGTH, description=QUERY_DESCRIPTION)]
 ContentIdArg = Annotated[str, Field(min_length=1, description=CONTENT_ID_DESCRIPTION)]
 SearchContentIdArg = Annotated[str | None, Field(description=SEARCH_CONTENT_ID_DESCRIPTION)]
 # All three optional because retrieve_evidence takes either chunk_id or from_ns+to_ns; which
@@ -445,9 +444,7 @@ ToNsArg = Annotated[int | None, Field(ge=0, description=TO_NS_DESCRIPTION)]
 WindowLimitArg = Annotated[int | None, Field(ge=1, le=200, description=WINDOW_LIMIT_DESCRIPTION)]
 WindowOffsetArg = Annotated[int | None, Field(ge=0, description=WINDOW_OFFSET_DESCRIPTION)]
 OptionalChunkIdArg = Annotated[str | None, Field(description=OPTIONAL_CHUNK_ID_DESCRIPTION)]
-IndexStateContentIdArg = Annotated[
-    str | None, Field(min_length=1, description=INDEX_STATE_CONTENT_ID_DESCRIPTION)
-]
+IndexStateContentIdArg = Annotated[str | None, Field(min_length=1, description=INDEX_STATE_CONTENT_ID_DESCRIPTION)]
 IndexStateJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=INDEX_STATE_JOB_ID_DESCRIPTION),
@@ -477,12 +474,8 @@ BundlesArg = Annotated[
     list[Annotated[Any, AdvertisedAs(Bundle)]],
     Field(min_length=1, max_length=MAX_BUNDLES_PER_CALL, description=BUNDLES_DESCRIPTION),
 ]
-JobIdArg = Annotated[
-    str | None, Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=JOB_ID_DESCRIPTION)
-]
-IndexClassificationArg = Annotated[
-    Classification, Field(description=INDEX_CLASSIFICATION_DESCRIPTION)
-]
+JobIdArg = Annotated[str | None, Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=JOB_ID_DESCRIPTION)]
+IndexClassificationArg = Annotated[Classification, Field(description=INDEX_CLASSIFICATION_DESCRIPTION)]
 DeleteSourceTypeArg = Annotated[
     Literal["video_frame", "video_event", "transcript_segment"] | None,
     Field(description=DELETE_SOURCE_TYPE_DESCRIPTION),
@@ -491,9 +484,7 @@ DeleteJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=DELETE_JOB_ID_DESCRIPTION),
 ]
-EmbedTextArg = Annotated[
-    str, Field(min_length=1, max_length=MAX_EMBED_TEXT_LENGTH, description=EMBED_TEXT_DESCRIPTION)
-]
+EmbedTextArg = Annotated[str, Field(min_length=1, max_length=MAX_EMBED_TEXT_LENGTH, description=EMBED_TEXT_DESCRIPTION)]
 IncludeVectorArg = Annotated[bool, Field(description=INCLUDE_VECTOR_DESCRIPTION)]
 EmbedJobIdArg = Annotated[
     str | None,
@@ -504,9 +495,7 @@ ReindexJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=REINDEX_JOB_ID_DESCRIPTION),
 ]
-ReindexLimitArg = Annotated[
-    int, Field(ge=1, le=MAX_REINDEX_LIMIT, description=REINDEX_LIMIT_DESCRIPTION)
-]
+ReindexLimitArg = Annotated[int, Field(ge=1, le=MAX_REINDEX_LIMIT, description=REINDEX_LIMIT_DESCRIPTION)]
 
 # Result models exist to publish a real outputSchema: FastMCP derives one from the return
 # annotation, and a bare `dict` publishes `{"type": "object"}`, which names no fields for a model
@@ -540,11 +529,7 @@ class OmitNullFields(BaseModel):
 
     @model_serializer(mode="wrap")
     def _omit_nulls(self, handler):
-        return {
-            key: value
-            for key, value in handler(self).items()
-            if value is not None or key in self.always_present
-        }
+        return {key: value for key, value in handler(self).items() if value is not None or key in self.always_present}
 
 
 SourceType = Literal["video_frame", "video_event", "transcript_segment"]
@@ -559,14 +544,12 @@ class AccessPolicy(BaseModel):
 
     tenant: str = Field(description="The index partition the moment was read from.")
     classification: Classification = Field(
-        description=(
-            "The classification of the asset this moment belongs to, recorded when it was indexed."
-        )
+        description=("The classification of the asset this moment belongs to, recorded when it was indexed.")
     )
     admitted_by: Literal["caller", "default"] = Field(
         description=(
             '"caller" when the allowed_classifications you passed admitted this classification, '
-            "\"default\" when you passed none and the deployment's default list admitted it. Either "
+            '"default" when you passed none and the deployment\'s default list admitted it. Either '
             "way this is a filter on what was returned, not a check of who is asking."
         )
     )
@@ -616,15 +599,13 @@ class Chunk(OmitNullFields):
     )
     end_ns: int | None = Field(
         default=None,
-        description=(
-            "Where this moment ends, in nanoseconds from the start of the asset's timeline, exclusive."
-        ),
+        description=("Where this moment ends, in nanoseconds from the start of the asset's timeline, exclusive."),
     )
     fused_caption: str = Field(
         description=(
             "This moment's searchable text: its frame and region captions plus the labels of any "
             "objects detected in it, fused into one description. This is the text the query was "
-            'matched and reranked against. Speech is not part of it: a spoken line is indexed as '
+            "matched and reranked against. Speech is not part of it: a spoken line is indexed as "
             'its own transcript_segment moment, so pass source_type="transcript_segment" to search '
             "what was said. Captions are one or two factual sentences about what is salient, so an "
             "object present but not salient may appear only as a detected label, and something "
@@ -736,14 +717,10 @@ class Observation(OmitNullFields):
             "a transcript line that overlaps this moment's time span."
         )
     )
-    content: str = Field(
-        description="The text itself, quotable as evidence for a claim about this moment."
-    )
+    content: str = Field(description="The text itself, quotable as evidence for a claim about this moment.")
     confidence: float | None = Field(
         default=None,
-        description=(
-            "The producing model's confidence, when it reported one; null otherwise, never guessed."
-        ),
+        description=("The producing model's confidence, when it reported one; null otherwise, never guessed."),
     )
     start_ns: int | None = Field(
         default=None,
@@ -812,9 +789,7 @@ class Evidence(OmitNullFields):
     always_present: ClassVar[frozenset[str]] = frozenset({"observations"})
 
     content_id: str = Field(
-        description=(
-            "The asset this moment came from, as the media-processing source_id of its source media."
-        )
+        description=("The asset this moment came from, as the media-processing source_id of its source media.")
     )
     chunk_id: str = Field(description="The moment that was resolved, echoed back verbatim.")
     timecode: str | None = Field(
@@ -834,9 +809,7 @@ class Evidence(OmitNullFields):
     )
     end_ns: int | None = Field(
         default=None,
-        description=(
-            "Where this moment ends, in nanoseconds from the start of the asset's timeline, exclusive."
-        ),
+        description=("Where this moment ends, in nanoseconds from the start of the asset's timeline, exclusive."),
     )
     fused_text: str = Field(
         description=(
@@ -920,8 +893,7 @@ class AssetIndexState(BaseModel):
     chunk_id: str | None = Field(
         default=None,
         description=(
-            "The one moment this summary was narrowed to, echoed back, or null when it covers the "
-            "whole asset."
+            "The one moment this summary was narrowed to, echoed back, or null when it covers the whole asset."
         ),
     )
     moment_count: int = Field(
@@ -940,9 +912,7 @@ class AssetIndexState(BaseModel):
             "which is what to check when a search comes back emptier than expected."
         )
     )
-    pending: int = Field(
-        description="How many are waiting for a vector to be built and cannot be found yet."
-    )
+    pending: int = Field(description="How many are waiting for a vector to be built and cannot be found yet.")
     stale: int = Field(
         description=(
             "How many reindex has marked for re-embedding and not yet re-embedded; never counted as "
@@ -983,9 +953,7 @@ class AssetIndexState(BaseModel):
     )
     covered_to_ns: int | None = Field(
         default=None,
-        description=(
-            "End of that covered span in nanoseconds, exclusive. Null when nothing is indexed."
-        ),
+        description=("End of that covered span in nanoseconds, exclusive. Null when nothing is indexed."),
     )
     source_type_counts: dict[str, int] = Field(
         default_factory=dict,
@@ -1027,9 +995,7 @@ class JobSummary(BaseModel):
     )
     last_update_at: str | None = Field(
         default=None,
-        description=(
-            "When the job's indexing records last changed, ISO 8601. Null when calls is zero."
-        ),
+        description=("When the job's indexing records last changed, ISO 8601. Null when calls is zero."),
     )
 
 
@@ -1116,7 +1082,7 @@ class IndexedChunk(OmitNullFields):
     reason: str | None = Field(
         default=None,
         description=(
-            'Why this moment was skipped or failed, in words, beside reason_code. Absent when status '
+            "Why this moment was skipped or failed, in words, beside reason_code. Absent when status "
             'is "indexed", which already says there was nothing to explain.'
         ),
     )
@@ -1130,9 +1096,7 @@ class IndexChunkResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     indexed: int = Field(description="How many moments are now searchable.")
-    skipped: int = Field(
-        description="How many carried no text to embed. Normal in small numbers on sampled frames."
-    )
+    skipped: int = Field(description="How many carried no text to embed. Normal in small numbers on sampled frames.")
     failed: int = Field(
         description=(
             "How many errored while the rest continued. Above zero means the asset is searchable but "
@@ -1143,14 +1107,13 @@ class IndexChunkResult(BaseModel):
         default_factory=list,
         description=(
             "The assets these moments belong to, as their media-processing source_ids - one if "
-            "every bundle came from the same asset, which is what a call is meant to carry. These are the handles to pass to "
+            "every bundle came from the same asset, which is what a call is meant to carry. These are "
+            "the handles to pass to "
             "search, retrieve_evidence and get_index_state from now on. Empty when every bundle "
             "failed before its asset could be identified."
         ),
     )
-    results: list[IndexedChunk] = Field(
-        description="One entry per bundle passed in, in the same order."
-    )
+    results: list[IndexedChunk] = Field(description="One entry per bundle passed in, in the same order.")
 
 
 class DeletedCounts(BaseModel):
@@ -1161,8 +1124,7 @@ class DeletedCounts(BaseModel):
     assets: int = Field(
         ge=0,
         description=(
-            "1 when the asset itself was removed, 0 when it was not found or when only one kind of "
-            "moment was deleted."
+            "1 when the asset itself was removed, 0 when it was not found or when only one kind of moment was deleted."
         ),
     )
     moments: int = Field(ge=0, description="How many moments were removed.")
@@ -1252,9 +1214,7 @@ class ReindexScopeReport(BaseModel):
     )
     job_id: str | None = Field(
         default=None,
-        description=(
-            "The job of the call that opened the run, as that caller gave it; null when it gave none."
-        ),
+        description=("The job of the call that opened the run, as that caller gave it; null when it gave none."),
     )
     status: ReindexStatus | None = Field(
         default=None,

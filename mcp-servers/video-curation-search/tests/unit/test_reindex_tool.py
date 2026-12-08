@@ -4,11 +4,11 @@ because a mapping that drops a field degrades silently into zeros.
 """
 
 import pytest
-
-from search import config, search_server
 from fakes import ConnectionLedger, FakeConnection, handler
 
-REINDEX = handler(search_server.reindex)
+from search import config, search_server
+
+reindex_tool = handler(search_server.reindex)
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def _report(**overrides) -> dict:
 async def test_the_pass_is_published_as_the_run_the_job_and_this_calls_counts(served):
     served(report=_report())
 
-    result = await REINDEX(tenant="acme")
+    result = await reindex_tool(tenant="acme")
 
     report = result.chunks
     assert (report.run_id, report.job_id, report.status) == (7, "job-42", "completed_with_errors")
@@ -56,7 +56,7 @@ async def test_the_pass_is_published_as_the_run_the_job_and_this_calls_counts(se
 async def test_the_report_carries_no_observation_scope(served):
     served(report=_report())
 
-    result = await REINDEX()
+    result = await reindex_tool()
 
     assert set(result.model_dump()) == {"chunks"}
 
@@ -64,7 +64,7 @@ async def test_the_report_carries_no_observation_scope(served):
 async def test_a_run_left_running_is_the_signal_to_call_again(served):
     served(report=_report(status="running", total=500, processed=500, skipped=0, failed=0))
 
-    result = await REINDEX(limit=500)
+    result = await reindex_tool(limit=500)
 
     assert (result.chunks.status, result.chunks.total) == ("running", 500)
 
@@ -74,18 +74,21 @@ async def test_a_pass_that_returns_no_report_reports_zeros_rather_than_failing(s
     validation error here would look like a tool crash."""
     served(report=None)
 
-    result = await REINDEX()
+    result = await reindex_tool()
 
     assert result.chunks.run_id is None and result.chunks.status is None
     assert (
-        result.chunks.total, result.chunks.processed, result.chunks.skipped, result.chunks.failed,
+        result.chunks.total,
+        result.chunks.processed,
+        result.chunks.skipped,
+        result.chunks.failed,
     ) == (0, 0, 0, 0)
 
 
 async def test_the_callers_job_id_is_passed_through_unchanged(served):
     _, calls = served(report=_report())
 
-    await REINDEX(tenant="acme", job_id="  Job/With Spaces  ", limit=50)
+    await reindex_tool(tenant="acme", job_id="  Job/With Spaces  ", limit=50)
 
     assert calls == [{"tenant": "acme", "job_id": "  Job/With Spaces  ", "limit": 50}]
 
@@ -93,7 +96,7 @@ async def test_the_callers_job_id_is_passed_through_unchanged(served):
 async def test_an_omitted_job_id_stays_null_and_is_never_generated(served):
     _, calls = served(report=_report(job_id=None))
 
-    result = await REINDEX()
+    result = await reindex_tool()
 
     assert calls[0]["job_id"] is None
     assert result.chunks.job_id is None
@@ -102,7 +105,7 @@ async def test_an_omitted_job_id_stays_null_and_is_never_generated(served):
 async def test_naming_the_configured_model_explicitly_runs_the_same_pass(served):
     _, calls = served(report=_report())
 
-    await REINDEX(model=config.EMBEDDING_MODEL, tenant="acme", limit=50)
+    await reindex_tool(model=config.EMBEDDING_MODEL, tenant="acme", limit=50)
 
     assert calls == [{"tenant": "acme", "job_id": None, "limit": 50}]
 
@@ -111,13 +114,14 @@ async def test_an_omitted_tenant_is_the_deployments_default_tenant(served, monke
     monkeypatch.setattr(config, "DEFAULT_TENANT", "single-tenant-demo")
     _, calls = served(report=_report())
 
-    await REINDEX()
+    await reindex_tool()
 
     assert calls[0]["tenant"] == "single-tenant-demo"
 
 
 async def test_a_target_model_other_than_the_configured_one_is_rejected_before_the_pass_runs(
-    served, monkeypatch,
+    served,
+    monkeypatch,
 ):
     """Embedding always calls the configured model, so accepting another name would store vectors
     under a namespace and lineage naming a model that never produced them."""
@@ -125,7 +129,7 @@ async def test_a_target_model_other_than_the_configured_one_is_rejected_before_t
     ledger, calls = served(report=_report())
 
     with pytest.raises(ValueError, match="BAAI/bge-small-en-v1.5"):
-        await REINDEX(model="BAAI/bge-small-en-v1.5")
+        await reindex_tool(model="BAAI/bge-small-en-v1.5")
 
     assert calls == []
     assert ledger.checkouts == 0
@@ -137,6 +141,6 @@ async def test_the_tool_holds_no_connection_across_a_re_embedding_pass(served):
     would span every gateway call a whole run makes."""
     ledger, _ = served(report=_report())
 
-    await REINDEX()
+    await reindex_tool()
 
     assert ledger.checkouts == 0

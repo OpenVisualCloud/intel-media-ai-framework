@@ -45,7 +45,8 @@ chains several of these — composing them is the caller's job.
 ask your client for the tool list and believe it. `list_workspace_inputs` and the six deterministic
 media tools are always there. The six model-backed ones each have their own condition:
 `detect_objects` needs a model cache configured, `run_frame_ocr` one holding a text recognition
-profile, and `track_objects` one holding a pose profile and a re-identification profile; `detect_video_events` needs somebody to
+profile, and `track_objects` one holding a pose profile and a re-identification profile;
+`detect_video_events` needs somebody to
 install an analysis profile, and the plain `python -m media_mcp` server installs none, so it does not
 offer that tool at all — [Installing an Analysis Profile](analysis-profiles.md) is how that changes;
 `caption_image` needs an inference endpoint — a base URL and a vision model,
@@ -201,7 +202,7 @@ itself — plus anything else only it returns.
   fail the same way. (boolean, required)
 - `source`: Which bytes this answer is about, as verified rather than as requested. Null when the
   call failed before the source was read. (object | null, required)
-- `source.uri`: The source this result describes, as workspace://inputs/<name>. (string, required)
+- `source.uri`: The source this result describes, as `workspace://inputs/<name>`. (string, required)
 - `source.source_id`: Opaque, stable handle for these exact bytes. **This is the key to correlate
   results across tools**: audio, frames and clips taken from one source all report the same value,
   and it changes when the bytes change. (string, required)
@@ -213,8 +214,8 @@ itself — plus anything else only it returns.
 - `artifacts[].artifact_id`: Stable identifier for this artifact, derived from the source, the tool
   contract version, and the operation's inputs — so the same call over the same bytes names the same
   artifact, and a tool contract bump deliberately names a different one. (string, required)
-- `artifacts[].uri`: Where the bytes are, as workspace://artifacts/<name>, relative to the workspace
-  directory you mounted. No host filesystem path is ever disclosed. (string, required)
+- `artifacts[].uri`: Where the bytes are, as `workspace://artifacts/<name>`, relative to the
+  workspace directory you mounted. No host filesystem path is ever disclosed. (string, required)
 - `artifacts[].media_type`: The IANA media type of the bytes, such as audio/wav, image/jpeg or
   video/mp4. (string, required)
 - `artifacts[].size_bytes`: How many bytes the file holds, for a caller budgeting a read. (integer,
@@ -261,11 +262,11 @@ unchanged — never invent or recompute a checksum. It lists regular files direc
 folder, in name order; dotfiles, sub-folders and symbolic links are left out, and no filesystem path
 appears in the reply.
 
-**Pass**
+#### Pass
 
 - Nothing beyond the shared arguments.
 
-**Get back**
+#### Get back
 
 - `data`: What is addressable in the served workspace, in a stable order.  `truncated` is honest
   rather than decorative: the listing is bounded, so a directory holding more than the bound returns
@@ -277,7 +278,7 @@ appears in the reply.
   later call refused if the server has been restarted onto a different one. (string, required)
 - `data.sources`: Every source you may address, in name order. Empty when the input folder holds no
   usable file, which is an answer rather than a failure. (object[], required)
-- `data.sources[].uri`: Pass this as source.uri, unchanged. It is a workspace://inputs/<name>
+- `data.sources[].uri`: Pass this as source.uri, unchanged. It is a `workspace://inputs/<name>`
   address and never a filesystem path. (string, required)
 - `data.sources[].expected_sha256`: Pass this as source.expected_sha256, unchanged: 64 lowercase
   hexadecimal characters with no sha256: prefix. Never compute your own — an invented digest is
@@ -297,12 +298,12 @@ plus one audio track means two streams both numbered 0. Anything the source does
 back null, never zero and never guessed. It accepts longer sources than the tools that write output
 do, so it is the cheap way to check a duration first.
 
-**Pass**
+#### Pass
 
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
-- `source.uri`: The source file, addressed as workspace://inputs/<name>. A file already placed under
-  the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
+- `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
+  under the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
   reference are all refused with SOURCE_UNAVAILABLE. (string, required)
 - `source.expected_sha256`: The file's SHA-256 as 64 lowercase hexadecimal characters, with no
   sha256: prefix. It is verified before any media is read, and a mismatch is reported as
@@ -312,7 +313,7 @@ do, so it is the cheap way to check a duration first.
 - `execution.timeout_seconds`: Give up after this many seconds and return DEADLINE_EXCEEDED. Capped
   at 30 for a metadata read, which decodes nothing. (integer, optional, default `30`)
 
-**Get back**
+#### Get back
 
 - `data`: What a video source contains, read from the container without decoding a frame. (object |
   null, required)
@@ -354,9 +355,9 @@ do, so it is the cheap way to check a duration first.
 - `execution`: What produced this answer: tool contract version, pipeline, configuration, and
   whether the answer is reproducible. Built before the first possible failure, so even the earliest
   error result carries it. (object, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump
-  stops an older call replaying and renames what it produces. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so
+  a bump stops an older call replaying and renames what it produces. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified the same way.
   (string, required)
 - `execution.reproducibility`: "deterministic" means the same input yields the same output forever.
@@ -373,12 +374,12 @@ Inspect an authorized standalone audio source: container, duration, seekability,
 codec, channels, sample rate, and bitrate. Metadata only — no other tool here accepts a standalone
 audio source, and extract_audio needs an MP4 that also carries H.264 video.
 
-**Pass**
+#### Pass
 
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
-- `source.uri`: The source file, addressed as workspace://inputs/<name>. A file already placed under
-  the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
+- `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
+  under the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
   reference are all refused with SOURCE_UNAVAILABLE. (string, required)
 - `source.expected_sha256`: The file's SHA-256 as 64 lowercase hexadecimal characters, with no
   sha256: prefix. It is verified before any media is read, and a mismatch is reported as
@@ -388,7 +389,7 @@ audio source, and extract_audio needs an MP4 that also carries H.264 video.
 - `execution.timeout_seconds`: Give up after this many seconds and return DEADLINE_EXCEEDED. Capped
   at 30 for a metadata read, which decodes nothing. (integer, optional, default `30`)
 
-**Get back**
+#### Get back
 
 - `data`: What a standalone audio source reports.  There is no `has_audio` counterpart to
   `ProbeVideoData`'s: a source with no audio stream is refused with `NO_AUDIO_STREAM`, so data
@@ -416,9 +417,9 @@ audio source, and extract_audio needs an MP4 that also carries H.264 video.
 - `execution`: What produced this answer: tool contract version, pipeline, configuration, and
   whether the answer is reproducible. Built before the first possible failure, so even the earliest
   error result carries it. (object, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump
-  stops an older call replaying and renames what it produces. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so
+  a bump stops an older call replaying and renames what it produces. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified the same way.
   (string, required)
 - `execution.reproducibility`: "deterministic" means the same input yields the same output forever.
@@ -440,7 +441,7 @@ the whole set and no per-piece record is published. The source must be an MP4 wh
 and whose chosen audio track is AAC at 8 to 48 kHz. An audio-only source is refused: this tool needs
 a video track present even though it ignores it, so call probe_audio for a standalone audio file.
 
-**Pass**
+#### Pass
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
@@ -448,8 +449,8 @@ a video track present even though it ignores it, so call probe_audio for a stand
   valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
-- `source.uri`: The source file, addressed as workspace://inputs/<name>. A file already placed under
-  the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
+- `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
+  under the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
   reference are all refused with SOURCE_UNAVAILABLE. (string, required)
 - `source.expected_sha256`: The file's SHA-256 as 64 lowercase hexadecimal characters, with no
   sha256: prefix. It is verified before any media is read, and a mismatch is reported as
@@ -491,7 +492,7 @@ a video track present even though it ignores it, so call probe_audio for a stand
   without changing this request shape; there is no other value to pass today. ("balanced", optional,
   default `"balanced"`)
 
-**Get back**
+#### Get back
 
 - `data`: What the extracted audio is, and the geometry of the pieces it came back as.  **There is
   no per-piece record here, deliberately.** `artifacts` on the result is the ordered piece list:
@@ -536,9 +537,9 @@ a video track present even though it ignores it, so call probe_audio for a stand
 - `execution`: What produced this answer: tool contract version, pipeline, configuration, and
   whether the answer is reproducible. Built before the first possible failure, so even the earliest
   error result carries it. (object, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump
-  stops an older call replaying and renames what it produces. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so
+  a bump stops an older call replaying and renames what it produces. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified the same way.
   (string, required)
 - `execution.reproducibility`: "deterministic" means the same input yields the same output forever.
@@ -563,7 +564,7 @@ An interval_ns shorter than the gap between real frames lands several requests o
 returns one artifact each with identical bytes. Images are at most 1280x720, never stretched and
 never enlarged, and only stream 0 is supported.
 
-**Pass**
+#### Pass
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
@@ -571,8 +572,8 @@ never enlarged, and only stream 0 is supported.
   valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
-- `source.uri`: The source file, addressed as workspace://inputs/<name>. A file already placed under
-  the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
+- `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
+  under the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
   reference are all refused with SOURCE_UNAVAILABLE. (string, required)
 - `source.expected_sha256`: The file's SHA-256 as 64 lowercase hexadecimal characters, with no
   sha256: prefix. It is verified before any media is read, and a mismatch is reported as
@@ -603,7 +604,7 @@ never enlarged, and only stream 0 is supported.
   without changing this request shape; there is no other value to pass today. ("balanced", optional,
   default `"balanced"`)
 
-**Get back**
+#### Get back
 
 - `data`: The sampled frames, and the sampling that produced them. (object | null, required)
 - `data.requested_source_range`: The range you asked to sample, echoed back. (object, required)
@@ -657,9 +658,9 @@ never enlarged, and only stream 0 is supported.
 - `execution`: What produced this answer: tool contract version, pipeline, configuration, and
   whether the answer is reproducible. Built before the first possible failure, so even the earliest
   error result carries it. (object, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump
-  stops an older call replaying and renames what it produces. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so
+  a bump stops an older call replaying and renames what it produces. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified the same way.
   (string, required)
 - `execution.reproducibility`: "deterministic" means the same input yields the same output forever.
@@ -686,7 +687,7 @@ which moves the start earlier and returns more footage than asked for; frame-exa
 re-encodes. The end can run past the range you asked for too, so never assume the clip sits inside
 it — compare the returned range with yours, and read start_drift_ns for how far the start moved.
 
-**Pass**
+#### Pass
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
@@ -694,8 +695,8 @@ it — compare the returned range with yours, and read start_drift_ns for how fa
   valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
-- `source.uri`: The source file, addressed as workspace://inputs/<name>. A file already placed under
-  the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
+- `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
+  under the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
   reference are all refused with SOURCE_UNAVAILABLE. (string, required)
 - `source.expected_sha256`: The file's SHA-256 as 64 lowercase hexadecimal characters, with no
   sha256: prefix. It is verified before any media is read, and a mismatch is reported as
@@ -722,7 +723,7 @@ it — compare the returned range with yours, and read start_drift_ns for how fa
   without changing this request shape; there is no other value to pass today. ("balanced", optional,
   default `"balanced"`)
 
-**Get back**
+#### Get back
 
 - `data`: What the clip is, and where it really came from.  `start_drift_ns` is signed and is the
   whole honesty of this contract: negative where keyframe alignment moved the start back to an
@@ -761,9 +762,9 @@ it — compare the returned range with yours, and read start_drift_ns for how fa
 - `execution`: What produced this answer: tool contract version, pipeline, configuration, and
   whether the answer is reproducible. Built before the first possible failure, so even the earliest
   error result carries it. (object, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump
-  stops an older call replaying and renames what it produces. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so
+  a bump stops an older call replaying and renames what it produces. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified the same way.
   (string, required)
 - `execution.reproducibility`: "deterministic" means the same input yields the same output forever.
@@ -792,7 +793,7 @@ the whole source with no gap and no overlap, and publication is all or nothing: 
 chunks and a retry redoes the whole video. There is no way to chunk only part of a source — that is
 clip_video.
 
-**Pass**
+#### Pass
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
@@ -800,8 +801,8 @@ clip_video.
   valid, and a UUID is a reasonable choice. (string, required)
 - `source`: Which file a tool should work on, and the exact bytes it must contain. (object,
   required)
-- `source.uri`: The source file, addressed as workspace://inputs/<name>. A file already placed under
-  the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
+- `source.uri`: The source file, addressed as `workspace://inputs/<name>`. A file already placed
+  under the workspace input root; a filesystem path, an http URL, and a workspace://artifacts/...
   reference are all refused with SOURCE_UNAVAILABLE. (string, required)
 - `source.expected_sha256`: The file's SHA-256 as 64 lowercase hexadecimal characters, with no
   sha256: prefix. It is verified before any media is read, and a mismatch is reported as
@@ -827,7 +828,7 @@ clip_video.
   without changing this request shape; there is no other value to pass today. ("balanced", optional,
   default `"balanced"`)
 
-**Get back**
+#### Get back
 
 - `data`: The chunk set, and the two facts that make it usable: coverage and honesty.  **Coverage is
   validated, not promised.** The chunks are ordered, gapless, and non-overlapping — each one's end
@@ -892,9 +893,9 @@ clip_video.
 - `execution`: What produced this answer: tool contract version, pipeline, configuration, and
   whether the answer is reproducible. Built before the first possible failure, so even the earliest
   error result carries it. (object, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so a bump
-  stops an older call replaying and renames what it produces. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay and is hashed into artifact identifiers, so
+  a bump stops an older call replaying and renames what it produces. (string, required)
 - `execution.configuration`: Which server configuration was in force, identified the same way.
   (string, required)
 - `execution.reproducibility`: "deterministic" means the same input yields the same output forever.
@@ -923,7 +924,7 @@ the result; there is no model argument, no prompt, and no speaker labels. A tran
 one response is refused rather than shortened. Optionally publishes a WebVTT sidecar; the inline
 segments stay authoritative.
 
-**Pass**
+#### Pass
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
@@ -934,7 +935,7 @@ segments stay authoritative.
   transcribes what `extract_audio` produced rather than a container it would have to demux itself,
   and an artifact input travels through its own explicitly named channel, because an artifact is
   output only. (object, required)
-- `audio.artifact_uri`: The WAV, as workspace://artifacts/<name>. Copy it unchanged from an
+- `audio.artifact_uri`: The WAV, as `workspace://artifacts/<name>`. Copy it unchanged from an
   extract_audio reply. A workspace://inputs/... URI is refused. (string, required)
 - `audio.expected_sha256`: The artifact's checksum, as sha256: followed by 64 lowercase hexadecimal
   characters. **Note the prefix**: this is copied verbatim from an artifact's own sha256, unlike a
@@ -954,7 +955,7 @@ segments stay authoritative.
   audio duration rather than file size, so set this against the range you extracted. (integer,
   optional, default `120`)
 
-**Get back**
+#### Get back
 
 - `data`: What was said, in the original video's own timeline. (object | null, required)
 - `data.language`: The dominant language the model reported across the whole transcript, exactly as
@@ -992,7 +993,7 @@ segments stay authoritative.
 - `audio_artifact.artifact_id`: Stable identifier for this artifact, derived from the source, the
   tool contract version, and the operation's inputs — so the same call over the same bytes names the
   same artifact, and a tool contract bump deliberately names a different one. (string, required)
-- `audio_artifact.uri`: Where the bytes are, as workspace://artifacts/<name>, relative to the
+- `audio_artifact.uri`: Where the bytes are, as `workspace://artifacts/<name>`, relative to the
   workspace directory you mounted. No host filesystem path is ever disclosed. (string, required)
 - `audio_artifact.media_type`: The IANA media type of the bytes, such as audio/wav, image/jpeg or
   video/mp4. (string, required)
@@ -1022,7 +1023,7 @@ segments stay authoritative.
 - `execution.contract_version`: The version of the **external** contract this reply was validated
   against, which moves independently of tool_contract: our tool version and the shape the endpoint
   answers in are separate facts. (string, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Store this on every
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Store this on every
   row: it scopes idempotency replay and is hashed into artifact identifiers. (string, required)
 - `execution.model`: Which model answered, as the reply named it rather than as the alias we asked
   for, so a gateway routing a capability to a specific model is visible here. (string, required)
@@ -1053,7 +1054,7 @@ whole batch including descriptions already paid for, so batch in the tens rather
 ceiling. The prompt is chosen from an approved profile by alias and no raw prompt text is accepted;
 which model answers is operator configuration and is reported in the result. It publishes nothing.
 
-**Pass**
+#### Pass
 
 - `idempotency_key`: Your own name for one attempt, so that a retry returns the first attempt's
   recorded result instead of doing the work again. Reuse it with the same arguments to retry; reuse
@@ -1061,7 +1062,7 @@ which model answers is operator configuration and is reported in the result. It 
   valid, and a UUID is a reasonable choice. (string, required)
 - `images`: The frame or crop artifacts to describe, 1 to 64, in your order. Every image must come
   from one source: one call answers about one video. (object[], required)
-- `images[].artifact_uri`: The image, as workspace://artifacts/<name>. Copy it unchanged from the
+- `images[].artifact_uri`: The image, as `workspace://artifacts/<name>`. Copy it unchanged from the
   artifact reference a producing call returned, such as a frame from sample_frames. (string,
   required)
 - `images[].expected_sha256`: The artifact's checksum, as sha256: followed by 64 lowercase
@@ -1094,7 +1095,7 @@ which model answers is operator configuration and is reported in the result. It 
   winning. **A deadline loses the whole batch**, including descriptions already paid for, so batch
   in the tens rather than at the ceiling. (integer, optional, default `300`)
 
-**Get back**
+#### Get back
 
 - `data`: The descriptions, per image, in the order they were submitted. (object | null, required)
 - `data.image_count`: How many images were submitted, echoed back. (integer, required)
@@ -1142,8 +1143,9 @@ which model answers is operator configuration and is reported in the result. It 
 - `execution.contract_version`: Which reading of the endpoint's reply produced this, as
   route@revision. **Not the endpoint's own version**, which it does not publish: it names the route
   and the reply shape this server requires, and it moves when those rules change. (string, required)
-- `execution.tool_contract`: The tool and its contract version, as name@x.y.z. Caller-visible rather
-  than bookkeeping: it scopes idempotency replay, and a prompt change bumps it. (string, required)
+- `execution.tool_contract`: The tool and its contract version, as `name@x.y.z`. Caller-visible
+  rather than bookkeeping: it scopes idempotency replay, and a prompt change bumps it. (string,
+  required)
 - `execution.model`: Which model answered, as the reply itself named it rather than the capability
   that was asked for — so a gateway routing to another model is visible here. (string, required)
 - `execution.model_revision`: Which build of that model answered. **Persist this on every vector
@@ -1170,7 +1172,8 @@ which model answers is operator configuration and is reported in the result. It 
 
 The four local-model tools are described by hand below, because none is served by a bare
 `python -m media_mcp`: `detect_objects`, `run_frame_ocr` and `track_objects` need a configured model cache and
-`detect_video_events` needs an installed analysis profile as well. A server without those advertises no schema to read, so nothing
+`detect_video_events` needs an installed analysis profile as well. A server without those
+advertises no schema to read, so nothing
 generates their sections. `transcribe_audio` and `caption_image` are equally absent from a bare server and
 are nonetheless generated above, because the export step configures a placeholder endpoint for them — the
 difference is what the generator can stand up, not what a default deployment offers.
@@ -1298,9 +1301,11 @@ never becomes a digit.
   that is not H.264, a source that is not seekable, or one past 1920x1080 or 60 frames a second is
   `UNSUPPORTED_MEDIA`, and one longer than 15 minutes is `SOURCE_LIMIT_EXCEEDED`. `UNSUPPORTED_MEDIA`
   also covers a region holding no whole pixel once converted, a region too small for the recogniser to
-  read at all (with `text-recognition-v1`, a one-pixel-tall strip four pixels wide or narrower), regions holding more than 67,108,864
+  read at all (with `text-recognition-v1`, a one-pixel-tall strip four pixels wide or narrower),
+  regions holding more than 67,108,864
   pixels between them, a reply over its character bound, a source whose decoded timestamps repeat or go
-  backwards, and a source that cannot be positioned before an instant without losing the frames there. An instant no frame reaches before the source ends is
+  backwards, and a source that cannot be positioned before an instant without losing the frames
+  there. An instant no frame reaches before the source ends is
   `FRAME_NOT_FOUND`.
 - **The profile is checked before the video is read.** An uninstalled identifier or version, or a profile
   that cannot read the requested mode, is `ANALYSIS_PROFILE_UNSUPPORTED` with nothing opened: digits
@@ -1348,7 +1353,8 @@ analysed frame, is a multiple of the stride, each entry holding COCO points 5, 6
 right shoulder, left and right hip) in that order. The points are the model's output with their
 confidences, except that a point placed outside the frame is clamped to the nearest edge, 0 or 1, with
 its confidence unchanged; which to trust is yours to decide. Beside the tracklets: the camera motion
-from each analysed frame to the next, as an affine in the same fractions, or null where it could not be estimated; how many frames were analysed; the range
+from each analysed frame to the next, as an affine in the same fractions, or null where it could
+not be estimated; how many frames were analysed; the range
 they actually span; and a `lineage` block naming both models by the exact weights that ran, and the
 tracker.
 
@@ -1407,7 +1413,8 @@ These can come back from any tool:
 The rest depend on the media or the model: `UNSUPPORTED_MEDIA` for a format or a range a tool cannot
 serve, including a source that `sample_frames`, a `keyframe` `clip_video`, `detect_video_events`,
 `track_objects` or `run_frame_ocr` cannot position before the time you asked for without losing the
-frames there (a B-frame stream reordered by more than two seconds), `NO_VIDEO_STREAM` and `NO_AUDIO_STREAM` for a missing track, `MEDIA_CORRUPT`, `FRAME_NOT_FOUND`,
+frames there (a B-frame stream reordered by more than two seconds), `NO_VIDEO_STREAM` and
+`NO_AUDIO_STREAM` for a missing track, `MEDIA_CORRUPT`, `FRAME_NOT_FOUND`,
 `ARTIFACT_WRITE_FAILED`, `SOURCE_SET_INCONSISTENT`, and `MODEL_PROFILE_UNAVAILABLE` and
 `ANALYSIS_PROFILE_UNSUPPORTED` where a profile is named — the two local-model tools by identifier and
 version, and `caption_image` by prompt alias. `transcribe_audio` and `caption_image` add the four that

@@ -86,19 +86,17 @@ def parse_workspace_uri(uri: str, root: WorkspaceRoot) -> PurePosixPath:
     parsed = urlsplit(uri)
     decoded_path = unquote(parsed.path)
     relative_path = PurePosixPath(decoded_path.removeprefix("/"))
-    if (
-        parsed.scheme != "workspace"
-        or parsed.netloc != root.authority
-        or parsed.query
-        or parsed.fragment
-        or not decoded_path.startswith("/")
+    not_this_root = (
+        parsed.scheme != "workspace" or parsed.netloc != root.authority or bool(parsed.query) or bool(parsed.fragment)
+    )
+    not_a_plain_path = (
+        not decoded_path.startswith("/")
         or not relative_path.parts
         or any(part in {".", ".."} for part in relative_path.parts)
         or "\\" in decoded_path
-    ):
-        raise SourcePolicyError(
-            "SOURCE_UNAVAILABLE", "The requested source is unavailable."
-        )
+    )
+    if not_this_root or not_a_plain_path:
+        raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.")
     return relative_path
 
 
@@ -111,18 +109,12 @@ class WorkspaceSourceResolver:
         root: WorkspaceRoot = INPUT_ROOT,
     ) -> None:
         self._max_source_bytes = max_source_bytes
-        self._staging_root = staging_root or Path(
-            os.environ.get("MEDIA_MCP_SOURCE_STAGING_ROOT", gettempdir())
-        )
+        self._staging_root = staging_root or Path(os.environ.get("MEDIA_MCP_SOURCE_STAGING_ROOT", gettempdir()))
         self._root = root
 
     @asynccontextmanager
-    async def lease(
-        self, context: LocalExecutionContext, source: SourceRef
-    ) -> AsyncIterator[ResolvedSource]:
-        async with self.lease_verified(
-            context, uri=source.uri, expected_sha256=source.expected_sha256
-        ) as resolved:
+    async def lease(self, context: LocalExecutionContext, source: SourceRef) -> AsyncIterator[ResolvedSource]:
+        async with self.lease_verified(context, uri=source.uri, expected_sha256=source.expected_sha256) as resolved:
             yield resolved
 
     @asynccontextmanager
@@ -163,27 +155,19 @@ class WorkspaceSourceResolver:
         source_fd: int | None = None
         finalized = False
         try:
-            staging_root = Path(
-                mkdtemp(prefix="media-mcp-source-", dir=self._staging_root)
-            )
+            staging_root = Path(mkdtemp(prefix="media-mcp-source-", dir=self._staging_root))
             partial_path = staging_root / "source.partial"
             snapshot_path = staging_root / "source.snapshot"
             try:
                 source_fd = self._open_source(input_root, relative_path)
             except FileNotFoundError as error:
-                raise SourcePolicyError(
-                    self._root.missing_code, self._root.missing_message
-                ) from error
+                raise SourcePolicyError(self._root.missing_code, self._root.missing_message) from error
             except OSError as error:
-                raise SourcePolicyError(
-                    "SOURCE_UNAVAILABLE", "The requested source is unavailable."
-                ) from error
+                raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.") from error
 
             source_stat = os.fstat(source_fd)
             if not stat.S_ISREG(source_stat.st_mode):
-                raise SourcePolicyError(
-                    "SOURCE_UNAVAILABLE", "The requested source is unavailable."
-                )
+                raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.")
             if source_stat.st_size > self._max_source_bytes:
                 raise SourcePolicyError(
                     "SOURCE_LIMIT_EXCEEDED",
@@ -204,9 +188,7 @@ class WorkspaceSourceResolver:
                 os.fsync(snapshot_file.fileno())
 
             if checksum != expected_sha256:
-                raise SourcePolicyError(
-                    "SOURCE_CHECKSUM_MISMATCH", "The source checksum does not match."
-                )
+                raise SourcePolicyError("SOURCE_CHECKSUM_MISMATCH", "The source checksum does not match.")
 
             partial_path.chmod(0o400)
             partial_path.replace(snapshot_path)
@@ -217,21 +199,15 @@ class WorkspaceSourceResolver:
                 size_bytes=size_bytes,
                 sha256=checksum,
             )
-        except SourcePolicyError:
-            raise
         except OSError as error:
-            raise SourcePolicyError(
-                "SOURCE_UNAVAILABLE", "The requested source is unavailable."
-            ) from error
+            raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.") from error
         finally:
             if source_fd is not None:
                 os.close(source_fd)
             if staging_root is not None and not finalized:
                 self._remove_snapshot(staging_root)
 
-    def _staging_writer(
-        self, snapshot_file: BinaryIO
-    ) -> Callable[[bytes, int], None]:
+    def _staging_writer(self, snapshot_file: BinaryIO) -> Callable[[bytes, int], None]:
         """Enforce the size ceiling on the running total, then stage the chunk."""
 
         def write_chunk(chunk: bytes, size_bytes: int) -> None:

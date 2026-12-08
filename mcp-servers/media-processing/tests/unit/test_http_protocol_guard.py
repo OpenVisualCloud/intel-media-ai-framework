@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import json
 
+import anyio
+import pytest
+
 from media_mcp.mcp.http import (
     MAX_INSPECTED_BODY_BYTES,
     PROTOCOL_VERSION_HEADER,
@@ -16,8 +19,6 @@ from media_mcp.mcp.http import (
     carries_modern_envelope,
     request_id,
 )
-import anyio
-import pytest
 
 MODERN = "2026-07-28"
 META_KEY = "io.modelcontextprotocol/protocolVersion"
@@ -135,9 +136,7 @@ def _status(sent: list[dict]) -> int:
 
 
 def _body(sent: list[dict]) -> dict:
-    payload = b"".join(
-        message.get("body", b"") for message in sent if message["type"].endswith("body")
-    )
+    payload = b"".join(message.get("body", b"") for message in sent if message["type"].endswith("body"))
     return json.loads(payload)
 
 

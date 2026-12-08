@@ -26,11 +26,12 @@ cancellation signal both live on it.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, MutableMapping
 from dataclasses import dataclass
-import json
 from typing import Any
 
+import uvicorn
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import HEADER_MISMATCH, PROTOCOL_VERSION_META_KEY
@@ -46,8 +47,7 @@ PROTOCOL_VERSION_HEADER = "mcp-protocol-version"
 #: anything past this is not a body worth inspecting, and is passed through for the SDK to refuse.
 MAX_INSPECTED_BODY_BYTES = 65536
 _MISSING_VERSION_HEADER_MESSAGE = (
-    f"{PROTOCOL_VERSION_HEADER} header is required for a request carrying the "
-    f"{PROTOCOL_VERSION_META_KEY} envelope"
+    f"{PROTOCOL_VERSION_HEADER} header is required for a request carrying the {PROTOCOL_VERSION_META_KEY} envelope"
 )
 
 Scope = MutableMapping[str, Any]
@@ -128,10 +128,7 @@ class ProtocolVersionGuard:
             return False
         if scope.get("path") != self._path:
             return False
-        return not any(
-            name.lower() == PROTOCOL_VERSION_HEADER.encode()
-            for name, _ in scope.get("headers", ())
-        )
+        return not any(name.lower() == PROTOCOL_VERSION_HEADER.encode() for name, _ in scope.get("headers", ()))
 
 
 async def _read_ahead(receive: Receive) -> _BufferedBody:
@@ -237,8 +234,6 @@ def serve(server: MCPServer, transport: HttpTransport) -> None:
     Uvicorn is driven directly rather than through `MCPServer.run`, because that helper builds its
     own app and so cannot be handed the wrapped one.
     """
-    import uvicorn
-
     uvicorn.Server(
         uvicorn.Config(
             http_app(server, transport),

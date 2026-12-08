@@ -3,7 +3,8 @@ from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
+from pydantic.config import JsonDict
+from pydantic.types import JsonValue
 
 #: Descriptions for the request fields every tool shares. They reach the advertised JSON Schema, which
 #: is the only thing an agent calling these tools can read: a bare field name and type cannot say where
@@ -72,7 +73,6 @@ class SourceClassification(StrEnum):
     RESTRICTED = "restricted"
 
 
-
 _RESULT_STATE_PRESENCE: dict[ApplicationStatus, tuple[bool, bool]] = {
     "ok": (True, False),
     "partial": (True, True),
@@ -85,26 +85,18 @@ class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def _add_result_state_json_schema(schema: dict[str, object]) -> None:
-    alternatives: list[dict[str, object]] = []
+def _add_result_state_json_schema(schema: JsonDict) -> None:
+    alternatives: list[JsonValue] = []
     for status, (requires_data, requires_error) in _RESULT_STATE_PRESENCE.items():
-        required = ["status", "data"]
+        required: list[JsonValue] = ["status", "data"]
         if requires_error:
             required.append("error")
         alternatives.append(
             {
                 "properties": {
                     "status": {"const": status},
-                    "data": (
-                        {"not": {"type": "null"}}
-                        if requires_data
-                        else {"type": "null"}
-                    ),
-                    "error": (
-                        {"not": {"type": "null"}}
-                        if requires_error
-                        else {"type": "null"}
-                    ),
+                    "data": ({"not": {"type": "null"}} if requires_data else {"type": "null"}),
+                    "error": ({"not": {"type": "null"}} if requires_error else {"type": "null"}),
                 },
                 "required": required,
             }
@@ -119,7 +111,7 @@ class ResultContractModel(ContractModel):
 def external_response_json_schema(
     *output_fields: str,
     empty_when_absent: tuple[str, ...] = (),
-) -> Callable[[dict[str, object]], None]:
+) -> Callable[[JsonDict], None]:
     """Emit the status-to-presence rule of an assumed external response into its schema.
 
     Without this the rule lives only in a `model_validator`, so a reader of the published document
@@ -128,29 +120,26 @@ def external_response_json_schema(
     contracts exist to make impossible, and a rule only Python enforces does not make it so.
     """
 
-    def add(schema: dict[str, object]) -> None:
-        alternatives: list[dict[str, object]] = []
+    def add(schema: JsonDict) -> None:
+        alternatives: list[JsonValue] = []
         for status, payload_present in (
             ("ok", True),
             ("cancelled", False),
             ("error", False),
         ):
-            properties: dict[str, object] = {"status": {"const": status}}
+            properties: JsonDict = {"status": {"const": status}}
             for field in output_fields:
-                properties[field] = (
-                    {"not": {"type": "null"}} if payload_present else {"type": "null"}
-                )
+                properties[field] = {"not": {"type": "null"}} if payload_present else {"type": "null"}
             for field in empty_when_absent:
                 # A list-valued payload is *emptied* rather than nulled when there is no output,
                 # so "no segments" needs `maxItems`, not a null check.
                 properties[field] = {} if payload_present else {"maxItems": 0}
-            properties["error"] = (
-                {"type": "null"} if status != "error" else {"not": {"type": "null"}}
-            )
+            properties["error"] = {"type": "null"} if status != "error" else {"not": {"type": "null"}}
             # `error` is *required* only on the error branch. Requiring non-null is vacuous when
             # the key is absent, which let the document accept an error carrying no error — but
             # requiring it on the cancelled branch too would demand an explicit `"error": null`,
             # which the models do not, and omitting a null-valued optional field is ordinary JSON.
+            required: list[JsonValue]
             if payload_present:
                 required = ["status", *output_fields]
             elif status == "error":
@@ -166,8 +155,8 @@ def external_response_json_schema(
 def discriminated_requirements_json_schema(
     *,
     field: str,
-    requirements: Mapping[str, Mapping[str, object]],
-) -> Callable[[dict[str, object]], None]:
+    requirements: Mapping[str, Mapping[str, JsonDict]],
+) -> Callable[[JsonDict], None]:
     """Emit per-value list-arity rules for a discriminated model into its schema.
 
     Conditional requirements *are* expressible in JSON Schema, through `if`/`then`, and so are their
@@ -179,17 +168,13 @@ def discriminated_requirements_json_schema(
     `{"failed": {"refusal_reasons": {"minItems": 1}}}`.
     """
 
-    def add(schema: dict[str, object]) -> None:
+    def add(schema: JsonDict) -> None:
         schema["allOf"] = [
             {
                 "if": {"properties": {field: {"const": value}}, "required": [field]},
                 "then": {
                     "properties": dict(constraints),
-                    "required": [
-                        name
-                        for name, rule in constraints.items()
-                        if rule.get("minItems")
-                    ],
+                    "required": [name for name, rule in constraints.items() if rule.get("minItems")],
                 },
             }
             for value, constraints in requirements.items()
@@ -272,9 +257,7 @@ class SourceIdentity(ContractModel):
 class ExecutionMetrics(ContractModel):
     """What the run cost. For your logs rather than your logic."""
 
-    elapsed_ns: int = Field(
-        ge=0, description="Wall-clock time the operation took, in nanoseconds."
-    )
+    elapsed_ns: int = Field(ge=0, description="Wall-clock time the operation took, in nanoseconds.")
 
 
 class ExecutionRef(ContractModel):
@@ -287,12 +270,8 @@ class ExecutionRef(ContractModel):
             "a bump stops an older call replaying and renames what it produces."
         )
     )
-    pipeline: str = Field(
-        description="Which internal pipeline ran, identified for support rather than for branching."
-    )
-    configuration: str = Field(
-        description="Which server configuration was in force, identified the same way."
-    )
+    pipeline: str = Field(description="Which internal pipeline ran, identified for support rather than for branching.")
+    configuration: str = Field(description="Which server configuration was in force, identified the same way.")
     reproducibility: Literal["deterministic", "model_bound"] = Field(
         description=(
             '"deterministic" means the same input yields the same output forever. "model_bound" '
@@ -320,6 +299,7 @@ class ExternalServiceLineage(ContractModel):
     tool_contract: str = Field(min_length=1)
     service: str = Field(min_length=1)
     service_revision: str = Field(min_length=1)
+
 
 #: The envelope every result carries, as annotated types rather than as description strings.
 #: Pydantic does not inherit field metadata onto a field a subclass redeclares, and every result
