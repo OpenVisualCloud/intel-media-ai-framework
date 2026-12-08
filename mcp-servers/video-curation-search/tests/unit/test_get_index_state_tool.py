@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 import pytest
 from fakes import FakeConnection, fake_acquire, handler
+from fastmcp.exceptions import ToolError
 
 from search import config, search_server
 from search import search as search_module
@@ -332,7 +333,7 @@ async def test_an_address_that_cannot_mean_anything_is_rejected_before_connectin
 
     monkeypatch.setattr(search_server.db, "acquire", must_not_connect)
 
-    with pytest.raises(ValueError, match=expected):
+    with pytest.raises(ToolError, match=expected):
         await index_state(**arguments)
 
 

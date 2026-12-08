@@ -28,7 +28,7 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from . import config
-from .contracts import BUNDLE_VARIANTS, MAX_BUNDLE_BYTES
+from .contracts import BUNDLE_VARIANTS, INT64_MAX, MAX_BUNDLE_BYTES
 from .lineage import caption_model_lineage, normalize_sha256
 
 _MAX_REPORTED_ERRORS = 3
@@ -154,7 +154,23 @@ def _labelled_sections(*sections: tuple[str, str | None]) -> str:
 
 def encoded_size(bundle) -> int:
     """Bytes of the bundle as compact UTF-8 JSON, the encoding an MCP client sends."""
-    return len(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    try:
+        return len(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    except UnicodeEncodeError:
+        # A lone surrogate has no UTF-8 encoding, and the codec's own message quotes where it is.
+        raise ValueError("bundle contains a lone UTF-16 surrogate, which is not valid text") from None
+
+
+def _contains_nul(value) -> bool:
+    """Whether any string in the bundle, a key included, holds U+0000, which a Postgres text column
+    cannot store."""
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_contains_nul(key) or _contains_nul(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_contains_nul(item) for item in value)
+    return False
 
 
 def require_within_size(bundle) -> None:
@@ -188,6 +204,8 @@ def prepare_bundle(bundle) -> PreparedBundle:
     """Validate a bundle and derive its moment's key. Every outcome decided after this names the
     moment; one raised here cannot."""
     require_within_size(bundle)
+    if _contains_nul(bundle):
+        raise ValueError("bundle must not contain a NUL (U+0000) character")
     kind, validated = validate_bundle(bundle)
     content_id = validated["source"]["source_id"]
     return PreparedBundle(kind, validated, content_id, _chunk_id(kind, validated))
@@ -211,6 +229,8 @@ def _require_valid_span(start_ns: int, end_ns: int, source: dict) -> None:
     reported as an upstream failure the caller would pay to retry."""
     if end_ns <= start_ns:
         raise ValueError(f"empty or negative time span: start_ns={start_ns} >= end_ns={end_ns}")
+    if end_ns > INT64_MAX:
+        raise ValueError(f"end_ns={end_ns} is beyond the largest time this index stores ({INT64_MAX})")
     require_within_duration(end_ns, source["duration_ns"])
 
 

@@ -21,6 +21,7 @@ from decimal import Decimal
 import pytest
 import vectors
 from fakes import ConnectionLedger, FakeConnection, handler, time_span
+from fastmcp.exceptions import ToolError
 from psycopg_pool import PoolTimeout
 
 from search import search_server
@@ -282,14 +283,14 @@ async def test_an_unreranked_moment_still_says_so_with_an_explicit_null(served):
 async def test_search_rejects_from_ns_without_to_ns(served):
     served([])
 
-    with pytest.raises(ValueError, match="from_ns and to_ns"):
+    with pytest.raises(ToolError, match="from_ns and to_ns"):
         await SEARCH(query="a painting", from_ns=1_000_000_000)
 
 
 async def test_search_rejects_to_ns_without_from_ns(served):
     served([])
 
-    with pytest.raises(ValueError, match="from_ns and to_ns"):
+    with pytest.raises(ToolError, match="from_ns and to_ns"):
         await SEARCH(query="a painting", to_ns=2_000_000_000)
 
 
@@ -662,7 +663,7 @@ async def test_a_search_that_outlives_its_budget_fails_with_the_bound_it_exceede
     monkeypatch.setattr(search_server.config, "SEARCH_BUDGET_S", 0.05)
     monkeypatch.setattr(search_server, "retrieve_candidates", never_finishes)
 
-    with pytest.raises(TimeoutError, match=r"search did not complete within its 0.05s budget"):
+    with pytest.raises(ToolError, match=r"search did not complete within its 0.05s budget"):
         await SEARCH(query="a painting")
 
 
@@ -671,13 +672,13 @@ async def test_a_dependencys_own_timeout_message_survives_the_budget(served, mon
     knows which step it was, and replacing that with "search took too long" would throw away the
     only part of the failure worth reading."""
 
-    async def embedding_budget_spent(text, is_query=False):
-        raise TimeoutError("the embedding budget was spent shrinking an oversized text")
+    async def retrieval_budget_spent(conn, query_trace, **kwargs):
+        raise TimeoutError("the retrieval budget was spent on the dense leg")
 
     served([])
-    monkeypatch.setattr(search_server, "generate_embedding", embedding_budget_spent)
+    monkeypatch.setattr(search_server, "retrieve_candidates", retrieval_budget_spent)
 
-    with pytest.raises(TimeoutError, match="the embedding budget was spent"):
+    with pytest.raises(TimeoutError, match="the retrieval budget was spent"):
         await SEARCH(query="a painting")
 
 

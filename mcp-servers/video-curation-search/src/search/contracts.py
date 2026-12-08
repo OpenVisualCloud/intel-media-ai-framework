@@ -17,7 +17,14 @@ defined once here rather than per tool. Two rules they encode:
 
 from typing import Annotated, Any, ClassVar, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_serializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    model_serializer,
+)
 
 from . import upstream
 
@@ -429,39 +436,64 @@ Bundle = FrameBundle | EventBundle | TranscriptSegmentBundle
 # The advertised input schema is derived from the handler signature, so a description has to be
 # attached to the parameter; one on a result model never reaches a caller.
 
+# What Postgres refuses, refused here instead. A value the database would reject only fails after
+# the call has paid for an embedding and a connection, and then as the driver's own message, so the
+# argument contract states these limits and the call fails before any of that.
+INT64_MAX = 2**63 - 1
+
+
+def _reject_nul(value: str | None) -> str | None:
+    """A text column cannot hold U+0000, so a string carrying one never reaches a statement."""
+    if value is not None and "\x00" in value:
+        raise ValueError("must not contain a NUL (U+0000) character")
+    return value
+
+
+NO_NUL = AfterValidator(_reject_nul)
+
 # Upper bounds on every argument that decides how much work one call performs. They are the only
 # thing that bounds the two write tools, which run their work synchronously and report per-item
 # outcomes, so aborting one on a wall clock would throw away the report of what it had already
 # committed. On the read tools they keep a single request's cost predictable.
-QueryArg = Annotated[str, Field(min_length=1, max_length=MAX_QUERY_LENGTH, description=QUERY_DESCRIPTION)]
-ContentIdArg = Annotated[str, Field(min_length=1, description=CONTENT_ID_DESCRIPTION)]
-SearchContentIdArg = Annotated[str | None, Field(description=SEARCH_CONTENT_ID_DESCRIPTION)]
+QueryArg = Annotated[
+    str,
+    Field(min_length=1, max_length=MAX_QUERY_LENGTH, description=QUERY_DESCRIPTION),
+    NO_NUL,
+]
+ContentIdArg = Annotated[str, Field(min_length=1, description=CONTENT_ID_DESCRIPTION), NO_NUL]
+SearchContentIdArg = Annotated[str | None, Field(description=SEARCH_CONTENT_ID_DESCRIPTION), NO_NUL]
 # All three optional because retrieve_evidence takes either chunk_id or from_ns+to_ns; which
 # combination is legal is enforced in the handler, since a schema cannot express "exactly one of".
-EvidenceChunkIdArg = Annotated[str | None, Field(description=EVIDENCE_CHUNK_ID_DESCRIPTION)]
-FromNsArg = Annotated[int | None, Field(ge=0, description=FROM_NS_DESCRIPTION)]
-ToNsArg = Annotated[int | None, Field(ge=0, description=TO_NS_DESCRIPTION)]
+EvidenceChunkIdArg = Annotated[str | None, Field(description=EVIDENCE_CHUNK_ID_DESCRIPTION), NO_NUL]
+FromNsArg = Annotated[int | None, Field(ge=0, le=INT64_MAX, description=FROM_NS_DESCRIPTION)]
+ToNsArg = Annotated[int | None, Field(ge=0, le=INT64_MAX, description=TO_NS_DESCRIPTION)]
 WindowLimitArg = Annotated[int | None, Field(ge=1, le=200, description=WINDOW_LIMIT_DESCRIPTION)]
-WindowOffsetArg = Annotated[int | None, Field(ge=0, description=WINDOW_OFFSET_DESCRIPTION)]
-OptionalChunkIdArg = Annotated[str | None, Field(description=OPTIONAL_CHUNK_ID_DESCRIPTION)]
-IndexStateContentIdArg = Annotated[str | None, Field(min_length=1, description=INDEX_STATE_CONTENT_ID_DESCRIPTION)]
+WindowOffsetArg = Annotated[int | None, Field(ge=0, le=INT64_MAX, description=WINDOW_OFFSET_DESCRIPTION)]
+OptionalChunkIdArg = Annotated[str | None, Field(description=OPTIONAL_CHUNK_ID_DESCRIPTION), NO_NUL]
+IndexStateContentIdArg = Annotated[
+    str | None,
+    Field(min_length=1, description=INDEX_STATE_CONTENT_ID_DESCRIPTION),
+    NO_NUL,
+]
 IndexStateJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=INDEX_STATE_JOB_ID_DESCRIPTION),
+    NO_NUL,
 ]
 ReadJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=READ_JOB_ID_DESCRIPTION),
+    NO_NUL,
 ]
-TenantArg = Annotated[str | None, Field(min_length=1, description=TENANT_DESCRIPTION)]
+TenantArg = Annotated[str | None, Field(min_length=1, description=TENANT_DESCRIPTION), NO_NUL]
 AllowedClassificationsArg = Annotated[
     list[Classification] | None,
     Field(min_length=1, description=ALLOWED_CLASSIFICATIONS_DESCRIPTION),
 ]
 TopNArg = Annotated[int, Field(ge=1, le=100, description=TOP_N_DESCRIPTION)]
 StrategyArg = Annotated[Literal["dense", "hybrid"], Field(description=STRATEGY_DESCRIPTION)]
-SearchFromNsArg = Annotated[int | None, Field(ge=0, description=SEARCH_FROM_NS_DESCRIPTION)]
-SearchToNsArg = Annotated[int | None, Field(ge=0, description=SEARCH_TO_NS_DESCRIPTION)]
+SearchFromNsArg = Annotated[int | None, Field(ge=0, le=INT64_MAX, description=SEARCH_FROM_NS_DESCRIPTION)]
+SearchToNsArg = Annotated[int | None, Field(ge=0, le=INT64_MAX, description=SEARCH_TO_NS_DESCRIPTION)]
 SourceTypeArg = Annotated[
     Literal["video_frame", "video_event", "transcript_segment"] | None,
     Field(description=SOURCE_TYPE_DESCRIPTION),
@@ -474,7 +506,11 @@ BundlesArg = Annotated[
     list[Annotated[Any, AdvertisedAs(Bundle)]],
     Field(min_length=1, max_length=MAX_BUNDLES_PER_CALL, description=BUNDLES_DESCRIPTION),
 ]
-JobIdArg = Annotated[str | None, Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=JOB_ID_DESCRIPTION)]
+JobIdArg = Annotated[
+    str | None,
+    Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=JOB_ID_DESCRIPTION),
+    NO_NUL,
+]
 IndexClassificationArg = Annotated[Classification, Field(description=INDEX_CLASSIFICATION_DESCRIPTION)]
 DeleteSourceTypeArg = Annotated[
     Literal["video_frame", "video_event", "transcript_segment"] | None,
@@ -483,17 +519,20 @@ DeleteSourceTypeArg = Annotated[
 DeleteJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=DELETE_JOB_ID_DESCRIPTION),
+    NO_NUL,
 ]
 EmbedTextArg = Annotated[str, Field(min_length=1, max_length=MAX_EMBED_TEXT_LENGTH, description=EMBED_TEXT_DESCRIPTION)]
 IncludeVectorArg = Annotated[bool, Field(description=INCLUDE_VECTOR_DESCRIPTION)]
 EmbedJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=EMBED_JOB_ID_DESCRIPTION),
+    NO_NUL,
 ]
 ReindexModelArg = Annotated[str | None, Field(description=REINDEX_MODEL_DESCRIPTION)]
 ReindexJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=REINDEX_JOB_ID_DESCRIPTION),
+    NO_NUL,
 ]
 ReindexLimitArg = Annotated[int, Field(ge=1, le=MAX_REINDEX_LIMIT, description=REINDEX_LIMIT_DESCRIPTION)]
 

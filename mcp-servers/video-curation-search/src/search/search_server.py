@@ -41,7 +41,10 @@ from typing import Any, cast
 
 import psycopg
 from fastmcp import FastMCP
+from fastmcp.exceptions import FastMCPError, ToolError, ValidationError
+from fastmcp.server.middleware import Middleware
 from mcp.types import ToolAnnotations
+from pydantic import ValidationError as PydanticValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -100,7 +103,13 @@ from .ingest import ingest_chunk
 from .reindex import queue_reindex
 from .retrieve import DEFAULT_WINDOW_LIMIT, resolve_moment, resolve_range
 from .search import get_index_state as _get_index_state
-from .search import job_assets, job_summary, new_trace, rank_candidates, retrieve_candidates
+from .search import (
+    job_assets,
+    job_summary,
+    new_trace,
+    rank_candidates,
+    retrieve_candidates,
+)
 from .trace import RecordNotWritten, log_read, log_search
 
 logger = logging.getLogger(__name__)
@@ -184,10 +193,74 @@ def _classifications_or_default(allowed: Sequence[str] | None) -> tuple[list[str
     return list(dict.fromkeys(allowed)), "caller"
 
 
+_MAX_ARGUMENT_ERRORS = 5
+
+
+def _argument_failure(exc: ValidationError) -> ToolError:
+    """The argument-validation failure the SDK reports, cut down to which argument failed and why.
+
+    The SDK's own text is pydantic's: it echoes every rejected value back and ends in a link to
+    pydantic's documentation, which says nothing the field path and the reason do not, and repeats
+    whatever the caller sent. A failure whose cause is not pydantic's is passed on as the SDK
+    worded it."""
+    cause = exc.__cause__
+    if not isinstance(cause, PydanticValidationError):
+        return ToolError(str(exc))
+    errors = cause.errors(include_url=False, include_input=False, include_context=False)
+    shown = [f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in errors[:_MAX_ARGUMENT_ERRORS]]
+    more = len(errors) - _MAX_ARGUMENT_ERRORS
+    noun = "validation error" if len(errors) == 1 else "validation errors"
+    return ToolError(
+        f"{len(errors)} argument {noun}: " + "; ".join(shown) + (f" (and {more} more)" if more > 0 else "")
+    )
+
+
+class _CallerFacingErrors(Middleware):
+    """What a failed tool call turns into before the SDK reports it.
+
+    A ToolError is a refusal this server chose to make, and its message is the one the caller acts
+    on. Any other exception is a failure nobody foresaw (a database or gateway error, a bug): the
+    SDK reports it as a fixed message because the server hides error details, so the detail is written
+    to the log here, where the operator reads it, and never to the caller."""
+
+    async def on_call_tool(self, context, call_next):
+        try:
+            return await call_next(context)
+        except ValidationError as exc:
+            raise _argument_failure(exc) from None
+        except FastMCPError:
+            raise
+        except Exception:
+            logger.exception("tool %s failed", context.message.name)
+            raise
+
+
 # Masked: an exception the code did not raise for the caller (a database, gateway or library error) is
 # reported by tool name only, since its text can name hosts, tables or values. Errors meant for the
-# caller are ToolErrors (errors.py, RecordNotWritten) and argument validation errors, which pass as is.
-mcp = FastMCP("Video Curation", instructions=INSTRUCTIONS, mask_error_details=True)
+# caller are ToolErrors (errors.py, RecordNotWritten), which pass as is; _CallerFacingErrors logs the
+# masked ones and cuts argument validation errors down to the field and the reason.
+mcp = FastMCP("Video Curation", instructions=INSTRUCTIONS, mask_error_details=True, middleware=[_CallerFacingErrors()])
+
+
+def _require_ordered_window(from_ns: int | None, to_ns: int | None) -> None:
+    """A reversed window is an error to Postgres (an int8range cannot end before it starts), so it
+    is refused here, before anything is embedded. Equal bounds are an empty window, which Postgres
+    accepts and which simply matches nothing."""
+    if from_ns is not None and to_ns is not None and from_ns > to_ns:
+        raise InvalidRequest("from_ns must not be greater than to_ns: the window is [from_ns, to_ns)")
+
+
+@asynccontextmanager
+async def _embedding_call(tool: str) -> AsyncGenerator[None, None]:
+    """Report a failed embedding request as a fixed message. What the gateway or the HTTP client
+    said names the deployment's internal URL, so it goes to the log and not to the caller."""
+    try:
+        yield
+    except Exception:
+        logger.exception("%s: the embedding request failed", tool)
+        raise ToolError(
+            "the embedding service could not embed the text; retry later, and report it if it persists"
+        ) from None
 
 
 @asynccontextmanager
@@ -353,6 +426,7 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
     """
     if (from_ns is None) != (to_ns is None):
         raise InvalidRequest("pass both from_ns and to_ns to narrow by time, or neither")
+    _require_ordered_window(from_ns, to_ns)
     tenant = _tenant_or_default(tenant)
     classifications, classification_filter_source = _classifications_or_default(allowed_classifications)
 
@@ -360,7 +434,8 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
     # model-gateway calls run with no connection checked out, so a query occupies a connection for
     # its own database work and nothing else. The two checkouts are sequential and never overlap.
     async with _budget(config.SEARCH_BUDGET_S, "search"):
-        embedding = await generate_embedding(query, is_query=True)
+        async with _embedding_call("search"):
+            embedding = await generate_embedding(query, is_query=True)
 
         trace = new_trace(top_n)
         async with db.acquire() as conn:
@@ -533,6 +608,7 @@ async def retrieve_evidence(  # pylint: disable=too-many-arguments,too-many-posi
         )
     if by_window and (from_ns is None or to_ns is None):
         raise InvalidRequest("time-window mode needs both from_ns and to_ns")
+    _require_ordered_window(from_ns, to_ns)
     # Paging arguments belong to the mode that returns more than one row. Ignoring them beside a
     # chunk_id would answer as if they had been applied.
     if by_key and (limit is not None or offset is not None):
@@ -799,6 +875,8 @@ async def index_chunk(
             # pylint: disable-next=broad-exception-caught
             except Exception as exc:  # noqa: BLE001 - one moment's failure must not lose the others
                 await conn.rollback()
+                # The two refusals the write path decides on carry a message written for the caller. Anything
+                # else is the database's own text, which names hosts, roles and constraints.
                 if isinstance(exc, BundleRejected):
                     reason_code, reason = exc.reason_code, str(exc)
                 elif isinstance(exc, sw.ClassificationMismatch):
@@ -943,7 +1021,8 @@ async def create_text_embedding(
     """
     tenant = _tenant_or_default(tenant)
     async with _budget(config.CREATE_TEXT_EMBEDDING_BUDGET_S, "create_text_embedding"):
-        embedding, truncated = await generate_embedding_reporting_truncation(text)
+        async with _embedding_call("create_text_embedding"):
+            embedding, truncated = await generate_embedding_reporting_truncation(text)
     async with db.acquire() as conn:
         await _record_read(
             conn,
