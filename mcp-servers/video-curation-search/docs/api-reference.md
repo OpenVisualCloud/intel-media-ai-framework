@@ -337,7 +337,7 @@ findable.
 | Reranker unreachable, malformed (not JSON, or not exactly one finite score per candidate), or just too slow | The search still answers, in retrieval's order, with `rerank_score` and `reranker_model` null. A null score is the signal - no score is ever invented. The reranker's own request timeout is what makes this reachable for a slow reranker rather than only an unreachable one. |
 | Embedding gateway unreachable or answering with an error | The call **raises** a fixed message (`the embedding service could not embed the text; ...`) that names no URL; the gateway's own error is in the server log. It never returns an empty list to mean "the gateway is down". |
 | The whole call outlives its budget | Raises an error naming the budget in seconds. Narrow the request or retry; it does not mean the index is broken. |
-| Every connection in the pool is busy | Raises `PoolTimeout` after `PG_POOL_ACQUIRE_TIMEOUT_S`. The server is saturated, not broken; retry. |
+| Every connection in the pool is busy | Fails after `PG_POOL_ACQUIRE_TIMEOUT_S` (logged as `PoolTimeout` and masked to `Error calling tool 'search'` for the caller). The server is saturated, not broken; retry. |
 | `from_ns` given without `to_ns`, or vice versa | Raises `pass both from_ns and to_ns to narrow by time, or neither`. |
 | `from_ns` greater than `to_ns` | Raises `from_ns must not be greater than to_ns: the window is [from_ns, to_ns)` before the query is embedded. |
 | `search_trace` write fails or outlives `SEARCH_TRACE_BUDGET_S` | The call **raises** `RecordNotWritten` ("search could not record its trace, so its results are withheld; retry") and returns no results. A search that cannot be accounted for is not returned. |

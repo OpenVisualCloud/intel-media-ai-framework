@@ -159,17 +159,25 @@ def encoded_size(bundle) -> int:
     except UnicodeEncodeError:
         # A lone surrogate has no UTF-8 encoding, and the codec's own message quotes where it is.
         raise ValueError("bundle contains a lone UTF-16 surrogate, which is not valid text") from None
+    except RecursionError:
+        raise ValueError("bundle is nested too deeply to encode") from None
 
 
 def _contains_nul(value) -> bool:
     """Whether any string in the bundle, a key included, holds U+0000, which a Postgres text column
-    cannot store."""
-    if isinstance(value, str):
-        return "\x00" in value
-    if isinstance(value, dict):
-        return any(_contains_nul(key) or _contains_nul(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_contains_nul(item) for item in value)
+    cannot store. Iterative so deeply nested inputs cannot raise RecursionError."""
+    stack = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            if "\x00" in current:
+                return True
+        elif isinstance(current, dict):
+            for key, item in current.items():
+                stack.append(key)
+                stack.append(item)
+        elif isinstance(current, (list, tuple)):
+            stack.extend(current)
     return False
 
 
@@ -224,14 +232,41 @@ def fuse_chunk(bundle) -> dict:
     return fuse_prepared(prepare_bundle(bundle))
 
 
+_INT32_MIN = -(2**31)
+_INT32_MAX = 2**31 - 1
+
+
 def _require_valid_span(start_ns: int, end_ns: int, source: dict) -> None:
     """Checked before any caption or detection is read, so a moment refused for its range is never
     reported as an upstream failure the caller would pay to retry."""
-    if end_ns <= start_ns:
+    if start_ns < 0 or end_ns <= start_ns:
         raise ValueError(f"empty or negative time span: start_ns={start_ns} >= end_ns={end_ns}")
     if end_ns > INT64_MAX:
         raise ValueError(f"end_ns={end_ns} is beyond the largest time this index stores ({INT64_MAX})")
     require_within_duration(end_ns, source["duration_ns"])
+
+
+def _require_artifact_ranges_fit(artifacts: list[dict]) -> None:
+    """Every persisted artifact's source_range must fit Postgres int8range/bigint before embedding."""
+    for artifact in artifacts:
+        ref_range = artifact.get("source_range")
+        if not isinstance(ref_range, dict):
+            continue
+        start_ns = ref_range.get("start_ns")
+        end_ns = ref_range.get("end_ns")
+        if start_ns is None or end_ns is None:
+            continue
+        if start_ns < 0 or start_ns > INT64_MAX or end_ns < 0 or end_ns > INT64_MAX or start_ns > end_ns:
+            raise ValueError(f"artifact source_range [{start_ns}, {end_ns}) does not fit the index's 64-bit range")
+
+
+def _require_detect_meta_fits(detect_objects: dict | None) -> None:
+    """detection.detection_profile_version is a 32-bit Postgres INT."""
+    if not detect_objects:
+        return
+    version = detect_objects["data"]["detection_profile_version"]
+    if not _INT32_MIN <= version <= _INT32_MAX:
+        raise ValueError(f"detection_profile_version={version} does not fit a 32-bit integer")
 
 
 def _chunk_id(kind: str, bundle: dict) -> str:
@@ -315,6 +350,8 @@ def _fuse_frame_chunk(bundle: dict, chunk_id: str) -> dict:
 
     artifact_refs = [{**frame_artifact, "kind": "frame"}]
     artifact_refs.extend(_resolve_crop_refs(detections, crop_artifacts))
+    _require_artifact_ranges_fit(artifact_refs)
+    _require_detect_meta_fits(detect_objects)
 
     descriptor = {
         "frame_id": frame_id,
@@ -356,6 +393,8 @@ def _fuse_event_chunk(bundle: dict, chunk_id: str) -> dict:
     source_range = event["source_range"]
     start_ns, end_ns = source_range["start_ns"], source_range["end_ns"]
     _require_valid_span(start_ns, end_ns, source)
+    if not 0 <= event["source_pts_ns"] <= INT64_MAX:
+        raise ValueError(f"event source_pts_ns={event['source_pts_ns']} does not fit a 64-bit integer")
     event_id = event["event_id"]
     # The event's thumbnail is the one image of it upstream publishes, so it is what a caption of the
     # event describes and what a detection on the event was run against. Upstream detection images
@@ -385,6 +424,8 @@ def _fuse_event_chunk(bundle: dict, chunk_id: str) -> dict:
 
     artifact_refs = [{**thumbnail, "kind": "thumbnail"}] if thumbnail else []
     artifact_refs.extend(_resolve_crop_refs(detections, crop_artifacts))
+    _require_artifact_ranges_fit(artifact_refs)
+    _require_detect_meta_fits(detect_objects)
 
     descriptor = {
         "event_id": event_id,
@@ -456,6 +497,9 @@ def _fuse_transcript_segment_chunk(bundle: dict, chunk_id: str) -> dict:
         "transcription": {key: execution[key] for key in ("tool_contract", "model", "model_revision")},
     }
 
+    artifact_refs = [{**audio_artifact, "kind": "audio"}]
+    _require_artifact_ranges_fit(artifact_refs)
+
     return _moment(
         source,
         chunk_id=chunk_id,
@@ -463,7 +507,7 @@ def _fuse_transcript_segment_chunk(bundle: dict, chunk_id: str) -> dict:
         end_ns=source_range["end_ns"],
         fused_caption=text,
         descriptor=descriptor,
-        artifact_refs=[{**audio_artifact, "kind": "audio"}],
+        artifact_refs=artifact_refs,
         tool_contracts=tool_contracts,
         reproducibility=execution["reproducibility"],
         discontinuity=source_range["discontinuity"],

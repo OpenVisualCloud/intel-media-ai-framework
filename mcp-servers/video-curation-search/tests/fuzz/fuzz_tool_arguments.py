@@ -128,6 +128,7 @@ class State:
 
     def reset(self, flags: int) -> None:
         self.statements: list[tuple[str, object]] = []
+        self.pg_rejections: list[str] = []
         self.acquired = 0
         self.flags = flags
         self.fail_at = (flags >> 4) & 0xF  # 0: never, n: the n-th statement
@@ -135,6 +136,7 @@ class State:
 
 S = State()
 _FIELD_INT64 = (-(2**63), 2**63 - 1)
+_FIELD_INT32 = (-(2**31), 2**31 - 1)
 
 
 def _walk_values(value):
@@ -148,25 +150,64 @@ def _walk_values(value):
         yield value
 
 
+def _walk_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str):
+                yield key
+            yield from _walk_strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _walk_strings(item)
+
+
+def _json_contains_nul(raw: str) -> bool:
+    if "\\u0000" not in raw and "\\u0000" not in raw.lower():
+        return False
+    try:
+        decoded = json.loads(raw)
+    except ValueError:
+        return False
+    return any("\x00" in text for text in _walk_strings(decoded))
+
+
 def _emulate_postgres(sql: str, params) -> None:
     """What the driver or the server would refuse, for the parameters this statement carries."""
     if not isinstance(params, dict):
         return
     for value in _walk_values(params):
         if isinstance(value, str):
-            value.encode("utf-8")  # a lone surrogate: UnicodeEncodeError, as psycopg's text dumper
+            try:
+                value.encode("utf-8")  # a lone surrogate: UnicodeEncodeError, as psycopg's text dumper
+            except UnicodeEncodeError:
+                S.pg_rejections.append("surrogate")
+                raise
             if "\x00" in value:
+                S.pg_rejections.append("nul")
                 raise psycopg.DataError(f"{FAKE_DB_TOKEN}[nul]: PostgreSQL text fields cannot contain NUL (0x00) bytes")
-            if "::jsonb" in sql and "\\u0000" in value:
+            if _json_contains_nul(value):
+                S.pg_rejections.append("json-nul")
                 raise psycopg.errors.UntranslatableCharacter(
                     f"{FAKE_DB_TOKEN}[json-nul]: unsupported Unicode escape sequence"
                 )
         elif isinstance(value, int) and not isinstance(value, bool):
             if not _FIELD_INT64[0] <= value <= _FIELD_INT64[1]:
+                S.pg_rejections.append("int64")
                 raise psycopg.errors.NumericValueOutOfRange(f"{FAKE_DB_TOKEN}[int64]: bigint out of range")
+    profile_version = params.get("detection_profile_version")
+    if (
+        isinstance(profile_version, int)
+        and not isinstance(profile_version, bool)
+        and not _FIELD_INT32[0] <= profile_version <= _FIELD_INT32[1]
+    ):
+        S.pg_rejections.append("int32")
+        raise psycopg.errors.NumericValueOutOfRange(f"{FAKE_DB_TOKEN}[int32]: integer out of range")
     for low, high in (("from_ns", "to_ns"), ("start_ns", "end_ns")):
         if "int8range" in sql and params.get(low) is not None and params.get(high) is not None:
             if params[low] > params[high]:
+                S.pg_rejections.append("range")
                 raise psycopg.errors.DataException(
                     f"{FAKE_DB_TOKEN}[range]: range lower bound must be less than or equal to range upper bound"
                 )
@@ -414,7 +455,12 @@ _LEAKS = [
             r"fusion_chunk|source_asset|indexing_record|%\(\w+\)s"
         ),
     ),
-    ("class-name", re.compile(r"\b(psycopg\w*|httpx\w*|pydantic\w*|(?:[A-Z][a-z]+){1,4}(?:Error|Exception))\b")),
+    (
+        "class-name",
+        re.compile(
+            r"\b(psycopg\w*|httpx\w*|pydantic\w*|(?!StructuredError\b)(?:[A-Z][a-z]+){1,4}(?:Error|Exception))\b"
+        ),
+    ),
     ("gateway-url", re.compile(r"https?://|/v1/(embeddings|rerank)|Bearer ")),
     ("backend-message", re.compile(f"{FAKE_DB_TOKEN}|{FAKE_GW_TOKEN}")),
     (
@@ -429,9 +475,7 @@ _LEAKS = [
 
 
 def _strings(value):
-    for item in _walk_values(value):
-        if isinstance(item, str):
-            yield item
+    yield from _walk_strings(value)
 
 
 def _leaks_in(text: str, arguments) -> list[str]:
@@ -451,8 +495,8 @@ def _leaks_in(text: str, arguments) -> list[str]:
     return sorted(set(found))
 
 
-# The SDK's own refusal of an argument: pydantic's standard report, naming the tool as call[<tool>].
-_ARG_VALIDATION = re.compile(r"validation errors? for call\[\w+\]")
+# The server's argument-validation refusal (`_argument_failure`) and the SDK's legacy wording.
+_ARG_VALIDATION = re.compile(r"^\d+ argument validation errors?:|validation errors? for call\[\w+\]")
 _PYDANTIC_STANDARD = re.compile(
     r"For further information visit https://errors\.pydantic\.dev/\S+|"
     r"validation errors? for call\[\w+\]"
@@ -473,6 +517,10 @@ def _expected_filter(arguments: dict) -> tuple[str, list[str]]:
 
 
 def _check_sql(tool: str, arguments: dict) -> None:
+    if S.pg_rejections:
+        raise fuzzlib.violation(f"pg-rejected:{S.pg_rejections[0]}:{tool}", repr(arguments)[:300])
+    if not S.statements:
+        return
     tenant, allowed = _expected_filter(arguments)
     for sql, params in S.statements:
         flat = " ".join(sql.split())

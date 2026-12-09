@@ -331,6 +331,12 @@ class AdvertisedAs:
 _CLOSED = ConfigDict(extra="forbid", json_schema_extra={"unevaluatedProperties": False})
 
 
+# What Postgres refuses, refused here instead. A value the database would reject only fails after
+# the call has paid for an embedding and a connection, and then as the driver's own message, so the
+# argument contract states these limits and the call fails before any of that.
+INT64_MAX = 2**63 - 1
+
+
 class BundleSource(BaseModel):
     """The source block of the result a moment came from, with the asset's probed duration."""
 
@@ -344,10 +350,15 @@ class BundleSource(BaseModel):
         )
     )
     sha256: str = Field(description="The result's source.sha256, copied unchanged.")
-    size_bytes: int = Field(description="The result's source.size_bytes, copied unchanged.")
+    size_bytes: int = Field(
+        ge=0,
+        le=INT64_MAX,
+        description="The result's source.size_bytes, copied unchanged.",
+    )
     duration_ns: int | None = Field(
         default=None,
         gt=0,
+        le=INT64_MAX,
         description=(
             "The asset's duration in nanoseconds from probe_video, when you probed it. Recorded with "
             "the asset, and a moment whose range ends past it by more than the deployment's "
@@ -436,11 +447,6 @@ Bundle = FrameBundle | EventBundle | TranscriptSegmentBundle
 # The advertised input schema is derived from the handler signature, so a description has to be
 # attached to the parameter; one on a result model never reaches a caller.
 
-# What Postgres refuses, refused here instead. A value the database would reject only fails after
-# the call has paid for an embedding and a connection, and then as the driver's own message, so the
-# argument contract states these limits and the call fails before any of that.
-INT64_MAX = 2**63 - 1
-
 
 def _reject_nul(value: str | None) -> str | None:
     """A text column cannot hold U+0000, so a string carrying one never reaches a statement."""
@@ -521,14 +527,22 @@ DeleteJobIdArg = Annotated[
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=DELETE_JOB_ID_DESCRIPTION),
     NO_NUL,
 ]
-EmbedTextArg = Annotated[str, Field(min_length=1, max_length=MAX_EMBED_TEXT_LENGTH, description=EMBED_TEXT_DESCRIPTION)]
+EmbedTextArg = Annotated[
+    str,
+    Field(min_length=1, max_length=MAX_EMBED_TEXT_LENGTH, description=EMBED_TEXT_DESCRIPTION),
+    NO_NUL,
+]
 IncludeVectorArg = Annotated[bool, Field(description=INCLUDE_VECTOR_DESCRIPTION)]
 EmbedJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=EMBED_JOB_ID_DESCRIPTION),
     NO_NUL,
 ]
-ReindexModelArg = Annotated[str | None, Field(description=REINDEX_MODEL_DESCRIPTION)]
+ReindexModelArg = Annotated[
+    str | None,
+    Field(max_length=256, description=REINDEX_MODEL_DESCRIPTION),
+    NO_NUL,
+]
 ReindexJobIdArg = Annotated[
     str | None,
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=REINDEX_JOB_ID_DESCRIPTION),

@@ -95,7 +95,8 @@ def test_a_database_failure_reaches_the_caller_without_the_driver_text(touched, 
         message = _refusal(tool, arguments)
 
     assert "svc_curation" not in message and "db.internal" not in message
-    assert "svc_curation" in caplog.text
+    server_records = [r for r in caplog.records if r.name == search_server.logger.name]
+    assert any("svc_curation" in (r.exc_text or "") for r in server_records)
 
 
 @pytest.mark.parametrize(
@@ -244,7 +245,9 @@ def test_an_integer_beyond_64_bits_is_refused_before_any_work(touched, tool, arg
         ("delete_content", {"content_id": "a\x00b"}),
         ("delete_content", {"content_id": "a", "job_id": "a\x00b"}),
         ("create_text_embedding", {"text": "a", "job_id": "a\x00b"}),
+        ("create_text_embedding", {"text": "a\x00b"}),
         ("reindex", {"job_id": "a\x00b"}),
+        ("reindex", {"model": "a\x00b"}),
         ("index_chunk", {"bundles": [{}], "classification": "public", "tenant": "a\x00b"}),
         ("index_chunk", {"bundles": [{}], "classification": "public", "job_id": "a\x00b"}),
     ],
@@ -252,6 +255,57 @@ def test_an_integer_beyond_64_bits_is_refused_before_any_work(touched, tool, arg
 def test_a_nul_in_a_text_argument_is_refused_before_any_work(touched, tool, arguments):
     assert "NUL" in _refusal(tool, arguments)
     assert touched == []
+
+
+@pytest.mark.parametrize(
+    ("mutate", "expected_reason"),
+    [
+        (lambda b: b["source"].__setitem__("size_bytes", INT64_MAX + 1), "9223372036854775807"),
+        (lambda b: b["source"].__setitem__("size_bytes", -1), "greater than or equal to 0"),
+        (lambda b: b["source"].__setitem__("duration_ns", INT64_MAX + 1), "9223372036854775807"),
+        (lambda b: b["frame"]["artifact"]["source_range"].__setitem__("end_ns", INT64_MAX + 1), "64-bit"),
+        (lambda b: b["detect_objects"]["data"].__setitem__("detection_profile_version", 2**31), "32-bit"),
+    ],
+)
+def test_out_of_range_bundle_integers_fail_before_embedding(index_chunk_stubs, monkeypatch, mutate, expected_reason):
+    embedded: list[str] = []
+
+    async def embed(texts, is_query=False):
+        embedded.extend(texts)
+        return [vectors.constant() for _ in texts]
+
+    monkeypatch.setattr(search_server, "generate_embeddings_batched", embed)
+    bundle = _frame_bundle()
+    mutate(bundle)
+
+    (entry,) = _index([bundle])["results"]
+
+    assert (entry["status"], entry["reason_code"]) == ("failed", "malformed_bundle")
+    assert expected_reason in entry["reason"]
+    assert not embedded
+
+
+def test_equal_window_bounds_and_int64_max_are_accepted_by_schema(monkeypatch):
+    @asynccontextmanager
+    async def acquire(timeout=None):
+        yield _Connection()
+
+    async def run_search(*_args, **_kwargs):
+        return []
+
+    async def record_trace(**_kwargs):
+        return None
+
+    async def embed(_text, is_query=False):
+        return vectors.constant()
+
+    monkeypatch.setattr(search_server.db, "acquire", acquire)
+    monkeypatch.setattr(search_server, "generate_embedding", embed)
+    monkeypatch.setattr(search_server, "_record_trace", record_trace)
+    monkeypatch.setattr(search_server, "retrieve_candidates", run_search)
+
+    result = _call("search", {"query": "dog", "from_ns": INT64_MAX, "to_ns": INT64_MAX})
+    assert not result.is_error
 
 
 def test_a_nul_inside_a_bundle_fails_that_bundle_alone(index_chunk_stubs, monkeypatch):

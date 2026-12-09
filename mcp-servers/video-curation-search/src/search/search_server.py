@@ -207,7 +207,10 @@ def _argument_failure(exc: ValidationError) -> ToolError:
     if not isinstance(cause, PydanticValidationError):
         return ToolError(str(exc))
     errors = cause.errors(include_url=False, include_input=False, include_context=False)
-    shown = [f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in errors[:_MAX_ARGUMENT_ERRORS]]
+    shown = []
+    for e in errors[:_MAX_ARGUMENT_ERRORS]:
+        loc = ".".join(str(part) for part in e["loc"])
+        shown.append(f"{loc}: {e['msg']}" if loc else e["msg"])
     more = len(errors) - _MAX_ARGUMENT_ERRORS
     noun = "validation error" if len(errors) == 1 else "validation errors"
     return ToolError(
@@ -219,19 +222,24 @@ class _CallerFacingErrors(Middleware):
     """What a failed tool call turns into before the SDK reports it.
 
     A ToolError is a refusal this server chose to make, and its message is the one the caller acts
-    on. Any other exception is a failure nobody foresaw (a database or gateway error, a bug): the
-    SDK reports it as a fixed message because the server hides error details, so the detail is written
-    to the log here, where the operator reads it, and never to the caller."""
+    on. When the SDK masks an unforeseen exception (a database or gateway error, a bug), it wraps
+    the original exception in a plain `ToolError` as `__cause__` and skips the traceback for
+    HTTP-status errors; log that original exception on this server's logger so the operator sees
+    the detail and traceback, never the caller."""
 
     async def on_call_tool(self, context, call_next):
         try:
             return await call_next(context)
         except ValidationError as exc:
             raise _argument_failure(exc) from None
-        except FastMCPError:
-            raise
-        except Exception:
-            logger.exception("tool %s failed", context.message.name)
+        except ToolError as exc:
+            is_masked = (
+                not isinstance(exc, (InvalidRequest, BudgetExceeded, RecordNotWritten))
+                and exc.__cause__ is not None
+                and not isinstance(exc.__cause__, FastMCPError)
+            )
+            if is_masked:
+                logger.error("tool %s failed", context.message.name, exc_info=exc.__cause__)
             raise
 
 
@@ -852,7 +860,7 @@ async def index_chunk(
         for (i, descriptor), embedding in zip(pending, embeddings):
             if isinstance(embedding, Exception):
                 # The gateway's own text stays in the log: it can name backends, hosts or keys.
-                logger.warning("embedding failed for chunk %s: %s", descriptor["chunk_id"], embedding)
+                logger.warning("embedding failed for chunk %s: %r", descriptor["chunk_id"], embedding)
                 results[i] = _outcome(
                     "failed",
                     "embedding_failed",
