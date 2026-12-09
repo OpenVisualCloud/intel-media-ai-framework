@@ -137,11 +137,11 @@ if [ "$mode" = tests ]; then
   [ -z "${TEST_WORKERS:-}" ] || make_args+=(PYTEST_WORKERS="$TEST_WORKERS")
   log "media-processing: make check-fast"
   make -C mcp-servers/media-processing check-fast "${make_args[@]}" || failed+=("media-processing: make check-fast")
-  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract tests/fuzz
+  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract tests/fuzz --fuzz-seconds 0
   # Concurrent pgvector containers can collide while rootless Docker assigns their host ports. Keep this
   # container-backed suite serial; the unit and contract suites above still use xdist.
   run_tests mcp-servers/video-curation-search 0 tests/integration
-  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract tests/fuzz
+  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract tests/fuzz --fuzz-seconds 0
   # As above, concurrent integration workers can collide while rootless Docker assigns PostgreSQL host ports.
   run_tests mcp-servers/media-curation 0 tests/integration
   # The runner the servers' tests/fuzz share (standard library and pytest), in one server's environment.

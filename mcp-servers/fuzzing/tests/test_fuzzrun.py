@@ -87,10 +87,13 @@ def test_only_unknown_findings_are_new() -> None:
     outcome = Outcome("s/t", 30, 0, 10, 5, 3, "fuzz.log", [Finding("a", "a.bin"), Finding("b", "b.bin", known="why")])
     assert [f.signature for f in outcome.new] == ["a"]
     assert outcome.started
+    assert Outcome("s/t", 30, 77, None, None, None, "fuzz.log", [Finding("libFuzzer crash", "crash-1")]).started
     assert not Outcome("s/t", 30, 1, None, None, None, "fuzz.log").started
 
 
-def test_a_replay_runs_the_seeds_once_and_fuzzing_grows_its_own_corpus(tmp_path: Path) -> None:
+def test_a_replay_runs_the_seeds_once_and_fuzzing_grows_its_own_corpus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     harness = Harness(fuzzrun.ROOT / "mcp-servers/media-processing/tests/fuzz", "workspace_uri")
     findings, corpus = tmp_path / "findings", tmp_path / "corpus"
 
@@ -101,11 +104,16 @@ def test_a_replay_runs_the_seeds_once_and_fuzzing_grows_its_own_corpus(tmp_path:
     assert str(corpus) not in replay and not any(a.startswith("-fork") for a in replay)
     assert fuzz[2:5] == [str(corpus), str(harness.seeds), "-max_total_time=60"]
     assert "-fork=4" in fuzz and f"-artifact_prefix={findings}/" in fuzz
+    monkeypatch.setenv("FUZZ_REPLAY", "1")
     assert fuzzrun.environment(harness, findings, replay=True)["FUZZ_REPLAY"] == "1"
     assert "FUZZ_REPLAY" not in fuzzrun.environment(harness, findings, replay=False)
+    with pytest.raises(ValueError, match="seconds"):
+        fuzzrun.command(harness, findings, corpus, seconds=-1, workers=1)
+    with pytest.raises(ValueError, match="workers"):
+        fuzzrun.command(harness, findings, corpus, seconds=10, workers=0)
 
 
-def test_the_host_lock_is_exclusive(tmp_path: Path) -> None:
+def test_the_host_lock_is_exclusive_and_falls_back_on_unwritable_dir(tmp_path: Path) -> None:
     lock = tmp_path / "host.lock"
     held = fuzzrun.take_host_lock((lock,))
     try:
@@ -114,6 +122,26 @@ def test_the_host_lock_is_exclusive(tmp_path: Path) -> None:
     finally:
         fcntl.flock(held, fcntl.LOCK_UN)
         os.close(held)
+    # Re-acquiring an existing lock succeeds without O_CREAT.
+    reheld = fuzzrun.take_host_lock((lock,))
+    try:
+        assert lock.is_file()
+    finally:
+        fcntl.flock(reheld, fcntl.LOCK_UN)
+        os.close(reheld)
+    readonly = tmp_path / "readonly"
+    readonly.mkdir()
+    readonly.chmod(0o555)
+    fallback = tmp_path / "fallback.lock"
+    try:
+        fd = fuzzrun.take_host_lock((readonly / "host.lock", fallback))
+        try:
+            assert fallback.is_file()
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+    finally:
+        readonly.chmod(0o755)
     with pytest.raises(fuzzrun.HostBusy, match="no lock file"):
         fuzzrun.take_host_lock((tmp_path / "missing" / "host.lock",))
 
@@ -133,3 +161,10 @@ def test_the_report_is_written_again_from_the_outcome_files(tmp_path: Path, caps
     assert "**new**: `Violation[escapes-root]`" in report
     assert "input `workspace_uri/findings/x.bin`" in report
     assert Outcome.from_json(outcome.to_json()) == outcome
+
+
+def test_aborted_outcome_without_done_line_is_reported(tmp_path: Path) -> None:
+    finding = Finding("libFuzzer crash", str(tmp_path / "crash-1"))
+    outcome = Outcome("media-processing/http_app", 30, 77, None, None, None, str(tmp_path / "fuzz.log"), [finding])
+    report = fuzzrun.write_report(tmp_path, [outcome]).read_text(encoding="utf-8")
+    assert "| `media-processing/http_app` | 30 | aborted |  |  | 1 | 0 |" in report

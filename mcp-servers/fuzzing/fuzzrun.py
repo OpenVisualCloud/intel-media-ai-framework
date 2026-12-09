@@ -122,8 +122,8 @@ class Outcome:  # pylint: disable=too-many-instance-attributes  # one field per 
 
     @property
     def started(self) -> bool:
-        """Whether libFuzzer ran at all: it prints its DONE line however the run ends."""
-        return self.runs is not None
+        """Whether libFuzzer ran: it prints DONE on normal completion, or leaves finding artifacts on abort."""
+        return self.runs is not None or bool(self.findings)
 
     @property
     def new(self) -> list[Finding]:
@@ -151,6 +151,10 @@ def environment_problem() -> str | None:
 
 def command(harness: Harness, findings: Path, corpus: Path, *, seconds: int, workers: int) -> list[str]:
     """The harness's argv. ``seconds=0`` replays the committed seeds once instead of fuzzing."""
+    if seconds < 0:
+        raise ValueError(f"seconds must be >= 0, got {seconds}")
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}")
     argv = [sys.executable, str(harness.path)]
     if seconds == 0:
         argv += [str(harness.seeds), "-runs=0"]
@@ -170,6 +174,8 @@ def environment(harness: Harness, findings: Path, *, replay: bool) -> dict[str, 
     env["FUZZ_FINDINGS"] = str(findings)
     if replay:
         env["FUZZ_REPLAY"] = "1"
+    else:
+        env.pop("FUZZ_REPLAY", None)
     return env
 
 
@@ -269,16 +275,34 @@ class HostBusy(RuntimeError):
     """Another fuzzing run or a benchmark holds the host lock."""
 
 
-def take_host_lock(paths: tuple[Path, ...] = HOST_LOCKS) -> int:
-    """The benchmarks' host lock, exclusive and without waiting: the first path whose directory exists."""
-    for path in paths:
-        if not path.parent.is_dir():
-            continue
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+def _open_lock(path: Path) -> int:
+    """Open the lock file; create it (mode 0666) only when missing, never an existing one: with
+    fs.protected_regular an O_CREAT open of another user's file in a sticky directory fails with EACCES."""
+    for _ in range(2):
         try:
-            os.fchmod(fd, 0o666)  # shared by every user, whatever the umask
-        except PermissionError:
-            pass  # another user's lock file: it is already shared
+            return os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            pass
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:  # created by another user since the first open
+            continue
+        os.fchmod(fd, 0o666)  # the umask must not make it private
+        return fd
+    raise FileNotFoundError(path)
+
+
+def take_host_lock(paths: tuple[Path, ...] = HOST_LOCKS) -> int:
+    """The benchmarks' host lock, exclusive and without waiting: the first path whose directory works."""
+    for path in paths:
+        try:
+            fd = _open_lock(path)
+        except FileNotFoundError:
+            continue  # the directory is missing: try the next path
+        except OSError as exc:
+            if path.exists():  # a lock that exists but cannot be opened is not a reason to take another one
+                raise HostBusy(f"the lock file {path} exists but cannot be opened ({exc.strerror})") from None
+            continue
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -295,7 +319,7 @@ def write_report(run_dir: Path, outcomes: list[Outcome]) -> Path:
         "|---|---|---|---|---|---|---|",
     ]
     for o in sorted(outcomes, key=lambda o: o.harness):
-        runs = "did not start" if not o.started else f"{o.runs:,}"
+        runs = "did not start" if not o.started else ("aborted" if o.runs is None else f"{o.runs:,}")
         rows.append(
             f"| `{o.harness}` | {o.seconds or 'replay'} | {runs} | {'' if o.coverage is None else o.coverage} "
             f"| {'' if o.corpus is None else o.corpus} | {len(o.new)} | {len(o.findings) - len(o.new)} |"

@@ -60,10 +60,18 @@ def _is_controller(config: pytest.Config) -> bool:
 def pytest_configure(config: pytest.Config) -> None:
     if not _is_controller(config):
         return
+    seconds = _seconds(config)
+    workers = _workers(config)
+    if seconds < 0:
+        raise pytest.UsageError(f"--fuzz-seconds must be >= 0, got {seconds}")
+    if workers < 1:
+        raise pytest.UsageError(f"--fuzz-workers must be >= 1, got {workers}")
+    if getattr(config.option, "collectonly", False):
+        return
     os.environ[_RUN_DIR] = str(fuzzrun.run_folder(config.rootpath.name))
     # Fuzzing keeps its cores busy for the whole run, so it takes the benchmarks' host lock. A replay is a few
     # seconds of work and takes none.
-    if _seconds(config) > 0:
+    if seconds > 0:
         try:
             config.stash[_LOCK] = fuzzrun.take_host_lock()
         except fuzzrun.HostBusy as busy:
@@ -123,10 +131,16 @@ def fuzz_check_fixture(
         for name in ("runs", "coverage", "corpus"):
             record_property(name, getattr(outcome, name))
         record_property("findings", len(outcome.findings))
-        assert outcome.started, f"{harness.id} did not start; its output is in {outcome.log}"
         for finding in outcome.findings:
             if finding.known:
                 warnings.warn(KnownFinding(f"{harness.id}: {finding.signature} ({finding.known})"), stacklevel=2)
         assert not outcome.new, f"{harness.id} found {len(outcome.new)} new bug(s):\n" + fuzzrun.describe(outcome.new)
+        assert outcome.returncode is not None, (
+            f"{harness.id} did not finish within {outcome.seconds + fuzzrun.GRACE_S} s; its output is in {outcome.log}"
+        )
+        assert outcome.started, f"{harness.id} did not start; its output is in {outcome.log}"
+        assert outcome.returncode == 0 or outcome.findings, (
+            f"{harness.id} exited with status {outcome.returncode}; its output is in {outcome.log}"
+        )
 
     return check

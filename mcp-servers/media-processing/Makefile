@@ -349,7 +349,7 @@ test-one:
 PYTEST_WORKERS ?= auto --maxprocesses=16
 
 check-fast: check-python-dependencies
-	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol tests/fuzz --tb=short -m "not integration" -n $(PYTEST_WORKERS)
+	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol tests/fuzz --fuzz-seconds 0 --tb=short -m "not integration" -n $(PYTEST_WORKERS)
 
 # The fuzz harnesses (tests/fuzz, ../fuzzing/README.md), each fuzzing for FUZZ_SECONDS; check-fast only replays
 # their seeds. Reports go to ../../.tools/fuzz/media-processing/.

@@ -84,11 +84,20 @@ def _record(exc: BaseException, data: bytes) -> None:
     directory = Path(_FINDINGS)  # type: ignore[arg-type]
     directory.mkdir(parents=True, exist_ok=True)
     stem = hashlib.sha256(sig.encode()).hexdigest()[:12]
-    if (directory / f"{stem}.txt").exists():
+    detail = directory / f"{stem}.txt"
+    try:
+        fd = os.open(detail, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
         return
-    (directory / f"{stem}.bin").write_bytes(data)
-    trace = "".join(traceback.format_exception(exc))
-    (directory / f"{stem}.txt").write_text(f"signature: {sig}\ninput: {data[:600]!r}\n\n{trace}")
+    try:
+        (directory / f"{stem}.bin").write_bytes(data)
+        trace = "".join(traceback.format_exception(exc))
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(f"signature: {sig}\ninput: {data[:600]!r}\n\n{trace}")
+    finally:
+        if fd >= 0:
+            os.close(fd)
     print(f"\n[fuzzlib] NEW FINDING {stem}: {sig}", file=sys.stderr, flush=True)
 
 
@@ -102,6 +111,10 @@ def main(
     def wrapped(data: bytes) -> None:
         try:
             test_one_input(data)
+        except Violation as exc:
+            if _FINDINGS is None:
+                raise
+            _record(exc, data)
         except allowed:
             return
         except Exception as exc:  # pylint: disable=broad-exception-caught
