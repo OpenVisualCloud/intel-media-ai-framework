@@ -53,6 +53,7 @@ def test_it_takes_a_model_check_tenant_job_and_limit_and_nothing_that_selects_ro
     assert not INPUT.get("required")
 
 
+@pytest.mark.security
 def test_job_id_is_an_optional_bounded_string():
     prop = INPUT["properties"]["job_id"]
     assert prop.get("default") is None
@@ -102,6 +103,7 @@ def test_the_description_states_when_to_call_again_and_what_skipped_means(phrase
     assert phrase in " ".join(REINDEX.description.split())
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "arguments",
     [

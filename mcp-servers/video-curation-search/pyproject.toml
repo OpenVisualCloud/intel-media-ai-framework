@@ -64,6 +64,7 @@ pythonpath = ["src", "../media-processing/src", "../fuzzing"]
 anyio_mode = "auto"
 markers = [
     "real_profile_reads: run the tenant embedding profile reads against the test's own connection",
+    "security: checks a control named in docs/threat_model.md (select with -m security)",
 ]
 
 [tool.hatch.build.targets.wheel]

@@ -22,6 +22,7 @@ def _compose_services() -> dict:
     return compose["services"]
 
 
+@pytest.mark.security
 def test_the_compose_schema_container_runs_the_apply_script():
     """The Compose stack applies the schema through its own one-shot container, and the server there
     waits only for that container to exit successfully."""
@@ -36,6 +37,7 @@ def test_the_compose_schema_container_runs_the_apply_script():
     }
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("name", sorted(_compose_services()))
 def test_every_compose_service_runs_least_privileged(name):
     """Each container drops every capability, cannot gain more, and cannot write its root filesystem:
@@ -48,6 +50,7 @@ def test_every_compose_service_runs_least_privileged(name):
     assert service["read_only"] is True
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("name", ("media-curation", "media-processing", "video-curation-search"))
 def test_every_mcp_service_declares_its_hostname_for_the_host_guard(name):
     """Each MCP server answers its own hostname and loopback (DNS-rebinding defense); without hostname set

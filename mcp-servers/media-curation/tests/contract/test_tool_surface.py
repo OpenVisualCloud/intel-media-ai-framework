@@ -38,6 +38,7 @@ async def test_every_tool_publishes_an_output_schema(tools, name):
     assert tools[name].output_schema and tools[name].output_schema.get("properties")
 
 
+@pytest.mark.security
 async def test_start_curation_requires_the_source_classification_and_plan(tools):
     schema = tools["start_curation"].input_schema
     assert set(schema["required"]) == {"source_uri", "source_sha256", "classification", "plan"}
@@ -60,6 +61,7 @@ async def test_list_curation_plans_reports_every_preset():
         assert plans.Plan.model_validate(preset["plan"]).digest() == plans.PRESETS[preset["name"]].digest()
 
 
+@pytest.mark.security
 async def test_an_invalid_plan_is_refused_before_any_job_exists():
     async with Client(server.mcp) as client:
         result = await client.call_tool(

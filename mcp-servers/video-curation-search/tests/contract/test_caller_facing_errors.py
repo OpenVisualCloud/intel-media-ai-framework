@@ -29,6 +29,8 @@ from media_payloads import caption_of, detect_objects_of, frame, frame_bundle
 from search import embeddings, profiles, search_server
 from search.contracts import EMBEDDING_MODEL_MISMATCH
 
+pytestmark = pytest.mark.security
+
 GATEWAY_URL = "http://gateway.internal:4000/v1/embeddings"
 DRIVER_TEXT = "FATAL: password authentication failed for user svc_curation at db.internal:5432"
 INT64_MAX = 2**63 - 1

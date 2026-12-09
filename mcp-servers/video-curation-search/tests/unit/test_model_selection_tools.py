@@ -29,6 +29,7 @@ async def _must_not_connect(timeout=None):
     yield  # pragma: no cover - required so this is a generator function
 
 
+@pytest.mark.security
 async def test_a_reranker_the_deployment_does_not_offer_is_refused_before_any_work(monkeypatch):
     monkeypatch.setattr(search_server.db, "acquire", _must_not_connect)
 
@@ -192,6 +193,7 @@ async def test_a_selection_that_changed_nothing_records_no_job(monkeypatch):
     assert (result.changed, result.record_id, result.job_id) == (False, None, None)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("confirm", ["acme ", "ACME", "other"])
 async def test_a_clear_whose_confirmation_differs_opens_no_connection(monkeypatch, confirm):
     monkeypatch.setattr(search_server.db, "acquire", _must_not_connect)
@@ -224,6 +226,7 @@ async def test_a_clear_reports_what_it_removed_by_kind(monkeypatch):
     }
 
 
+@pytest.mark.security
 async def test_the_tenant_clear_deletes_child_tables_first_then_supersedes_the_run():
     connection = FakeConnection(
         ((), [()]),

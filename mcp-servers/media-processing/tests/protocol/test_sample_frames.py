@@ -329,6 +329,7 @@ async def test_sample_frames_listing_is_deterministic_and_conservative(tmp_path)
     )
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_sample_frames_authorizes_and_checksums_before_backend(tmp_path) -> None:
     _, context, digest = _provision(tmp_path)
@@ -558,6 +559,7 @@ async def test_sample_frames_concurrent_same_key_shares_one_execution(tmp_path) 
     assert results[0].status == "ok"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_sample_frames_rejects_excess_capacity_and_releases_slot(tmp_path) -> None:
     class BlockingSampler(FakeFrameSampler):
@@ -741,6 +743,7 @@ async def test_sample_frames_unexpected_owner_failure_retries_waiter_and_replays
     assert repository.reservations == [True, False, True, False]
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_sample_frames_timeout_replays_cleanup_and_allows_follow_up(
     tmp_path,

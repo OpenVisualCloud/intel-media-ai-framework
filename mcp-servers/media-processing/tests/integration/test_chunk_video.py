@@ -295,6 +295,7 @@ async def test_chunking_refuses_a_source_with_no_video_stream(tmp_path) -> None:
     assert not artifact_root.exists() or not any(artifact_root.rglob("*.*"))
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_chunking_returns_a_stable_corrupt_media_error(tmp_path) -> None:

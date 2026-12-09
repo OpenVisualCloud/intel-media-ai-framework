@@ -150,6 +150,7 @@ def test_the_offered_models_are_the_installed_ones_in_install_order(stack, mcp) 
     assert document["deadline"]["ceiling_seconds"] <= 3600
 
 
+@pytest.mark.security
 @pytest.mark.smoke
 def test_an_unknown_model_is_refused_with_the_names_that_would_work(mcp, scene) -> None:
     document = _profiles(mcp)
@@ -269,6 +270,7 @@ def test_warm_up_measures_every_model_soon_after_startup(stack, mcp) -> None:
     assert not unmeasured, f"still unmeasured ten minutes after startup: {unmeasured}"
 
 
+@pytest.mark.security
 @pytest.mark.slow
 def test_a_batch_the_measured_speed_cannot_fit_is_refused_before_any_work(
     workspace, mcp, media, cleanup, scene

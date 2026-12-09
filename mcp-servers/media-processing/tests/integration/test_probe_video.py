@@ -81,6 +81,7 @@ async def test_probe_video_reports_known_mp4_streams(tmp_path) -> None:
     assert audio.sample_rate_hz == 48_000
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_probe_video_discovers_verified_bytes_when_workspace_path_is_replaced(
@@ -263,6 +264,7 @@ async def test_probe_video_rejects_media_without_video(tmp_path) -> None:
     assert result.error.retryable is False
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_probe_video_returns_stable_corrupt_media_error(tmp_path) -> None:

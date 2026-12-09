@@ -59,6 +59,7 @@ def test_safe_model_path_allows_contained_symlink_to_regular_file(
     assert ModelProfileResolver._safe_path(cache_root, link.name) == target
 
 
+@pytest.mark.security
 def test_safe_model_path_rejects_escaping_symlink(tmp_path: Path) -> None:
     cache_root = tmp_path / "cache"
     cache_root.mkdir()
@@ -71,6 +72,7 @@ def test_safe_model_path_rejects_escaping_symlink(tmp_path: Path) -> None:
         ModelProfileResolver._safe_path(cache_root, link.name)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("kind", ["directory", "fifo"])
 def test_safe_model_path_rejects_non_regular_file(tmp_path: Path, kind: str) -> None:
     cache_root = tmp_path / "cache"
@@ -89,6 +91,7 @@ def test_safe_model_path_rejects_non_regular_file(tmp_path: Path, kind: str) -> 
 # admission, and the acquisition script share. The per-caller tests above and in
 # `test_asset_admission.py` prove each caller reaches this rule and translates its failure; these
 # prove the rule itself, so a change to it can be covered from a single site.
+@pytest.mark.security
 @pytest.mark.parametrize(
     "kind",
     ["regular_file", "contained_symlink", "escaping_symlink", "directory", "fifo", "missing"],
@@ -432,6 +435,7 @@ def _cached_document(cache_root: Path, contents: dict[str, bytes]) -> dict[str, 
     return _document(input=_DYNAMIC_INPUT, files=files)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_resolution_verifies_a_metadata_sidecar_no_caller_is_handed_the_path_of(
     tmp_path: Path,
@@ -518,6 +522,7 @@ async def test_resolution_succeeds_when_the_cache_root_is_not_the_documents_gran
     assert resolved.network_path.parent == cache_root / Path(profile.files[0].path).parent
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_model_proc_whose_recorded_hash_moved_is_an_unavailable_profile(
     tmp_path: Path,
@@ -603,6 +608,7 @@ async def test_discovery_admits_present_bytes_without_hashing_them(tmp_path: Pat
         await resolvers[(DETECTION_PROFILE, 1)].resolve(DETECTION_PROFILE, profile_version=1)
 
 
+@pytest.mark.security
 def test_discovery_refuses_a_cached_file_whose_size_disagrees_with_the_document(
     tmp_path: Path,
 ) -> None:
@@ -716,6 +722,7 @@ async def test_an_operator_profile_is_installed_beside_the_committed_ones(tmp_pa
     assert len(profile_id.rsplit("-", 1)[1]) == 16
 
 
+@pytest.mark.security
 def test_an_edited_operator_document_is_refused_naming_the_id_its_content_digests_to(
     tmp_path: Path,
 ) -> None:
@@ -731,6 +738,7 @@ def test_an_edited_operator_document_is_refused_naming_the_id_its_content_digest
         InstalledProfiles.discover(cache_root, operator_root=operator_root)
 
 
+@pytest.mark.security
 def test_a_renamed_operator_document_is_refused_naming_the_id_its_content_digests_to(
     tmp_path: Path,
 ) -> None:
@@ -762,6 +770,7 @@ def test_an_operator_document_without_a_derived_operator_identifier_is_refused(t
         InstalledProfiles.discover(cache_root, operator_root=operator_root)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("pin", ["content_hash", "upstream_revision", "toolchain"])
 def test_an_operator_document_claiming_a_committed_pin_is_refused(tmp_path: Path, pin: str) -> None:
     """Nobody upstream corroborates an operator's hashes, so the document may not say otherwise."""
@@ -929,6 +938,7 @@ async def test_an_operator_model_proc_resolves_under_the_operator_root(tmp_path:
         await resolver.resolve(profile_id, profile_version=1)
 
 
+@pytest.mark.security
 def test_an_operator_model_proc_not_stored_by_its_own_digest_is_refused(tmp_path: Path) -> None:
     cache_root, operator_root = _roots(tmp_path)
     content = _operator_content(cache_root, operator_root, model_proc=b"{}")
@@ -939,6 +949,7 @@ def test_an_operator_model_proc_not_stored_by_its_own_digest_is_refused(tmp_path
         InstalledProfiles.discover(cache_root, operator_root=operator_root)
 
 
+@pytest.mark.security
 def test_an_operator_document_symlinked_out_of_the_root_is_refused(tmp_path: Path) -> None:
     cache_root, operator_root = _roots(tmp_path)
     elsewhere = tmp_path / "elsewhere"
@@ -1043,6 +1054,7 @@ def test_the_fingerprint_digest_of_one_described_network_is_a_fixed_literal() ->
     assert described.fingerprinted() == CANONICAL_DESCRIPTION
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("kind", ["directory", "fifo"])
 def test_prepare_models_destination_rejects_non_regular_file(tmp_path: Path, kind: str) -> None:
     # The acquisition script applies the same three-part path policy as the resolver, so a
@@ -1124,6 +1136,7 @@ def test_prepare_models_acquires_files_a_container_user_can_read(
         assert stat.S_IMODE(directory.stat().st_mode) == paths.PUBLISHED_DIRECTORY_MODE, directory
 
 
+@pytest.mark.security
 def test_prepare_models_destination_rejects_escaping_symlink(tmp_path: Path) -> None:
     output_root = tmp_path / "cache"
     output_root.mkdir()
@@ -1135,6 +1148,7 @@ def test_prepare_models_destination_rejects_escaping_symlink(tmp_path: Path) -> 
         direct.safe_destination(output_root, "escape.bin")
 
 
+@pytest.mark.security
 def test_the_direct_allowlist_is_exactly_the_measured_origins() -> None:
     """Widening it is a supply-chain decision, so it has to move this test as well as the code.
 
@@ -1149,6 +1163,7 @@ def test_the_direct_allowlist_is_exactly_the_measured_origins() -> None:
     }
 
 
+@pytest.mark.security
 def test_a_redirect_to_an_unlisted_host_is_refused_before_it_is_followed() -> None:
     """Every hop is checked, not only the last: an unlisted host is never contacted at all."""
     handler = direct.AllowlistedRedirects()
@@ -1165,6 +1180,7 @@ def test_a_redirect_to_an_unlisted_host_is_refused_before_it_is_followed() -> No
             handler.redirect_request(request, BytesIO(), 302, "Found", headers, refused)
 
 
+@pytest.mark.security
 def test_a_final_url_on_an_unlisted_host_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The response's own URL is re-checked too, whatever opener produced it, and nothing is named."""
     content = b"model bytes"
@@ -1199,6 +1215,7 @@ def test_a_final_url_on_an_unlisted_host_is_still_refused(tmp_path: Path, monkey
     assert not (output_root / "profile" / "model.xml.part").exists()
 
 
+@pytest.mark.security
 def test_acquisition_opens_through_the_allowlisting_redirect_handler_only() -> None:
     """A second, plain redirect handler in the opener would follow a hop this one refused."""
     redirect_handlers = [
@@ -1208,6 +1225,7 @@ def test_acquisition_opens_through_the_allowlisting_redirect_handler_only() -> N
     assert [type(handler) for handler in redirect_handlers] == [direct.AllowlistedRedirects]
 
 
+@pytest.mark.security
 def test_a_derivation_input_whose_final_url_is_unlisted_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

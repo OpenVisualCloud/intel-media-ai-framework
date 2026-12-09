@@ -287,6 +287,7 @@ async def test_a_job_alone_reports_its_records_and_every_asset_it_wrote(served):
     ]
 
 
+@pytest.mark.security
 async def test_a_job_that_wrote_more_assets_than_the_bound_says_its_list_was_cut(served):
     served([_aggregate()], job=_job(calls=1), job_assets=[CONTENT_ID], truncated=True)
 
@@ -376,6 +377,7 @@ async def test_the_tenant_moment_count_reads_the_whole_tenant():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 async def test_every_call_is_audited_with_the_assets_it_reported_moments_for(served):
     _, audits = served(
         [_aggregate(CONTENT_ID, moment_count=2), _aggregate(OTHER_CONTENT_ID)],
@@ -398,6 +400,7 @@ async def test_every_call_is_audited_with_the_assets_it_reported_moments_for(ser
     ]
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("arguments", "job", "found"),
     [
@@ -417,6 +420,7 @@ async def test_a_call_that_found_nothing_is_audited_as_such(served, arguments, j
     assert (audit["exposed"], audit["found"]) == ([], found)
 
 
+@pytest.mark.security
 async def test_a_report_whose_audit_cannot_be_written_is_withheld(served):
     served([_aggregate(moment_count=1)], audit_error=OSError("connection lost"))
 

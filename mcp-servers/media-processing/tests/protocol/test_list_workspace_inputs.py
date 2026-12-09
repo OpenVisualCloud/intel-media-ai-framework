@@ -171,6 +171,7 @@ async def test_service_and_mcp_results_agree(tmp_path) -> None:
     assert through_mcp.operation_id != direct.operation_id
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_an_unreadable_source_is_a_typed_result_and_names_no_path(tmp_path) -> None:
     # A stable failure before any media work stays a typed tool result; an exception reaching the

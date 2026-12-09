@@ -213,6 +213,7 @@ async def test_a_re_embedding_pass_holds_no_connection_while_it_embeds(conn, poo
     assert (report["status"], report["processed"]) == ("completed", 3)
 
 
+@pytest.mark.security
 async def test_a_query_that_cannot_get_a_connection_says_so_within_the_acquire_timeout(
     conn,
     pooled_db,

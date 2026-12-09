@@ -48,6 +48,7 @@ def test_mcp_tools_advertise_output_schemas(mcp, server: str) -> None:
         Draft202012Validator.check_schema(listed[tool])
 
 
+@pytest.mark.security
 def test_media_processing_rejects_origin_and_foreign_host(stack) -> None:
     base = stack.require("media-processing").url
     with http(base, 5.0) as client:

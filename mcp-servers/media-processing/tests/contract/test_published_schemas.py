@@ -246,6 +246,7 @@ def test_published_examples_validate_against_the_published_document() -> None:
     assert schema_rejected, "no invalid example was rejected by a published document"
 
 
+@pytest.mark.security
 def test_the_uri_pattern_and_the_uri_validator_agree() -> None:
     """The published pattern must never be laxer than what this repository actually enforces.
 

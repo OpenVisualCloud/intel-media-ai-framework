@@ -111,6 +111,7 @@ async def test_call_once_retries_only_an_unreachable_server():
     assert len(caller.calls) == 2
 
 
+@pytest.mark.security
 async def test_a_key_over_the_upstream_limit_is_refused():
     with pytest.raises(ValueError, match="over the upstream limit"):
         await call_media(_Scripted(), "x", "k" * 300, {}, 10)

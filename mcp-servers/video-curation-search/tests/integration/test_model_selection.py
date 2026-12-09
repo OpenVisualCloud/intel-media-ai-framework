@@ -161,6 +161,7 @@ async def test_a_running_reindex_run_refuses_a_new_model(conn, gateway):
         await search_server.select_embedding_model(model_id=_OTHER, tenant=tenant)
 
 
+@pytest.mark.security
 async def test_a_model_the_deployment_does_not_offer_is_refused(conn, gateway):
     with pytest.raises(profiles.ModelNotOffered, match="BAAI/bge-m3"):
         await search_server.select_embedding_model(model_id="Qwen/Qwen3-VL-Embedding-2B", tenant="sel-unknown")
@@ -239,6 +240,7 @@ async def test_search_reranks_with_the_model_it_names_and_records_it(conn, gatew
     assert models["embedding"]["model"] == _DEFAULT
 
 
+@pytest.mark.security
 async def test_clear_index_empties_the_tenant_and_lets_the_model_change(conn, gateway):
     tenant, source_id = "clear-switch", _source_id("clear and switch")
     other, other_source = "clear-bystander", _source_id("bystander")
@@ -283,6 +285,7 @@ async def test_clear_index_empties_the_tenant_and_lets_the_model_change(conn, ga
     assert await _rows(conn, "SELECT count(*) FROM indexing_record WHERE tenant = %s", (tenant,)) == [(1,)]
 
 
+@pytest.mark.security
 async def test_clear_index_refuses_a_confirmation_that_differs(conn, gateway):
     tenant, source_id = "clear-mismatch", _source_id("mismatch")
     await _index(tenant, source_id, "A lamp on a desk.")
@@ -293,6 +296,7 @@ async def test_clear_index_refuses_a_confirmation_that_differs(conn, gateway):
     assert (await search_server.get_index_state(tenant=tenant)).tenant_moment_count == 1
 
 
+@pytest.mark.security
 async def test_a_tenant_scoped_deletion_record_names_no_asset(conn):
     with pytest.raises(psycopg.errors.CheckViolation):
         await conn.execute(

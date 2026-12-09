@@ -31,6 +31,7 @@ MARKERS = {
     "agent": "Langflow agent journey through the demo UI",
     "slow": "takes more than a few seconds (model inference or curation)",
     "quality": "expectations on model output; deselect with -m 'not quality'",
+    "security": "checks a control named in docs/threat_model.md",
 }
 _RUN_ID = pytest.StashKey[str]()
 _STARTED = pytest.StashKey[float]()

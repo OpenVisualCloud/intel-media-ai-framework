@@ -237,6 +237,7 @@ def test_a_new_model_family_gets_its_prefix_from_the_table_alone(gateway, monkey
     assert fake.request["json"]["input"] == "query: a painting"
 
 
+@pytest.mark.security
 def test_every_call_is_audited_as_a_model_call_with_a_digest_of_its_text(gateway, audits):
     gateway()
     text = "a framed painting on a wall"
@@ -262,6 +263,7 @@ def test_every_call_is_audited_as_a_model_call_with_a_digest_of_its_text(gateway
     }
 
 
+@pytest.mark.security
 def test_the_audit_never_keeps_the_text_itself(gateway, audits):
     gateway()
 
@@ -279,6 +281,7 @@ def test_an_omitted_tenant_is_audited_under_the_deployment_default(gateway, audi
     assert (audits[0]["tenant"], audits[0]["job_id"]) == ("deployment-tenant", None)
 
 
+@pytest.mark.security
 def test_an_embedding_whose_audit_cannot_be_written_is_withheld(gateway, audits):
     gateway()
     audits.refuse(RuntimeError("database refused the row"))
@@ -287,6 +290,7 @@ def test_an_embedding_whose_audit_cannot_be_written_is_withheld(gateway, audits)
         asyncio.run(create_embedding_tool(text="a framed painting", include_vector=True))
 
 
+@pytest.mark.security
 def test_a_model_call_that_failed_leaves_no_audit(monkeypatch, audits):
     monkeypatch.setattr(
         embeddings.httpx,

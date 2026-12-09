@@ -248,6 +248,7 @@ async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:  # p
     assert _live_pipeline_states() == []
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_extract_audio_reports_a_bus_error_after_the_running_state_as_corrupt_media(

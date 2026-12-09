@@ -77,6 +77,7 @@ async def test_a_published_artifact_reads_back_as_a_verified_reference(tmp_path)
     assert not snapshot_path.exists()
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_unknown_and_foreign_artifacts_are_indistinguishable(tmp_path) -> None:
     """Otherwise a caller enumerates another workspace's artifact ids by comparing failures.
@@ -103,6 +104,7 @@ async def test_unknown_and_foreign_artifacts_are_indistinguishable(tmp_path) -> 
     assert foreign[0] == "SOURCE_UNAVAILABLE"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_checksum_mismatch_is_refused_before_the_bytes_are_used(tmp_path) -> None:
     """A record and bytes that disagree is local corruption, and it stops here.
@@ -128,6 +130,7 @@ async def test_checksum_mismatch_is_refused_before_the_bytes_are_used(tmp_path) 
     assert error.value.code == "SOURCE_CHECKSUM_MISMATCH"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_path_policy_matches_the_source_resolver_case_for_case(tmp_path) -> None:
     """One containment rule, applied to a second root rather than reimplemented for it."""
@@ -155,6 +158,7 @@ async def test_path_policy_matches_the_source_resolver_case_for_case(tmp_path) -
         assert str(tmp_path) not in str(error.value)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_an_artifact_without_a_provenance_record_is_unavailable(tmp_path) -> None:
     """Bytes alone are not a readable artifact.
@@ -177,6 +181,7 @@ async def test_an_artifact_without_a_provenance_record_is_unavailable(tmp_path) 
     assert error.value.code == "SOURCE_UNAVAILABLE"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_read_is_bounded_and_holds_no_descriptor_across_cancellation(
     tmp_path,

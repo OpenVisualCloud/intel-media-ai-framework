@@ -282,6 +282,7 @@ async def test_every_advertised_tool_describes_the_request_fields_they_all_share
     assert not bare, "these advertised request fields carry no description: " + ", ".join(bare)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_every_idempotency_key_is_advertised_with_the_bound_the_request_enforces(
     tmp_path,

@@ -81,6 +81,7 @@ async def _run(
     )
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_capacity_refusal_leaves_the_key_free_for_a_retry() -> None:
     """The registry declares `CAPACITY_EXCEEDED` retryable, so the key must not hold the refusal.
@@ -199,6 +200,7 @@ def test_an_oserror_without_declared_retryability_keeps_the_retryable_reading() 
     assert failure.retryable is True
 
 
+@pytest.mark.security
 def test_an_oserrors_own_text_never_becomes_the_callers_message() -> None:
     """detect_objects, detect_video_events and transcribe_audio hand a bare `OSError` straight in, and its
     text names the container path; the artifact store's own fixed sentences still pass through."""

@@ -23,6 +23,7 @@ def test_resolving_a_preset_returns_a_copy():
     assert original.frames.interval_ns == plans.DEFAULT_INTERVAL_NS
 
 
+@pytest.mark.security
 def test_unknown_preset_is_refused_naming_the_choices():
     with pytest.raises(ValueError, match="frames-captioned"):
         plans.resolve("everything")
@@ -35,6 +36,7 @@ def test_a_plan_object_is_validated():
     assert resolved.frames is None
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("plan", "message"),
     [
@@ -90,6 +92,7 @@ def test_caption_images_per_call_defaults_to_the_upstream_maximum():
     assert CaptionPlan().images_per_call == limits.MAX_CAPTION_IMAGES_PER_REQUEST
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "frames",
     [
@@ -104,12 +107,14 @@ def test_a_plan_that_would_create_unbounded_work_is_refused(frames):
         Plan.model_validate({"frames": frames, "caption": {}})
 
 
+@pytest.mark.security
 def test_the_floors_hold_a_longest_source_to_a_bounded_job():
     longest = limits.MAX_SOURCE_DURATION_NS
     assert -(-longest // limits.MIN_FRAME_INTERVAL_NS) <= 27_000
     assert -(-longest // limits.MIN_KEYFRAME_WINDOW_NS) <= 900
 
 
+@pytest.mark.security
 def test_the_floors_themselves_are_accepted():
     Plan.model_validate({"frames": {"interval_ns": limits.MIN_FRAME_INTERVAL_NS}, "caption": {}})
     Plan.model_validate(
@@ -117,6 +122,7 @@ def test_the_floors_themselves_are_accepted():
     )
 
 
+@pytest.mark.security
 def test_a_range_cannot_end_past_the_longest_source():
     # A container that declares no duration leaves range.end_ns as the only bound on the windows.
     with pytest.raises(ValidationError, match="less than or equal to"):
@@ -126,6 +132,7 @@ def test_a_range_cannot_end_past_the_longest_source():
     Plan.model_validate({"range": {"end_ns": limits.MAX_SOURCE_DURATION_NS}, "transcript": {}})
 
 
+@pytest.mark.security
 def test_integer_plan_fields_are_upper_bounded():
     with pytest.raises(ValidationError):
         Plan.model_validate({"frames": {"interval_ns": limits.MAX_SOURCE_DURATION_NS + 1}, "caption": {}})
@@ -209,6 +216,7 @@ def test_an_ignored_model_is_not_checked_against_the_plan():
         plans.with_models(plan, vision_model="florence2-base", speech_model="whisper-large-v3")
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "plan",
     [
@@ -226,6 +234,7 @@ def test_a_model_name_outside_the_upstream_rules_is_refused(plan):
         plans.resolve(plan)
 
 
+@pytest.mark.security
 def test_a_refused_merge_names_the_field_without_pydantic_s_text():
     plan = plans.resolve("frames-captioned")
     with pytest.raises(ValueError) as raised:

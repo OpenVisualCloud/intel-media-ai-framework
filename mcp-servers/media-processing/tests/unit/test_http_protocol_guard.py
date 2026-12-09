@@ -76,6 +76,7 @@ def test_a_body_that_claims_nothing_modern_is_left_to_the_sdk(body: bytes) -> No
     assert not carries_modern_envelope(body)
 
 
+@pytest.mark.security
 def test_a_body_too_deep_to_decode_claims_nothing() -> None:
     # `json.loads` raises RecursionError, not ValueError, on deep nesting. A body that cannot be
     # decoded claims nothing, exactly like any other malformed one, so the SDK answers it with its own
@@ -157,6 +158,7 @@ def _body(sent: list[dict]) -> dict:
     return json.loads(payload)
 
 
+@pytest.mark.security
 def test_a_modern_request_without_the_version_header_is_refused_with_the_mismatch_code() -> None:
     # The SDK selects its modern path from that header, so without this the request is answered on
     # the handshake-era path and silently loses every modern result field.
@@ -221,6 +223,7 @@ def test_a_chunked_body_is_reassembled_for_the_decision_and_replayed_in_order() 
     assert _status(served) == 200
 
 
+@pytest.mark.security
 def test_a_modern_envelope_padded_past_the_old_64_kib_ceiling_is_still_refused() -> None:
     # The guard exists so that a modern request is never silently answered on the handshake-era path.
     # A ceiling below what the SDK accepts lets a caller pad their way around it, so the ceiling is
@@ -234,10 +237,12 @@ def test_a_modern_envelope_padded_past_the_old_64_kib_ceiling_is_still_refused()
     assert app.calls == 0
 
 
+@pytest.mark.security
 def test_the_inspection_ceiling_is_the_transports_body_limit() -> None:
     assert MAX_INSPECTED_BODY_BYTES == DEFAULT_MAX_REQUEST_BODY_SIZE
 
 
+@pytest.mark.security
 def test_a_body_past_the_transports_body_limit_is_passed_through_untouched() -> None:
     # The SDK refuses it with 413 before anything reads it, so nothing past this size can be served
     # and buffering it here to say so would be the defect.
@@ -275,6 +280,7 @@ def test_a_request_to_another_path_or_of_another_type_is_not_inspected(scope: di
     assert reads <= 1
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("method", ["GET", "DELETE"])
 @pytest.mark.parametrize("version", [None, "2025-06-18", MODERN])
 def test_get_and_delete_on_the_mcp_path_are_refused_whatever_the_version_header(
@@ -291,6 +297,7 @@ def test_get_and_delete_on_the_mcp_path_are_refused_whatever_the_version_header(
     assert app.calls == 0
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("version", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
 def test_a_modern_request_with_a_handshake_era_version_header_is_refused(version: str) -> None:
     app, sent = _drive(_scope(headers=[(PROTOCOL_VERSION_HEADER, version)]), [_modern_body()])
@@ -300,6 +307,7 @@ def test_a_modern_request_with_a_handshake_era_version_header_is_refused(version
     assert app.calls == 0
 
 
+@pytest.mark.security
 def test_a_declared_over_limit_content_length_skips_read_ahead() -> None:
     app = RecordingApp()
     guard = ProtocolVersionGuard(app, path=MCP_PATH)
@@ -320,6 +328,7 @@ def test_a_declared_over_limit_content_length_skips_read_ahead() -> None:
     assert reads == 1
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("method", "path", "headers", "expected"),
     [

@@ -5,6 +5,8 @@
 
 from typing import cast
 
+import pytest
+
 from curation.jobs import JobStore
 from curation.upstream import ToolCaller
 from curation.worker import Worker
@@ -24,6 +26,7 @@ class RecordingStore:
         return {"job_id": job_id, "status": status}
 
 
+@pytest.mark.security
 async def test_a_job_stored_with_an_out_of_bound_plan_is_finished_failed():
     store = RecordingStore()
     worker = Worker(

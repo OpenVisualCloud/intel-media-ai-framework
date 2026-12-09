@@ -289,6 +289,7 @@ async def test_a_fragment_with_no_staged_path_is_refused_and_written_nowhere_els
     assert _live_pipeline_states() == []
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_a_deadline_while_chunking_reports_null_and_leaves_nothing_behind(

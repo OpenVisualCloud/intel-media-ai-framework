@@ -189,6 +189,7 @@ async def test_a_reindex_call_starts_with_no_counts_and_no_outcome(conn):
     assert await cursor.fetchone() == (0, 0, 0, 0, None, None)
 
 
+@pytest.mark.security
 async def test_a_reindex_call_cannot_reference_another_tenants_run(conn):
     run_id = await _open_run(conn, "call-owner")
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
@@ -295,11 +296,13 @@ def test_the_baseline_carries_no_upgrade_code():
 # ---------------------------------------------------------------------------
 # The apply path
 # ---------------------------------------------------------------------------
+@pytest.mark.security
 async def test_the_recorded_checksum_is_the_files_own(conn):
     cursor = await conn.execute("SELECT checksum FROM schema_baseline")
     assert await cursor.fetchall() == [(_CHECKSUM,)]
 
 
+@pytest.mark.security
 def test_an_empty_database_gets_the_schema_and_its_checksum(pg_container):
     database = _fresh_database(pg_container, "baseline_empty")
 
@@ -312,6 +315,7 @@ def test_an_empty_database_gets_the_schema_and_its_checksum(pg_container):
     )
 
 
+@pytest.mark.security
 def test_a_matching_checksum_skips_the_schema(pg_container):
     database = _fresh_database(pg_container, "baseline_matching")
     assert schema_apply.apply(pg_container, database)[0] == 0
@@ -323,6 +327,7 @@ def test_a_matching_checksum_skips_the_schema(pg_container):
     assert schema_apply.psql(pg_container, database, "SELECT count(*) FROM schema_baseline") == (0, "1\n")
 
 
+@pytest.mark.security
 def test_a_differing_checksum_stops_with_a_recreate_instruction(pg_container):
     database = _fresh_database(pg_container, "baseline_differing")
     assert schema_apply.apply(pg_container, database)[0] == 0
@@ -340,6 +345,7 @@ def test_a_differing_checksum_stops_with_a_recreate_instruction(pg_container):
     )
 
 
+@pytest.mark.security
 def test_a_database_holding_schema_objects_without_a_baseline_is_refused_atomically(pg_container):
     database = _fresh_database(pg_container, "baseline_nonempty")
     assert schema_apply.psql(pg_container, database, "CREATE TABLE source_asset (id INT)")[0] == 0

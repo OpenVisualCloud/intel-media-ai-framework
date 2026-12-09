@@ -55,6 +55,7 @@ async def test_full_plan_indexes_every_frame_and_segment():
     assert "person" in frame_moment["fused_caption"]
 
 
+@pytest.mark.security
 async def test_every_media_call_is_bounded_by_its_deadline_plus_the_configured_margin(monkeypatch):
     monkeypatch.setattr(config, "UPSTREAM_CALL_MARGIN_S", 7)
     deadlines = {
@@ -149,6 +150,7 @@ async def test_any_other_refused_index_call_fails_only_its_own_moments():
     assert any(error["code"] == REFUSED for error in job.errors())
 
 
+@pytest.mark.security
 async def test_every_index_call_carries_the_job_tenant_and_classification():
     _, search, _ = await _run("full", job=MemoryJob(tenant="acme", classification="confidential"))
     assert search.calls
@@ -170,6 +172,7 @@ async def test_a_fifteen_minute_video_is_sampled_in_windows_without_repeating_a_
         assert len(call["images"]) <= plans.DEFAULT_CAPTION_IMAGES_PER_CALL
 
 
+@pytest.mark.security
 async def test_detect_calls_respect_the_upstream_batch_limit():
     media, _, _ = await _run("frames-full", media=FakeMedia(duration_ns=100 * SECOND))
     sizes = [len(call["images"]) for call in media.calls_to("detect_objects")]
@@ -482,6 +485,7 @@ async def test_a_failed_transcription_fails_only_its_piece():
     assert job.total("indexed") == 2
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("media", "plan", "code"),
     [
@@ -544,6 +548,7 @@ async def test_an_unreachable_search_is_retried():
     assert job.total("indexed") == 3
 
 
+@pytest.mark.security
 async def test_an_oversized_bundle_fails_locally_and_is_not_sent():
     search = FakeSearch()
     pipeline = _pipeline(FakeMedia(), search, MemoryJob())
@@ -554,6 +559,7 @@ async def test_an_oversized_bundle_fails_locally_and_is_not_sent():
     assert not search.calls
 
 
+@pytest.mark.security
 async def test_idempotency_keys_are_unique_per_call_and_within_the_upstream_limit():
     media, _, _ = await _run("full")
     keys = [args["idempotency_key"] for tool, args in media.calls if "idempotency_key" in args]

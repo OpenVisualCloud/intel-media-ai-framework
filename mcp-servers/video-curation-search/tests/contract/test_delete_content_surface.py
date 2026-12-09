@@ -56,6 +56,7 @@ def test_job_id_is_an_optional_bounded_string():
     assert (branch["minLength"], branch["maxLength"]) == (1, contracts.MAX_JOB_ID_LENGTH)
 
 
+@pytest.mark.security
 def test_no_classification_argument_is_accepted():
     assert not [name for name in INPUT["properties"] if "classification" in name]
 
@@ -88,10 +89,12 @@ def test_the_description_states_what_a_deletion_does(phrase):
     assert phrase in " ".join(DELETE_CONTENT.description.split())
 
 
+@pytest.mark.security
 def test_the_instructions_restrict_deletion_to_an_explicit_need():
     assert "delete_content is the only way anything leaves the index" in search_server.INSTRUCTIONS
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "arguments",
     [

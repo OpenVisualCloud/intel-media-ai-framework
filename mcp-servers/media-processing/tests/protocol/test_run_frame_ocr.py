@@ -402,6 +402,7 @@ async def test_digits_mode_on_a_profile_without_every_digit_is_refused_before_th
     assert result.source is None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_model_proc_that_changed_after_verification_is_an_unavailable_profile(tmp_path) -> None:
     context, digest = _provision(tmp_path)
@@ -450,6 +451,7 @@ async def test_a_recogniser_failure_keeps_its_code_and_its_pipeline_diagnostics(
     assert result.lineage is not None and result.data is None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_reply_past_the_character_bound_is_refused_rather_than_shortened(tmp_path) -> None:
     context, digest = _provision(tmp_path)
@@ -513,6 +515,7 @@ async def test_one_key_replays_its_result_and_refuses_different_arguments(tmp_pa
     assert conflict.operation_id == first.operation_id
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_busy_media_slot_is_refused_as_retryable_and_not_recorded(tmp_path) -> None:
     context, digest = _provision(tmp_path)
@@ -542,6 +545,7 @@ async def test_a_busy_media_slot_is_refused_as_retryable_and_not_recorded(tmp_pa
     assert len(recogniser.plans) == 1
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_deadline_is_a_retryable_failure(tmp_path) -> None:
     context, digest = _provision(tmp_path)
@@ -807,6 +811,7 @@ async def test_every_advertised_run_frame_ocr_field_carries_a_description(tmp_pa
     assert not gaps, gaps
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_another_workspace_is_refused_before_any_profile_source_or_model_work(tmp_path) -> None:
     context, digest = _provision(tmp_path)
@@ -821,6 +826,7 @@ async def test_another_workspace_is_refused_before_any_profile_source_or_model_w
     assert result.source is None and result.lineage is None and result.pipeline is None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_read_longer_than_one_region_may_hold_is_refused_typed(tmp_path) -> None:
     """The decoder cannot emit more characters than its steps, but a profile with more steps than the

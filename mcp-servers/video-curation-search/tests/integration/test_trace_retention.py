@@ -14,6 +14,8 @@ import pytest
 
 from search import config, purge_traces
 
+pytestmark = pytest.mark.security
+
 
 @pytest.fixture
 async def db_conn(pg_container):

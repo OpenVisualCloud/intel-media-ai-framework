@@ -155,6 +155,7 @@ def test_the_access_policy_names_the_tenant_the_label_and_the_filter_that_admitt
     assert sorted(schema["properties"]["admitted_by"]["enum"]) == ["caller", "default"]
 
 
+@pytest.mark.security
 def test_the_access_policy_describes_a_filter_and_never_an_authorization():
     text = " ".join(
         [" ".join((contracts.AccessPolicy.__doc__ or "").split()), _description(contracts.AccessPolicy, "admitted_by")]
@@ -203,6 +204,7 @@ _VALID_ADDRESS = {
 }
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("tool", sorted(_VALID_ADDRESS))
 @pytest.mark.parametrize("job_id", ["", "j" * (contracts.MAX_JOB_ID_LENGTH + 1)])
 def test_a_job_id_outside_its_bounds_is_refused_at_the_schema(monkeypatch, tool, job_id):

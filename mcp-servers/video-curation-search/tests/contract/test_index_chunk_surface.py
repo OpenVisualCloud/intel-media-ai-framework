@@ -93,6 +93,7 @@ def test_the_bundle_schema_is_the_three_moment_variants():
     )
 
 
+@pytest.mark.security
 def test_every_variant_refuses_fields_it_does_not_declare():
     assert all(variant.get("unevaluatedProperties") is False for variant in VARIANTS)
     assert all(variant["properties"]["source"].get("unevaluatedProperties") is False for variant in VARIANTS)
@@ -103,6 +104,7 @@ def test_a_bundle_built_from_upstream_results_validates_against_the_advertised_s
     jsonschema.validate(_upstream_built_bundles()[kind], BUNDLE_ITEMS)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "malformed",
     [
@@ -117,6 +119,7 @@ def test_a_malformed_bundle_fails_the_advertised_schema(malformed):
         jsonschema.validate(malformed, BUNDLE_ITEMS)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("location", "bound"),
     [
@@ -138,6 +141,7 @@ def test_the_upstream_bounds_are_advertised(location, bound):
     assert node[keyword] == value
 
 
+@pytest.mark.security
 def test_job_id_is_an_optional_bounded_string():
     schema = INDEX_CHUNK.input_schema
     assert "job_id" not in schema.get("required", [])
@@ -282,6 +286,7 @@ def test_an_entry_that_is_not_an_object_fails_alone_and_its_sibling_is_indexed(
     ]
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "bundles",
     ["not a list", {"frame": {}}, [], [{"not": "a bundle"}] * (contracts.MAX_BUNDLES_PER_CALL + 1)],
@@ -297,6 +302,7 @@ def test_a_bundles_argument_that_is_not_a_bounded_list_still_fails_the_call(
     assert stubbed_writes == []
 
 
+@pytest.mark.security
 def test_the_largest_call_allowed_fits_under_the_transports_request_body_limit():
     """The MCP transport refuses a body over its limit before the handler runs, so the call fails as a
     whole with no per-bundle outcomes. Every call within both bounds has to fit under it."""
@@ -319,6 +325,7 @@ def test_the_advertised_bundles_argument_states_the_per_bundle_size_limit():
     assert "only" in description and "own image" in description
 
 
+@pytest.mark.security
 def test_a_bundle_over_the_size_limit_fails_alone_and_its_sibling_is_indexed(stubbed_writes):
     oversized = sized_bundle(_upstream_built_bundles()["frame"], contracts.MAX_BUNDLE_BYTES + 1)
 
@@ -379,6 +386,7 @@ def _largest_call() -> dict:
     }
 
 
+@pytest.mark.security
 def test_the_largest_call_allowed_reaches_the_handler_over_http(monkeypatch, stubbed_writes):
     size, response = _post_index_chunk(monkeypatch, _largest_call())
 
@@ -390,6 +398,7 @@ def test_the_largest_call_allowed_reaches_the_handler_over_http(monkeypatch, stu
     assert len(stubbed_writes) == 1
 
 
+@pytest.mark.security
 def test_a_body_over_the_transports_limit_is_refused_before_the_handler(monkeypatch, stubbed_writes):
     """The control for the test above: the limit is real in this application, so passing there is
     the bounds fitting rather than nothing being enforced."""

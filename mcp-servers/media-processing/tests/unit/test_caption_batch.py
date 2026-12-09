@@ -508,6 +508,7 @@ async def test_a_mixed_batch_is_retryable_only_when_every_failure_is(tmp_path) -
     assert reversed_order.error.retryable is False
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_rejects_malformed_or_oversized_reply(tmp_path) -> None:
     """A reply we cannot use is that image's failure, under one stable code, and the batch survives.
@@ -644,6 +645,7 @@ _BUDGET_FILLING_DESCRIPTION = "\x01" * MAX_DESCRIPTION_CHARACTERS
 _DESCRIPTIONS_WITHIN_BUDGET = 8
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_budget_refuses_the_images_that_would_not_fit_one_response(tmp_path) -> None:
     """The centrepiece of this tool's design, at the layer that decides it.
@@ -940,6 +942,7 @@ async def test_a_failed_image_keeps_its_place_when_calls_run_concurrently(tmp_pa
     assert result.data.observations[3].description == "The frame af_frame_0003."
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_running_out_of_time_stops_sending_and_abandons_later_calls(tmp_path) -> None:
     """When the batch's deadline ends the model phase, nothing more is sent, calls still open are let go,

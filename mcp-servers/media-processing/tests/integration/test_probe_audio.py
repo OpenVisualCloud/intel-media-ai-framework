@@ -119,6 +119,7 @@ async def test_probe_audio_rejects_media_without_audio(tmp_path) -> None:
     assert result.error.retryable is False
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_probe_audio_returns_stable_corrupt_media_error(tmp_path) -> None:

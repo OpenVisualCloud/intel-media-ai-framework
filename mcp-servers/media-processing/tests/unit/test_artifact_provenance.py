@@ -64,6 +64,7 @@ async def _publish(store, context, *, origin=None, relative_path=RELATIVE_PATH):
         )
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_publication_records_provenance_the_caller_could_not_forge(tmp_path) -> None:
     """The record combines what the tool declared with what the store measured.

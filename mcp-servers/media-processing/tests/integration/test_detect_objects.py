@@ -246,6 +246,7 @@ async def test_crops_are_published_from_real_detections(tmp_path) -> None:
             assert resolved.provenance.source.source_id == result.source.source_id
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_verified_bytes_are_analyzed_after_a_hard_link_mutation(tmp_path) -> None:
@@ -271,6 +272,7 @@ async def test_verified_bytes_are_analyzed_after_a_hard_link_mutation(tmp_path) 
     assert result.error.code == "SOURCE_CHECKSUM_MISMATCH"
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_model_checksum_mismatch_fails_before_pipeline_construction(tmp_path) -> None:

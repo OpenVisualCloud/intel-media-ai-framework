@@ -378,6 +378,7 @@ async def test_extract_audio_never_completes_partial_file(tmp_path) -> None:
     assert list(artifact_root.rglob("*.partial")) == []
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_extract_audio_returns_stable_corrupt_media_error(tmp_path) -> None:

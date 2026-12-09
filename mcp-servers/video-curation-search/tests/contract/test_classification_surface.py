@@ -13,6 +13,8 @@ from fastmcp.exceptions import ToolError
 
 from search import contracts, search_server
 
+pytestmark = pytest.mark.security
+
 _VOCABULARY = ["public", "internal", "confidential", "restricted"]
 
 

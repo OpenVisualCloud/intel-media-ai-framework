@@ -30,6 +30,7 @@ def _asset(
     )
 
 
+@pytest.mark.security
 def test_external_asset_import_is_atomic_and_offline_verifiable(
     tmp_path: Path,
 ) -> None:
@@ -90,6 +91,7 @@ def test_external_asset_import_publishes_no_partial_profile_on_failure(
     assert not list(cache_root.glob(".*.part"))
 
 
+@pytest.mark.security
 def test_external_asset_import_has_no_fallible_verification_after_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -115,6 +117,7 @@ def test_external_asset_import_has_no_fallible_verification_after_publish(
     assert imported[0].path == cache_root / "profile" / "fixture.bin"
 
 
+@pytest.mark.security
 def test_external_asset_verifier_rejects_checksum_mismatch(tmp_path: Path) -> None:
     cache_root = tmp_path / "cache"
     cached = cache_root / "profile" / "fixture.bin"
@@ -145,6 +148,7 @@ def test_external_asset_verifier_reports_an_absent_asset_as_missing(tmp_path: Pa
         ExternalAssetVerifier(assets=[_asset()], cache_root=cache_root).verify()
 
 
+@pytest.mark.security
 def test_external_asset_verifier_rejects_path_replaced_after_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -186,6 +190,7 @@ def test_external_asset_verifier_allows_contained_regular_symlink(
     assert resolved[0].path == target
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("kind", ["escaping_symlink", "directory", "fifo"])
 def test_external_asset_verifier_rejects_unsafe_file_policy(tmp_path: Path, kind: str) -> None:
     cache_root = tmp_path / "cache"

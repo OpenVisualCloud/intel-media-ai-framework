@@ -14,6 +14,8 @@ from fastmcp.exceptions import ToolError
 
 from curation import config, server
 
+pytestmark = pytest.mark.security
+
 
 class _Response:
     def __init__(self, status_code: int, body: bytes) -> None:

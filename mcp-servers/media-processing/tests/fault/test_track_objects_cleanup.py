@@ -260,6 +260,7 @@ async def test_cancelled_tracking_reaches_null_and_publishes_nothing(tmp_path: P
     assert set(_live_pipeline_states()) <= {"null"}
 
 
+@pytest.mark.security
 async def test_a_corrupt_source_fails_typed_and_a_healthy_run_follows_in_one_process(
     tmp_path: Path,
 ) -> None:

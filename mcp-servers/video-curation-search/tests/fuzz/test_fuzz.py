@@ -13,6 +13,8 @@ import pytest
 
 import fuzzrun
 
+pytestmark = pytest.mark.security
+
 #: Found, and deliberately not fixed: reported as a KnownFinding warning instead of a failure. None so far.
 KNOWN: dict[str, dict[str, str]] = {}
 HARNESSES = fuzzrun.harnesses(Path(__file__).parent, KNOWN)

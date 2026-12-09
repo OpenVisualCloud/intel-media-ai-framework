@@ -391,6 +391,7 @@ def test_quantizing_a_piece_length_only_ever_removes_a_partial_sample() -> None:
     assert quantize_to_sample(120 * _SECOND + NS_PER_AUDIO_SAMPLE - 1) == 120 * _SECOND
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "piece_count",
     [

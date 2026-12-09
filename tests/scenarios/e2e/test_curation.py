@@ -91,6 +91,7 @@ def test_evidence_lies_within_the_video(curated, mcp, tenant) -> None:
     evidence_within(rows, int(curated.fixture.manifest["duration_ns"]), tolerance_ns=500_000_000)
 
 
+@pytest.mark.security
 def test_classification_filter_hides_internal_content(curated, mcp, tenant) -> None:
     args = {"query": QUERY, "tenant": tenant, "allowed_classifications": ["public"], "top_n": 10}
     found = ok(mcp.search.call("search", args))

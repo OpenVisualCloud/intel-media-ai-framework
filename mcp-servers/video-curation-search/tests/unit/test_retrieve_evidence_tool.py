@@ -343,6 +343,7 @@ async def test_each_mode_forwards_its_own_arguments(served):
     }
 
 
+@pytest.mark.security
 async def test_an_omitted_filter_forwards_the_deployment_default_in_both_modes(served, monkeypatch):
     monkeypatch.setattr(search_server.config, "DEFAULT_ALLOWED_CLASSIFICATIONS", ("public", "internal"))
     _, moment_calls = served(moment=_resolved("pts_0", 0, resolved=True))
@@ -419,6 +420,7 @@ async def test_a_moments_kind_and_modality_are_published_in_both_modes(served, s
         assert (entry.source_type, entry.modality) == (source_type, modality)
 
 
+@pytest.mark.security
 async def test_a_resolved_moment_is_audited_with_what_it_exposed(served):
     connection, _ = served(moment=_resolved("pts_0", 0, resolved=True))
 
@@ -445,6 +447,7 @@ async def test_a_resolved_moment_is_audited_with_what_it_exposed(served):
     ]
 
 
+@pytest.mark.security
 async def test_a_window_is_audited_with_its_page_and_every_moment_it_exposed(served, monkeypatch):
     monkeypatch.setattr(search_server.config, "DEFAULT_ALLOWED_CLASSIFICATIONS", ("public",))
     connection, _ = served(
@@ -466,6 +469,7 @@ async def test_a_window_is_audited_with_its_page_and_every_moment_it_exposed(ser
     )
 
 
+@pytest.mark.security
 async def test_a_call_that_found_nothing_is_audited_as_such(served):
     connection, _ = served(moment=None)
 
@@ -475,6 +479,7 @@ async def test_a_call_that_found_nothing_is_audited_as_such(served):
     assert (audit["exposed"], audit["found"]) == ([], False)
 
 
+@pytest.mark.security
 async def test_evidence_whose_audit_cannot_be_written_is_withheld(served):
     served(moment=_resolved("pts_0", 0, resolved=True), audit_error=OSError("connection lost"))
 
@@ -641,6 +646,7 @@ async def test_resolve_moment_on_a_transcript_segment_chunk_returns_its_own_text
     assert moment["observations"] == []
 
 
+@pytest.mark.security
 async def test_neither_mode_can_be_resolved_without_a_classification_filter():
     """The filter is required rather than defaulting to every classification, so no internal caller
     can resolve evidence unfiltered by leaving it out."""
@@ -826,6 +832,7 @@ async def test_resolve_range_orders_by_a_total_order_so_pages_cannot_drop_or_rep
     assert "chunk_key" in order_by.split("LIMIT", 1)[0]
 
 
+@pytest.mark.security
 async def test_a_window_returns_a_bounded_page_by_default(served):
     """A window mode with no bound was one call away from a multi-megabyte response, from a tool whose
     own description invited walking a timeline with it."""
@@ -858,6 +865,7 @@ async def test_paging_a_single_moment_is_refused_rather_than_silently_ignored(se
         await retrieve_tool(content_id=CONTENT_ID, chunk_id="pts_0", offset=10)
 
 
+@pytest.mark.security
 async def test_resolve_range_refuses_an_empty_tenant_without_querying():
     """An empty tenant partitions nothing, so it is answered without a round trip."""
     connection = FakeConnection()

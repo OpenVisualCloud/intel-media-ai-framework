@@ -14,6 +14,8 @@ from fastmcp.exceptions import ToolError
 
 from search import config, search_server
 
+pytestmark = pytest.mark.security
+
 _TOOLS_LIST = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
 _MCP_HEADERS = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"}
 

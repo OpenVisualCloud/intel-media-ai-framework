@@ -211,6 +211,7 @@ def test_describing_the_same_model_twice_changes_nothing(
     assert "unchanged" in capsys.readouterr().out
 
 
+@pytest.mark.security
 def test_describe_model_refuses_to_overwrite_a_different_document_at_the_same_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -224,6 +225,7 @@ def test_describe_model_refuses_to_overwrite_a_different_document_at_the_same_pa
     assert written.read_text(encoding="utf-8") == "{}\n"
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("directory", ["../outside", "/absolute", "mine/missing"])
 def test_describe_model_refuses_a_directory_outside_the_cache_or_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str

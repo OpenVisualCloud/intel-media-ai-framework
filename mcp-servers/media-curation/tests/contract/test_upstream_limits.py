@@ -31,6 +31,7 @@ def _bound(model, field: str, kind: str):
     raise AssertionError(f"{model.__name__}.{field} has no {kind} bound")
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("mirrored", "upstream"),
     [
@@ -56,6 +57,7 @@ def test_mirrored_constant_matches(mirrored, upstream):
     assert mirrored == upstream
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("mirrored", "model", "field"),
     [
@@ -69,6 +71,7 @@ def test_mirrored_deadline_is_the_upstream_cap(mirrored, model, field):
     assert mirrored == _bound(model, field, "le")
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("waited", "model"),
     [
@@ -84,6 +87,7 @@ def test_curation_waits_as_long_as_the_longest_deadline_media_processing_compute
     assert model.model_fields["timeout_seconds"].default is None
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("plan_step", "options"),
     [(CaptionPlan, caption.CaptionImageOptions), (TranscriptPlan, transcript.TranscribeAudioOptions)],
@@ -93,10 +97,12 @@ def test_a_plan_s_model_name_is_one_media_processing_accepts(plan_step, options)
     assert _bound(plan_step, "model_profile", "pattern") == limits.MODEL_PROFILE_NAME_PATTERN
 
 
+@pytest.mark.security
 def test_a_plan_s_embedding_model_is_one_index_chunk_accepts():
     assert _bound(Plan, "embedding_model", "max_length") == search_contracts.MAX_MODEL_ID_LENGTH
 
 
+@pytest.mark.security
 def test_idempotency_key_limit_matches():
     assert limits.MAX_IDEMPOTENCY_KEY_LENGTH == _bound(SampleFramesRequest, "idempotency_key", "max_length")
 

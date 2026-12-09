@@ -73,6 +73,7 @@ async def test_a_lapsed_lease_is_taken_over_and_the_old_owner_locked_out(store, 
         await store.finish(job["job_id"], "w1", "succeeded")
 
 
+@pytest.mark.security
 async def test_units_accumulate_counts_and_cap_recorded_errors(store):
     job, _ = await store.create(**_job())
     await store.claim("w1", 60)
@@ -98,6 +99,7 @@ async def test_units_accumulate_counts_and_cap_recorded_errors(store):
     assert view["error_kinds"] == row["error_kinds"]
 
 
+@pytest.mark.security
 async def test_error_kinds_merge_across_units_and_survive_the_error_cap(store):
     job, _ = await store.create(**_job())
     await store.claim("w1", 60)

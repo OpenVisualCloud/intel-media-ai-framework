@@ -218,6 +218,7 @@ def test_the_per_item_costs_the_bound_was_derived_from_are_true() -> None:
     assert MAX_OCR_CHARACTERS >= MAX_OCR_REGIONS, "the bounds must admit one character per region"
 
 
+@pytest.mark.security
 def test_one_more_region_than_the_bound_is_refused() -> None:
     """At each region bound is an answer; one past it is refused rather than truncated."""
     # The request, per instant.
@@ -241,6 +242,7 @@ def test_one_more_region_than_the_bound_is_refused() -> None:
         RunFrameOcrResult.model_validate(_result(at_bound))
 
 
+@pytest.mark.security
 def test_one_more_instant_than_the_bound_is_refused() -> None:
     instants = [_request_instant(index) for index in range(MAX_OCR_INSTANTS)]
     RunFrameOcrRequest.model_validate(_request(instants))
@@ -253,6 +255,7 @@ def test_one_more_instant_than_the_bound_is_refused() -> None:
         RunFrameOcrResult.model_validate(_result([*reads, _instant(MAX_OCR_INSTANTS, [_read(0, 1)])]))
 
 
+@pytest.mark.security
 def test_one_more_character_than_the_bound_is_refused() -> None:
     at_bound = _maximal_instants()
     RunFrameOcrResult.model_validate(_result(at_bound))

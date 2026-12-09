@@ -116,6 +116,7 @@ async def _call(client: Client, payload: dict) -> DetectVideoEventsResult:
     return DetectVideoEventsResult.model_validate(response.structured_content)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(("environment", "capacity"), [({}, 1), ({"MEDIA_MCP_MEDIA_CAPACITY": "4"}, 4)])
 def test_the_configured_capacity_is_the_admitted_concurrency(
     tmp_path: Path, environment: dict[str, str], capacity: int

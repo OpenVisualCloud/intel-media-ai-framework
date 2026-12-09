@@ -331,6 +331,7 @@ async def test_the_model_the_reply_names_is_what_lineage_records(tmp_path) -> No
     assert result.execution.model == "whisper-medium.en"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_operations_remaining_deadline_bounds_the_model_call(tmp_path) -> None:
     """One hosted call means one deadline, so the caller's budget is what bounds the request.
@@ -689,6 +690,7 @@ async def test_a_discontinuous_audio_artifact_is_refused_before_the_model_call(
     assert gateway.clients_opened == 0
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_tampered_artifact_is_refused_before_the_endpoint(tmp_path) -> None:
     """The bytes transcribed are the ones the store measured, or the call fails."""
@@ -709,6 +711,7 @@ async def test_a_tampered_artifact_is_refused_before_the_endpoint(tmp_path) -> N
     assert gateway.clients_opened == 0
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_an_artifact_this_workspace_never_published_is_unavailable(tmp_path) -> None:
     """An unknown artifact and another workspace's are the same answer, so neither can be probed."""
@@ -869,6 +872,7 @@ async def test_the_transports_expired_read_is_the_same_deadline_fact_as_our_own(
     assert result.data is None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_workspace_that_does_not_match_is_refused_before_anything_is_read(
     tmp_path,
@@ -887,6 +891,7 @@ async def test_a_workspace_that_does_not_match_is_refused_before_anything_is_rea
     assert gateway.clients_opened == 0
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_workspace_that_does_not_match_is_refused_before_the_model_name_is_checked(tmp_path) -> None:
     """Another workspace's caller gets SOURCE_UNAVAILABLE, never this deployment's list of model names."""
@@ -1181,6 +1186,7 @@ async def test_the_multipart_request_carries_the_audio_and_asks_for_segment_time
     assert str(context.workspace_root).encode() not in request.content
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_two_concurrent_transcriptions_do_not_run_at_once(tmp_path) -> None:
     """One hosted call at a time, and a refusal that leaves the slot free for the next caller.
@@ -1313,6 +1319,7 @@ async def test_a_single_configured_speech_model_keeps_its_alias_in_lineage(tmp_p
     assert (result.execution.model_profile, result.execution.model) == (PROFILE_ALIAS, SPEECH_MODEL)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_speech_model_the_deployment_does_not_offer_is_refused_before_a_client_exists(
     tmp_path,
@@ -1403,6 +1410,7 @@ def _measured_service(context, gateway: _Gateway, book: SpeedBook) -> Transcribe
 SPEECH_KEY = speed_key("transcribe_audio", SPEECH_MODEL)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_audio_that_cannot_fit_its_budget_is_refused_before_the_model_call(tmp_path) -> None:
     """Measured at 3 s per second of audio, ten seconds cannot fit in 20 s: refused, saying how much would."""

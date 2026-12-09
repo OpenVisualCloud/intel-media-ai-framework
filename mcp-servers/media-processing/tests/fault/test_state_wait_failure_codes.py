@@ -182,6 +182,7 @@ async def test_state_wait_reports_the_missing_requested_audio_stream(tmp_path) -
     assert healthy_lifecycle == ["PLAYING", "NULL"]
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 @pytest.mark.parametrize(

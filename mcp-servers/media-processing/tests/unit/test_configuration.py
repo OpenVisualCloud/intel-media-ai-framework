@@ -59,6 +59,7 @@ def test_configuration_rejects_a_workspace_root_that_is_not_a_directory(
         ServerConfiguration.from_environment(_environment(regular_file))
 
 
+@pytest.mark.security
 def test_configuration_overrides_identity_and_source_ceiling(tmp_path: Path) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
@@ -76,6 +77,7 @@ def test_configuration_overrides_identity_and_source_ceiling(tmp_path: Path) -> 
     assert configuration.max_source_bytes == 1_048_576
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("value", ["", "not-a-number", "0", "-1"])
 def test_configuration_rejects_an_unusable_source_ceiling(tmp_path: Path, value: str) -> None:
     workspace_root = tmp_path / "workspace"
@@ -551,6 +553,7 @@ def test_configuration_rejects_an_unusable_inference_timeout(tmp_path: Path, val
         )
 
 
+@pytest.mark.security
 def test_configuration_serves_stdio_on_loopback_by_default(tmp_path: Path) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
@@ -596,6 +599,7 @@ def test_configuration_selects_the_http_transport_and_its_endpoint(tmp_path: Pat
     assert configuration.http.allowed_origins == ("http://langflow.internal",)
 
 
+@pytest.mark.security
 def test_configuration_defaults_the_allowed_hosts_to_the_configured_port(tmp_path: Path) -> None:
     # The default follows the port rather than restating 8765, or a server on another port would
     # answer 421 to every caller that reached it. It carries this machine's own name at that port as
@@ -632,6 +636,7 @@ def test_configuration_rejects_an_unusable_http_port(tmp_path: Path, value: str)
         ServerConfiguration.from_environment(_environment(workspace_root, MEDIA_MCP_HTTP_PORT=value))
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -671,6 +676,7 @@ def test_the_workspace_root_must_be_writable_at_startup(tmp_path) -> None:
     assert "writable" in str(refused.value)
 
 
+@pytest.mark.security
 def test_the_default_allowed_hosts_cover_this_machine_s_own_name(tmp_path) -> None:
     """So a container reached by its service name needs no allowed-host configuration at all.
 
@@ -699,6 +705,7 @@ def test_the_default_allowed_hosts_cover_this_machine_s_own_name(tmp_path) -> No
     )
 
 
+@pytest.mark.security
 def test_an_explicit_allowed_host_list_still_wins_over_the_default(tmp_path) -> None:
     workspace = tmp_path / "workspace"
     (workspace / "inputs").mkdir(parents=True)
@@ -791,6 +798,7 @@ def test_configuration_refuses_a_speech_alias_beside_a_speech_list(tmp_path: Pat
         )
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("entries", "reason"),
     [
@@ -816,6 +824,7 @@ def test_configuration_still_requires_a_vision_model_when_only_speech_is_listed(
         _endpoint_from(tmp_path, MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES="whisper=openai/whisper-small")
 
 
+@pytest.mark.security
 def test_an_endpoint_resolves_a_chosen_name_and_refuses_one_it_does_not_offer() -> None:
     endpoint = InferenceEndpoint(
         base_url="https://gateway.invalid/v1",
@@ -871,6 +880,7 @@ def test_configuration_reads_each_part_of_the_deadline_rule(tmp_path: Path) -> N
     )
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("settings", "reason"),
     [

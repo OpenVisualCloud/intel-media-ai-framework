@@ -296,6 +296,7 @@ async def test_a_region_caption_stores_the_region_it_describes():
     assert params["artifact_id"] == "frm_0"
 
 
+@pytest.mark.security
 async def test_the_asset_and_its_moment_are_written_with_the_calls_classification():
     connection = FakeConnection(_ASSET, (("chunk_id",), [(1,)]), _CLEARED)
 
@@ -312,6 +313,7 @@ async def test_the_asset_and_its_moment_are_written_with_the_calls_classificatio
     assert connection.params_of(1)["classification"] == "confidential"
 
 
+@pytest.mark.security
 async def test_an_asset_stored_under_another_classification_stops_the_write_before_the_moment():
     """The upsert matches no row when the stored classification differs; the writer then reads the
     stored one to name it, and raises before any artifact or moment is written."""

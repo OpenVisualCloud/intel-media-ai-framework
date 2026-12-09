@@ -38,6 +38,8 @@ from media_payloads import (
 from search import config, delete, search_server
 from search import search as search_module
 
+pytestmark = pytest.mark.security
+
 _TABLES = delete.DELETED_TABLES
 _COUNT_NAMES = {
     "source_asset": "assets",

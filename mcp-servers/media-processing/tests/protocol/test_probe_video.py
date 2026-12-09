@@ -259,6 +259,7 @@ async def test_probe_video_addresses_the_served_workspace_when_none_is_supplied(
     assert without.execution == with_identifier.execution
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_probe_video_checks_authorization_before_opening_source(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"
@@ -358,6 +359,7 @@ async def test_probe_discovery_failure_category_names_the_stage_that_failed(
         assert result.error.retryable is retryable
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_probe_video_rejects_excess_capacity_and_releases_slot(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"

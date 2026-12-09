@@ -214,6 +214,7 @@ def test_a_published_subtitle_sidecar_travels_as_an_artifact_reference() -> None
         TranscriptResult.model_validate(_result_payload() | {"artifacts": [sidecar, sidecar]})
 
 
+@pytest.mark.security
 def test_the_audio_argument_is_an_artifact_channel_and_only_that() -> None:
     """A `workspace://inputs/...` URI is refused by the contract, before any filesystem lookup.
 
@@ -382,6 +383,7 @@ def _artifact_segments(count: int, text: str = _SEGMENT_TEXT) -> list[dict[str, 
     ]
 
 
+@pytest.mark.security
 def test_both_transcript_shapes_bound_the_segment_count() -> None:
     """The segment list is bounded, because the 1 MiB response ceiling bounds it.
 
@@ -470,6 +472,7 @@ def test_a_transcript_at_the_segment_bound_stays_inside_the_response_ceiling(
         TranscriptResult.model_validate(payload | {"data": _source_data(MAX_TRANSCRIPT_SEGMENTS, filled + character)})
 
 
+@pytest.mark.security
 def test_the_shape_that_broke_the_ceiling_is_now_refused() -> None:
     """The reproduction that showed the count bound alone was not enough, pinned as a case.
 
@@ -484,6 +487,7 @@ def test_the_shape_that_broke_the_ceiling_is_now_refused() -> None:
         TranscriptResult.model_validate(payload)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("character", ["x", _CJK_CHARACTER])
 def test_both_transcript_shapes_bound_one_segment_text_in_bytes(character: str) -> None:
     """A per-segment bound in characters cannot hold a ceiling denominated in bytes.
@@ -504,6 +508,7 @@ def test_both_transcript_shapes_bound_one_segment_text_in_bytes(character: str) 
         TranscriptResult.model_validate(_result_payload() | {"data": _source_data(1, outside)})
 
 
+@pytest.mark.security
 def test_both_transcript_shapes_refuse_inline_media_in_segment_text() -> None:
     """Media never travels inside a result, and segment text is a place it could arrive.
 

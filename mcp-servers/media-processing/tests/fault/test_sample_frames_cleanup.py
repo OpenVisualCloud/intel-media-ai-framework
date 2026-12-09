@@ -370,6 +370,7 @@ async def _assert_healthy_keyframe_sample(tmp_path, prefix: str) -> None:
     assert healthy.pipeline_final_state == "NULL"
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_sample_frames_reports_a_bus_error_after_the_running_state_as_corrupt_media(

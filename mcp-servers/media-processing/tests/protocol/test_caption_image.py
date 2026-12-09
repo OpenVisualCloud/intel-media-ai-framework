@@ -450,6 +450,7 @@ async def test_the_advertised_schema_enforces_the_result_truth_table(tmp_path) -
         validator.validate(payload | {"artifacts": [frame_artifact]})
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_an_unapproved_prompt_profile_is_refused_before_a_client_exists(
     tmp_path,
@@ -527,6 +528,7 @@ async def test_an_artifact_that_is_not_an_image_never_reaches_the_endpoint(tmp_p
     assert result.source is not None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_an_artifact_this_workspace_never_published_is_unavailable(tmp_path) -> None:
     """An unknown artifact and another workspace's are the same answer, so neither can be probed."""
@@ -552,6 +554,7 @@ async def test_an_artifact_this_workspace_never_published_is_unavailable(tmp_pat
     assert result.execution is not None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_tampered_artifact_is_refused_before_the_endpoint(tmp_path) -> None:
     """The bytes described are the ones the store measured, or the call fails."""
@@ -571,6 +574,7 @@ async def test_a_tampered_artifact_is_refused_before_the_endpoint(tmp_path) -> N
     assert gateway.clients_opened == 0
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_workspace_that_does_not_match_is_refused_before_anything_is_read(
     tmp_path,
@@ -621,6 +625,7 @@ async def test_a_replayed_partial_batch_replays_as_the_same_partial(tmp_path) ->
     assert conflicting.error.category == "execution"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_each_model_call_is_bounded_by_what_is_left_of_the_batchs_budget(
     tmp_path,
@@ -655,6 +660,7 @@ async def test_each_model_call_is_bounded_by_what_is_left_of_the_batchs_budget(
     assert bounds[1] < bounds[0]
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_two_concurrent_batches_do_not_run_at_once(tmp_path) -> None:
     """One batch at a time, and a refusal that leaves the slot free for the next caller.
@@ -748,6 +754,7 @@ async def test_no_caption_tool_is_advertised_without_a_configured_endpoint(
     assert "transcribe_audio" not in with_endpoint
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_prompt_a_caller_never_writes_is_what_reaches_the_endpoint(tmp_path) -> None:
     """What we actually send, asserted once at this layer so the tool's own wiring is covered.
@@ -815,6 +822,7 @@ async def test_naming_no_vision_model_asks_the_first_listed_one(tmp_path) -> Non
     assert result.execution.model_profile == "fast-captions"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_vision_model_the_deployment_does_not_offer_is_refused_before_a_client_exists(
     tmp_path,
@@ -868,6 +876,7 @@ async def test_naming_the_default_vision_model_replays_a_call_that_omitted_it(tm
     assert gateway.clients_opened == 1
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_offered_vision_models_are_named_in_the_description_and_the_resource(tmp_path) -> None:
     """The description is what an agent reads; the resource is what a UI reads to offer a choice."""
@@ -918,6 +927,7 @@ def _caption_key(model: str = VISION_MODEL) -> str:
     return speed_key("caption_image", model, concurrency=1)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_batch_that_cannot_fit_its_budget_is_refused_before_a_client_exists(tmp_path) -> None:
     """Measured at 10 s an image here, two images cannot fit in 15 s: refused up front, saying how many fit."""

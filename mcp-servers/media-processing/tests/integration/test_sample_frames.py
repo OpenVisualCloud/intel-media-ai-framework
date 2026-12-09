@@ -295,6 +295,7 @@ async def test_sampled_frames_have_checksums_and_source_evidence(tmp_path) -> No
         assert frame.width <= 1280 and frame.height <= 720
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 @pytest.mark.parametrize("max_frames", [1, 2, 7, 32])
@@ -603,6 +604,7 @@ async def test_sample_frames_fails_cleanly_without_video(tmp_path) -> None:
     assert not artifact_root.exists() or not any(artifact_root.rglob("*.jpg"))
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_sample_frames_returns_stable_corrupt_media_error(tmp_path) -> None:

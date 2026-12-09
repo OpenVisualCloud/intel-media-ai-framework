@@ -11,6 +11,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 REPOSITORY_ROOT = Path(__file__).parents[2]
 #: The image recipe sits in `deploy/` beside the rest of the deployment, while the build context stays
 #: the server root — `make image` passes `--file deploy/Dockerfile .`, and `.dockerignore` at the context
@@ -31,6 +33,7 @@ DOCKERFILE = REPOSITORY_ROOT / "deploy" / "Dockerfile"
 NON_SHIPPED_ROOTS = frozenset({"acquisition", "examples", "publication"})
 
 
+@pytest.mark.security
 def test_production_package_and_image_exclude_example_and_build_time_code() -> None:
     # A root that no longer exists cannot be excluded from anything, so the exclusions below would
     # pass vacuously after a rename or after a root moved back under `src/`.
@@ -80,6 +83,7 @@ def test_production_package_and_image_exclude_example_and_build_time_code() -> N
     assert not copied & (NON_SHIPPED_ROOTS | {"."}), sorted(copied)
 
 
+@pytest.mark.security
 def test_python_dependencies_are_locked_and_installed_from_hashed_offline_cache() -> None:
     lock_path = REPOSITORY_ROOT / "uv.lock"
     manifest_path = REPOSITORY_ROOT / "requirements-deploy.txt"
@@ -146,6 +150,7 @@ def test_opencv_is_exactly_pinned_noticed_and_scipy_stays_out() -> None:
     assert f"{name} {version}" in notices
 
 
+@pytest.mark.security
 def test_deploy_environment_is_isolated_and_origin_audit_is_executable() -> None:
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
@@ -172,6 +177,7 @@ def test_deploy_environment_is_isolated_and_origin_audit_is_executable() -> None
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
 
+@pytest.mark.security
 def test_wheel_preparation_is_pinned_to_linux_amd64_cpython_312() -> None:
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")
 
@@ -235,6 +241,7 @@ def _wheelhouse_workspace(workspace: Path, wheelhouse: Path) -> None:
     (wheelhouse / SEEDED_WHEEL).write_text("seeded\n", encoding="utf-8")
 
 
+@pytest.mark.security
 def test_preparation_publishes_only_a_download_that_finished(tmp_path: Path) -> None:
     """Running the target: a failed download leaves the old wheelhouse, a finished one replaces it.
 
@@ -476,6 +483,7 @@ def test_both_ignore_files_cover_the_scratch_a_preparation_can_leave() -> None:
         )
 
 
+@pytest.mark.security
 def test_the_uv_bootstrap_is_pinned_and_hash_verified() -> None:
     """The one uv pin: exact and hashed, and at or above the floor pyproject.toml requires.
 
@@ -501,6 +509,7 @@ def test_the_uv_bootstrap_is_pinned_and_hash_verified() -> None:
     )
 
 
+@pytest.mark.security
 def test_pep517_build_uses_locked_hash_checked_offline_graph() -> None:
     build_manifest = (REPOSITORY_ROOT / "requirements-build.txt").read_text(encoding="utf-8")
     makefile = (REPOSITORY_ROOT / "Makefile").read_text(encoding="utf-8")

@@ -96,6 +96,7 @@ def test_the_bundle_source_restates_upstreams_source_identity_plus_a_duration():
         assert ours[name].is_required() == theirs[name].is_required(), name
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("ours", "theirs"),
     [
@@ -123,6 +124,7 @@ def _upstream_tool_contract(pipeline: str) -> str:
     raise AssertionError(f"{pipeline} declares no TOOL_CONTRACT")
 
 
+@pytest.mark.security
 def test_the_default_allow_list_is_the_current_upstream_contracts():
     pipelines = (
         "sample_frames",

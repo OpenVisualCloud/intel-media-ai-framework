@@ -404,6 +404,7 @@ def test_torso_points_are_exactly_the_strided_samples_when_requested(case: str) 
         TrackObjectsResult.model_validate(_result([track], torso_every=every))
 
 
+@pytest.mark.security
 def test_one_more_tracklet_than_the_bound_is_refused() -> None:
     """At the bound is an answer; one past it is refused rather than truncated."""
     at_bound = _maximal_tracks(samples=MAX_TRACKLETS, keypoint_samples=0)
@@ -443,6 +444,7 @@ def test_keypoints_past_their_sub_range_cap_are_refused() -> None:
         TrackObjectsResult.model_validate(_result([outside]))
 
 
+@pytest.mark.security
 def test_one_more_sample_than_the_bound_is_refused() -> None:
     at_bound = _maximal_tracks(keypoint_samples=0)
     TrackObjectsResult.model_validate(_result(at_bound))

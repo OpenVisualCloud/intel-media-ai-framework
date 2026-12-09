@@ -93,6 +93,7 @@ def test_a_region_that_rounds_to_no_pixel_has_nothing_to_read() -> None:
     assert pixel_box(_box(0.0, 0.0, 1.0, 1.0), 1280, 720) is not None
 
 
+@pytest.mark.security
 def test_the_pixels_one_call_holds_are_bounded_before_any_pipeline() -> None:
     # A whole 1080p frame at 33 instants is 68.4 Mpx, just past 64 Mi; 32 is inside.
     whole = {"region_id": "all", "box": _box(0.0, 0.0, 1.0, 1.0).model_dump()}

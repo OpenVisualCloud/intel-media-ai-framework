@@ -112,6 +112,7 @@ async def test_the_dimension_is_checked_only_once_per_process(probe, monkeypatch
     assert probe["connections"] == 3
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "failure",
     [OSError("connection refused"), psycopg.OperationalError("could not connect to server"), TimeoutError()],
@@ -130,6 +131,7 @@ async def test_an_unreachable_database_fails_readiness(probe, failure):
     assert search_server._dimension_check_done is False
 
 
+@pytest.mark.security
 async def test_the_unhealthy_reason_does_not_carry_connection_details(probe):
     probe["fail"] = psycopg.OperationalError(
         'connection to server at "10.0.0.7", port 5432 failed: password authentication failed for user "agentuser"'
@@ -152,6 +154,7 @@ async def test_readiness_returns_on_the_next_probe_once_the_database_is_back(pro
     assert search_server._dimension_check_done is True
 
 
+@pytest.mark.security
 async def test_a_database_that_never_answers_fails_within_the_probe_timeout(probe, monkeypatch):
     monkeypatch.setattr(search_server, "_PROBE_TIMEOUT_S", 0.05)
 
@@ -293,6 +296,7 @@ def test_the_servers_pool_is_the_one_its_restart_tests_exercise_sized_from_confi
     assert (db.pool.min_size, db.pool.max_size) == (config.PG_POOL_MIN_SIZE, config.PG_POOL_MAX_SIZE)
 
 
+@pytest.mark.security
 def test_the_connection_string_quotes_every_value_so_none_can_inject_parameters(monkeypatch):
     """A password with spaces, quotes or backslashes stays one value instead of adding libpq parameters."""
     password = "a b' sslmode=disable \\ host=evil"
@@ -305,6 +309,7 @@ def test_the_connection_string_quotes_every_value_so_none_can_inject_parameters(
     assert "sslmode" not in parsed
 
 
+@pytest.mark.security
 async def test_a_trace_row_records_the_query_and_returns_its_id():
     connection = FakeConnection((("trace_id",), [(42,)]))
     entry = {"content_id": "c", "chunk_id": "pts_0", "retrieval_score": 0.03, "rerank_score": 0.9}
@@ -344,6 +349,7 @@ async def test_an_asset_search_that_found_nothing_records_whether_another_tenant
     assert connection.commits == 1
 
 
+@pytest.mark.security
 async def test_a_failed_trace_write_is_raised_and_rolled_back():
     """Fail-closed: the handler turns this into an error instead of results. Rolled back, so the
     connection returns to the pool usable."""
@@ -355,6 +361,7 @@ async def test_a_failed_trace_write_is_raised_and_rolled_back():
     assert (connection.rollbacks, connection.commits) == (1, 0)
 
 
+@pytest.mark.security
 async def test_the_trace_records_the_callers_job():
     connection = FakeConnection((("trace_id",), [(1,)]))
 
@@ -363,6 +370,7 @@ async def test_the_trace_records_the_callers_job():
     assert connection.params_of(0)["job_id"] == "job-3"
 
 
+@pytest.mark.security
 async def test_a_read_that_found_something_is_audited_without_asking_other_tenants():
     connection = FakeConnection((("audit_id",), [("a-1",)]))
 
@@ -389,6 +397,7 @@ async def test_a_read_that_found_something_is_audited_without_asking_other_tenan
     assert connection.commits == 0
 
 
+@pytest.mark.security
 async def test_a_read_that_found_nothing_records_whether_another_tenant_holds_it():
     connection = FakeConnection((("exists",), [(True,)]), (("audit_id",), [("a-2",)]))
 
@@ -407,6 +416,7 @@ async def test_a_read_that_found_nothing_records_whether_another_tenant_holds_it
     assert connection.params_of(1)["exists_in_other_tenant"] is True
 
 
+@pytest.mark.security
 async def test_a_failed_audit_write_is_raised_without_committing():
     connection = FakeConnection(fail_on_execute=RuntimeError("read_audit is not writable"))
 

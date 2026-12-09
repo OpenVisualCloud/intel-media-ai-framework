@@ -65,6 +65,7 @@ testpaths = ["tests"]
 pythonpath = [".", "../fuzzing"]
 markers = [
     "integration: requires the pinned GStreamer and DL Streamer container runtime",
+    "security: checks a control named in docs/threat_model.md (select with -m security)",
 ]
 
 [tool.ruff]

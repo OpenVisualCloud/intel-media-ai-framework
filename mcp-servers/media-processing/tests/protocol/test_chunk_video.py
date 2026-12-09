@@ -318,6 +318,7 @@ async def test_chunk_video_stages_a_path_for_every_chunk_it_could_publish(
     assert len(set(chunker.plans[0].output_paths)) == MAX_CHUNKS_PER_REQUEST
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_chunk_video_refuses_a_duration_that_would_overflow_one_response(
     tmp_path,
@@ -347,6 +348,7 @@ async def test_chunk_video_refuses_a_duration_that_would_overflow_one_response(
     assert result.metrics.pipeline_final_state is None
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_chunk_video_checks_authorization_before_any_media_work(tmp_path) -> None:
     _, context, digest = _provision(tmp_path)
@@ -409,6 +411,7 @@ async def test_chunk_video_rejects_video_outside_the_operating_envelope(
     assert chunker.calls == 0
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_chunk_video_rejects_a_source_past_the_duration_ceiling(tmp_path) -> None:
     _, context, digest = _provision(tmp_path)

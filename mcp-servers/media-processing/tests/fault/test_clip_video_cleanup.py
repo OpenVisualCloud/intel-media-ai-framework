@@ -249,6 +249,7 @@ async def test_failed_or_cancelled_clip_publishes_no_final_artifact(tmp_path) ->
     assert _live_pipeline_states() == []
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_a_deadline_in_the_copying_pass_reports_null_and_leaves_nothing_behind(
@@ -292,6 +293,7 @@ async def test_a_deadline_in_the_copying_pass_reports_null_and_leaves_nothing_be
     _no_artifact_survives(workspace_root)
 
 
+@pytest.mark.security
 @pytest.mark.integration
 @pytest.mark.anyio
 async def test_the_two_clip_passes_share_one_deadline(tmp_path) -> None:

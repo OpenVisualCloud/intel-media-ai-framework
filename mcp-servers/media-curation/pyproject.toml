@@ -49,6 +49,9 @@ testpaths = ["tests"]
 # ../fuzzing holds the runner and helper the fuzz harnesses in tests/fuzz/ share with the other servers.
 pythonpath = ["src", "../media-processing/src", "../video-curation-search/src", "../fuzzing"]
 anyio_mode = "auto"
+markers = [
+    "security: checks a control named in docs/threat_model.md (select with -m security)",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/curation"]

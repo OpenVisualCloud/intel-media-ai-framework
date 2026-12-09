@@ -6,6 +6,8 @@ import pytest
 
 from curation.jobs import SCHEMA_PATH, SchemaMismatch, apply_schema
 
+pytestmark = pytest.mark.security
+
 
 async def _first_value(conn, query):
     cursor = await conn.execute(query)

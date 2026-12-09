@@ -7,6 +7,8 @@ Every bundle here is built from the upstream media-processing models (media_payl
 passes only against a shape media-processing actually returns.
 """
 
+# pylint: disable=too-many-lines  # one fusion step, case by case for every bundle shape media-processing returns
+
 import pytest
 
 # pytest puts tests/ on sys.path (rootdir conftest); pylint, linting this file alone, does not.
@@ -199,6 +201,7 @@ def test_a_bundle_with_no_kind_is_rejected():
         fuse_chunk({"source": source()})
 
 
+@pytest.mark.security
 def test_a_bundle_carrying_its_own_classification_is_rejected():
     with pytest.raises(ValueError, match="classification is set once per call"):
         fuse_chunk(_frame_bundle(classification="public"))
@@ -259,6 +262,7 @@ def _too_many_caption_images() -> dict:
     return caption
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("bundle_of", "location"),
     [
@@ -287,6 +291,7 @@ def test_a_bundle_at_the_size_limit_is_fused(bundle_of):
     assert fuse_chunk(sized_bundle(bundle_of(), MAX_BUNDLE_BYTES))["chunk_id"]
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "bundle_of",
     [_frame_bundle, _event_bundle, lambda: segment_bundle(_segment())],
@@ -299,6 +304,7 @@ def test_a_bundle_over_the_size_limit_is_rejected_as_too_large(bundle_of):
     assert raised.value.reason_code == "bundle_too_large"
 
 
+@pytest.mark.security
 def test_the_size_limit_counts_utf8_bytes_not_characters():
     bundle = _frame_bundle()
     padded = sized_bundle(bundle, MAX_BUNDLE_BYTES - 2)
@@ -335,6 +341,7 @@ def test_an_event_and_a_segment_record_their_own_tools_contracts():
     }
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "bundle_of",
     [

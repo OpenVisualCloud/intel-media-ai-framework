@@ -100,6 +100,7 @@ def test_a_call_with_no_budget_gets_the_computed_deadline() -> None:
     assert admission.deadline_seconds == pytest.approx(249.4)
 
 
+@pytest.mark.security
 def test_a_budget_shorter_than_the_prediction_is_refused_with_how_much_would_fit() -> None:
     known = Estimate(overhead_seconds=3.0, seconds_per_unit=1.2, observations=8)
 
@@ -120,6 +121,7 @@ def test_a_budget_longer_than_the_prediction_runs_under_the_shorter_of_the_two()
     assert admission.deadline_seconds == 120
 
 
+@pytest.mark.security
 def test_a_call_predicted_past_the_ceiling_is_refused_even_without_a_budget() -> None:
     known = Estimate(overhead_seconds=0.0, seconds_per_unit=100.0, observations=3)
 

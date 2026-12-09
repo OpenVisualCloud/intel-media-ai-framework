@@ -34,6 +34,8 @@ from search import config, reindex, search_server
 from search import search as search_module
 from search.profiles import default_embedding_profile
 
+pytestmark = pytest.mark.security
+
 _INSERT_SOURCE_SQL = "INSERT INTO source_asset (tenant, source_id, uri, classification) VALUES (%s, %s, %s, 'public')"
 _INSERT_ARTIFACT_SQL = "INSERT INTO artifact (tenant, artifact_id, source_id, kind, uri) VALUES (%s, %s, %s, %s, %s)"
 _INSERT_CHUNK_SQL = f"""

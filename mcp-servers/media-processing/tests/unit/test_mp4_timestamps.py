@@ -15,6 +15,8 @@ import shutil
 import struct
 from pathlib import Path
 
+import pytest
+
 from media_mcp.pipelines.mp4_timestamps import normalise_mp4_timestamps
 
 FIXTURE = Path(__file__).resolve().parents[1] / "media" / "h264-aac-2s.mp4"
@@ -116,6 +118,7 @@ def test_normalisation_is_idempotent(tmp_path: Path) -> None:
     assert target.read_bytes() == once
 
 
+@pytest.mark.security
 def test_a_file_with_no_moov_is_reported_rather_than_raised_about(tmp_path: Path) -> None:
     """A muxer writes `moov` last, so this is what a cancelled or timed-out clip looks like.
 

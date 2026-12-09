@@ -254,6 +254,7 @@ def test_evidence_cites_the_source_it_came_from(tmp_path: Path) -> None:
     assert event.evidence.source_id.startswith("sha256:")
 
 
+@pytest.mark.security
 def test_more_events_than_one_result_can_carry_are_refused_before_any_thumbnail(
     tmp_path: Path,
 ) -> None:
@@ -408,6 +409,7 @@ def _direct_service(tmp_path: Path, analyzer) -> tuple[DetectVideoEventsService,
     return service, context
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_work_deadline

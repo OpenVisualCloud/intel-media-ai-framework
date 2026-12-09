@@ -72,6 +72,7 @@ def test_the_bge_query_prefix_applies_to_bge_large(monkeypatch):
     assert config.embedding_query_prefix() == ("Represent this sentence for searching relevant passages: ")
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("source", sorted(_SOURCES))
 def test_each_source_admits_public_and_internal_by_default(source):
     values = _SOURCES[source]()
@@ -95,12 +96,14 @@ def test_the_default_parses_into_vocabulary_labels(raw, parsed):
     assert config.parse_classifications(raw, "DEFAULT_ALLOWED_CLASSIFICATIONS") == parsed
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("raw", ["", " , ", "public,secret", "Public"])
 def test_an_empty_or_unknown_default_is_refused(raw):
     with pytest.raises(ValueError, match="DEFAULT_ALLOWED_CLASSIFICATIONS"):
         config.parse_classifications(raw, "DEFAULT_ALLOWED_CLASSIFICATIONS")
 
 
+@pytest.mark.security
 def test_an_invalid_default_stops_the_server_from_loading(monkeypatch):
     monkeypatch.setenv("DEFAULT_ALLOWED_CLASSIFICATIONS", "public,secret")
     try:
@@ -111,6 +114,7 @@ def test_an_invalid_default_stops_the_server_from_loading(monkeypatch):
         importlib.reload(config)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("setting", "raw"),
     [
@@ -178,6 +182,7 @@ def test_an_invalid_duration_tolerance_stops_the_server_from_loading(monkeypatch
         importlib.reload(config)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("source", sorted(_SOURCES))
 def test_no_source_sets_a_trace_retention_period(source):
     assert _SOURCES[source]().get("SEARCH_TRACE_RETENTION_DAYS") in (None, "")
@@ -192,6 +197,7 @@ def test_the_trace_retention_period_is_whole_days(raw, parsed):
     assert config._parse_retention_days(raw, "SEARCH_TRACE_RETENTION_DAYS") == parsed
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("raw", ["0", "-7", "30d", "1.5"])
 def test_an_invalid_trace_retention_period_stops_the_server_from_loading(monkeypatch, raw):
     monkeypatch.setenv("SEARCH_TRACE_RETENTION_DAYS", raw)

@@ -330,6 +330,7 @@ def _proposal(staged: SimpleNamespace, version: int = 1) -> Path:
     return staged.build_root / "proposals" / f"{PROFILE_ID}-v{version}.json"
 
 
+@pytest.mark.security
 def test_a_candidate_whose_fingerprint_diverges_from_the_committed_profile_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -946,6 +947,7 @@ def test_a_proposal_against_a_committed_document_bumps_the_profile_version(
     assert ModelProfile.model_validate_json(proposed.read_text(encoding="utf-8")).profile_version == 4
 
 
+@pytest.mark.security
 def test_a_candidate_whose_weights_moved_is_refused_even_when_the_fingerprint_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1184,6 +1186,7 @@ def _derivation_engine(monkeypatch: pytest.MonkeyPatch, runner: object) -> None:
     )
 
 
+@pytest.mark.security
 def test_derivation_inputs_are_fetched_verified_and_only_then_handed_to_the_derivation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1201,6 +1204,7 @@ def test_derivation_inputs_are_fetched_verified_and_only_then_handed_to_the_deri
     assert sorted(path.name for path in (tmp_path / "build").iterdir()) == ["derived-networks"]
 
 
+@pytest.mark.security
 def test_an_input_whose_bytes_moved_is_refused_before_the_derivation_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1212,6 +1216,7 @@ def test_an_input_whose_bytes_moved_is_refused_before_the_derivation_starts(
         derived_networks.derive_candidate(recipe, tmp_path / "build")
 
 
+@pytest.mark.security
 def test_an_input_on_an_unlisted_origin_is_refused_before_anything_is_fetched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1230,6 +1235,7 @@ def test_an_input_on_an_unlisted_origin_is_refused_before_anything_is_fetched(
         derived_networks.derive_candidate(recipe, tmp_path / "build")
 
 
+@pytest.mark.security
 def test_the_derivation_runs_offline_with_its_program_and_inputs_read_only(tmp_path: Path) -> None:
     """The one container of this engine that runs third-party bytes has no network to reach.
 
@@ -1262,6 +1268,7 @@ def test_the_derivation_runs_offline_with_its_program_and_inputs_read_only(tmp_p
     ]
 
 
+@pytest.mark.security
 def test_every_derivation_a_recipe_may_name_is_a_committed_program() -> None:
     scripts = set(get_args(get_type_hints(NetworkDerivation)["script"]))
 
@@ -1428,6 +1435,7 @@ def test_the_paddle_dictionary_reader_refuses_a_format_it_does_not_know(tmp_path
         character_dict(str(path))
 
 
+@pytest.mark.security
 def test_the_digits_recipe_fetches_paddlepaddles_onnx_at_one_commit() -> None:
     """The committed route: the publisher's own files, by commit and by hash."""
     recipe = recipe_catalog.load_recipes()["text-recognition-digits-v1"]
@@ -1447,6 +1455,7 @@ def test_the_digits_recipe_fetches_paddlepaddles_onnx_at_one_commit() -> None:
     assert recipe.bundles == []
 
 
+@pytest.mark.security
 def test_the_export_container_binds_the_build_root_and_never_the_model_cache(
     tmp_path: Path,
 ) -> None:
@@ -1469,6 +1478,7 @@ def test_the_export_container_binds_the_build_root_and_never_the_model_cache(
     assert "--network" not in command
 
 
+@pytest.mark.security
 def test_the_printed_export_command_hides_proxy_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     """The export command is printed before it runs, and a forwarded proxy URL may carry a password."""
     # Assembled at run time so the source holds no URL with credentials in it (secret scanners flag one).
@@ -1751,6 +1761,7 @@ def test_the_export_container_forwards_the_hosts_proxy_configuration(
     assert [value for value in forwarded if value.startswith("no_proxy")] == []
 
 
+@pytest.mark.security
 def test_the_fingerprint_container_runs_with_networking_disabled(tmp_path: Path) -> None:
     # Phase two reads what phase one produced. It needs no network, and saying so is what keeps the
     # fingerprint a measurement of local bytes.
@@ -2268,6 +2279,7 @@ def _install_example(tmp_path: Path) -> Path:
     return cache_root
 
 
+@pytest.mark.security
 def test_verify_only_refuses_an_empty_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # This mode is a prerequisite of the containerised suites, so a cache with nothing in it fails
     # here, on the host, rather than as an unresolvable profile inside a container run.
@@ -2312,6 +2324,7 @@ def _require_a_second_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *
     return _install_example(tmp_path)
 
 
+@pytest.mark.security
 def test_verify_only_refuses_a_profile_a_container_suite_requires_and_the_cache_lacks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2386,6 +2399,7 @@ def test_verify_only_names_the_directory_to_remove_when_the_cache_holds_another_
     assert "remove" in reported
 
 
+@pytest.mark.security
 def test_verify_only_refuses_a_vendored_model_proc_whose_recorded_hash_moved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2439,6 +2453,7 @@ def test_the_direct_engine_resolves_a_model_proc_beside_its_own_document(
         direct.acquire(cache_root, document)
 
 
+@pytest.mark.security
 def test_verify_only_refuses_cached_bytes_whose_content_moved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A hash that moved with the byte count intact, which discovery's size check cannot see.
 
@@ -2497,6 +2512,7 @@ def test_a_scoped_model_selection_is_refused_in_verify_only_mode(
     assert "every committed profile" in reported
 
 
+@pytest.mark.security
 def test_verify_only_without_a_selection_verifies_the_whole_committed_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

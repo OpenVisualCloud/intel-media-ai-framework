@@ -59,6 +59,7 @@ def _publication(staged, relative_path: PurePosixPath) -> ArtifactPublication:
     )
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_artifact_finalization_cannot_escape_workspace_root(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"
@@ -86,6 +87,7 @@ async def test_artifact_finalization_cannot_escape_workspace_root(tmp_path) -> N
     assert list(outside_root.iterdir()) == []
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_artifact_finalization_is_atomic_and_immutable(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"
@@ -413,6 +415,7 @@ async def test_artifact_batch_finalization_rolls_back_new_files(tmp_path, monkey
     assert not staging_root.exists() or list(staging_root.iterdir()) == []
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_concurrent_batch_cannot_accept_link_that_another_batch_rolls_back(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"

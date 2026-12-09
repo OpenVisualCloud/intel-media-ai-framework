@@ -133,6 +133,7 @@ def _result(*observations: FrameObservation, **overrides) -> CaptionImageResult:
     )
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "description",
     [
@@ -157,6 +158,7 @@ def test_caption_rejects_inline_media_data_uris(description: str) -> None:
         _described(description=description)
 
 
+@pytest.mark.security
 def test_caption_allows_ordinary_data_prose() -> None:
     observation = _described(description="Data: shows a cyclist waiting beside a car.")
 
@@ -339,6 +341,7 @@ def _longest_admitted_fill(character: str) -> str:
     return character * low
 
 
+@pytest.mark.security
 def test_descriptions_that_together_outgrow_one_response_are_refused() -> None:
     """The bound that actually delivers the response ceiling, and why neither other bound can.
 
@@ -379,6 +382,7 @@ def test_the_budget_charges_a_description_what_the_serializer_actually_emits(
     )
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("character", TEXT_KINDS.values(), ids=TEXT_KINDS.keys())
 def test_a_batch_at_the_budget_stays_inside_the_response_ceiling(character: str) -> None:
     """The ceiling is 1 MiB of *serialized* JSON, so the worst admitted batch is measured serialized.

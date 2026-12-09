@@ -13,6 +13,8 @@ import pytest
 
 import fuzzrun
 
+pytestmark = pytest.mark.security
+
 #: Found, and deliberately not fixed: reported as a KnownFinding warning instead of a failure.
 KNOWN = {
     "tool_arguments": {

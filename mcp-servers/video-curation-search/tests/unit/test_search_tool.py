@@ -345,6 +345,7 @@ async def test_search_forwards_every_argument_to_retrieval(served):
     ]
 
 
+@pytest.mark.security
 async def test_an_omitted_filter_searches_the_deployment_default(served, monkeypatch):
     monkeypatch.setattr(search_server.config, "DEFAULT_ALLOWED_CLASSIFICATIONS", ("public", "internal"))
     _, calls, traces = served([])
@@ -356,6 +357,7 @@ async def test_an_omitted_filter_searches_the_deployment_default(served, monkeyp
     assert traces[0]["policy_decisions"]["admitted_by"] == "default"
 
 
+@pytest.mark.security
 async def test_search_records_one_trace_entry_per_returned_moment(served):
     chunks = [_retrieved("pts_1000000000", rerank_score=0.9), _retrieved("segment_0", rerank_score=0.4)]
     chunks[1]["classification"] = "internal"
@@ -421,6 +423,7 @@ async def test_the_normalized_spec_holds_only_what_the_caller_asked_for(served):
     }
 
 
+@pytest.mark.security
 async def test_the_policy_decision_is_the_one_every_result_carries(served):
     _, _, traces = served([_retrieved("pts_1000000000")], trace={"reranker_outcome": "answered"})
 
@@ -569,6 +572,7 @@ async def test_a_query_the_reranker_was_down_for_is_recorded_as_unreranked(serve
     assert traces[0]["results"][0]["rerank_score"] is None
 
 
+@pytest.mark.security
 async def test_an_empty_result_is_not_an_error_and_is_still_traced(served):
     _, _, traces = served([])
 
@@ -657,6 +661,7 @@ async def test_a_search_checks_out_one_connection_at_a_time_and_never_nests(serv
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 async def test_a_search_that_outlives_its_budget_fails_with_the_bound_it_exceeded(served, monkeypatch):
     """Without this a request has no bound at all: every wait belongs to some dependency, and one
     that escapes its own timeout holds the request open indefinitely. The error names the budget so
@@ -708,6 +713,7 @@ def _trace_checkout_fails(ledger, error: Exception):
     return acquire
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "error",
     [
@@ -734,6 +740,7 @@ async def test_a_search_whose_trace_cannot_get_a_connection_returns_an_error(
     assert "search trace not recorded" in caplog.text
 
 
+@pytest.mark.security
 async def test_a_search_whose_trace_insert_fails_returns_an_error(served, monkeypatch):
     served([_retrieved("pts_0", rerank_score=0.9)])
 
@@ -746,6 +753,7 @@ async def test_a_search_whose_trace_insert_fails_returns_an_error(served, monkey
         await SEARCH(query="a painting")
 
 
+@pytest.mark.security
 async def test_the_trace_checkout_is_bounded_by_the_trace_budget(served, monkeypatch):
     served([])
     waits: list[float | None] = []
@@ -765,6 +773,7 @@ async def test_the_trace_checkout_is_bounded_by_the_trace_budget(served, monkeyp
     assert waits[-1] == 0.5
 
 
+@pytest.mark.security
 async def test_a_trace_write_that_hangs_fails_the_search_after_the_trace_budget(served, monkeypatch):
     served([_retrieved("pts_0", rerank_score=0.9)])
 

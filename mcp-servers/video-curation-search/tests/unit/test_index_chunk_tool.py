@@ -687,6 +687,7 @@ async def test_speech_in_a_language_not_accepted_is_skipped_naming_it(real_fusio
     assert written == []
 
 
+@pytest.mark.security
 async def test_a_backend_failure_is_reported_without_the_backends_own_text(served):
     """A database or gateway error names hosts, tables and values; the caller gets the reason code and a
     fixed sentence, and the detail stays in the server's log."""

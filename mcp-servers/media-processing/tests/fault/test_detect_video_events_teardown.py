@@ -314,6 +314,7 @@ async def _healthy_call_in_the_same_process(context, profile, finalizations, wor
     _assert_no_staged_artifacts(workspace_root)
 
 
+@pytest.mark.security
 async def test_a_deadline_releases_the_analysis_pipeline_before_the_call_returns(tmp_path, monkeypatch) -> None:
     context, workspace_root = _workspace(tmp_path)
     profile = await _profile()

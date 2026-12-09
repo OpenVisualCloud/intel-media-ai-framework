@@ -164,6 +164,7 @@ def test_every_tenant_argument_is_optional_and_falls_back_to_the_deployment(name
     assert schema["properties"]["tenant"].get("default") is None
 
 
+@pytest.mark.security
 def test_clearing_an_index_names_its_tenant_twice_with_no_default():
     schema = TOOLS["clear_index"].input_schema
 
@@ -172,6 +173,7 @@ def test_clearing_an_index_names_its_tenant_twice_with_no_default():
     assert "default" not in schema["properties"]["confirm_tenant"]
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("tool", "argument", "required"),
     [
@@ -212,12 +214,14 @@ ADVERTISED_CEILINGS = [
 ]
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(("tool", "argument", "keyword", "ceiling"), ADVERTISED_CEILINGS)
 def test_every_argument_that_decides_a_calls_cost_advertises_its_ceiling(tool, argument, keyword, ceiling):
     schema = TOOLS[tool].input_schema["properties"][argument]
     assert schema.get(keyword) == ceiling
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
@@ -243,11 +247,13 @@ def test_a_call_over_its_ceiling_is_refused_before_any_work_starts(tool, argumen
         asyncio.run(call())
 
 
+@pytest.mark.security
 def test_only_the_two_deleting_tools_are_destructive():
     destructive = {name for name, tool in TOOLS.items() if tool.annotations.destructive_hint}
     assert destructive == {"delete_content", "clear_index"}
 
 
+@pytest.mark.security
 def test_the_only_http_route_is_the_health_probe():
     """MCP is the interface. A REST mirror of the tools would be a second entry point, and
     every route added here is a second entry point to keep in step with its tool."""

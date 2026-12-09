@@ -120,6 +120,7 @@ def test_an_empty_cache_root_registers_no_detection_profile(tmp_path: Path) -> N
     assert build_server(_configuration(tmp_path, cache_root)) is not None
 
 
+@pytest.mark.security
 def test_cached_bytes_at_the_wrong_size_fail_at_startup_naming_the_profile(
     tmp_path: Path,
 ) -> None:
@@ -146,6 +147,7 @@ def test_one_cached_file_of_a_pair_fails_at_startup_naming_the_profile(tmp_path:
     assert network.exists()
 
 
+@pytest.mark.security
 def test_a_cached_path_that_is_not_a_regular_file_fails_at_startup(tmp_path: Path) -> None:
     """Path policy applies at discovery too: a directory where a network belongs is not absent bytes."""
     cache_root = _cache(tmp_path)
@@ -235,6 +237,7 @@ def test_an_operator_profile_is_announced_as_operator_supplied_and_unreviewed(tm
     assert set(detection.profiles) == {(DETECTION, 1), (profile_id, 1)}
 
 
+@pytest.mark.security
 def test_a_broken_operator_profile_fails_at_startup_naming_the_operator_root_variable(
     tmp_path: Path,
 ) -> None:

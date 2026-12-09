@@ -154,6 +154,7 @@ async def test_a_run_for_a_namespace_no_longer_current_is_superseded(
     assert await _rows(conn, "superseded") == [(config.vector_namespace(), "rev-3", "embedded")] * 3
 
 
+@pytest.mark.security
 async def test_the_database_refuses_a_second_running_run_for_one_tenant(conn):
     insert = "INSERT INTO reindex_run (tenant, target_namespace, status) VALUES (%s, 'ns', 'running')"
     await conn.execute(insert, ("one-running-a",))
@@ -163,6 +164,7 @@ async def test_the_database_refuses_a_second_running_run_for_one_tenant(conn):
         await conn.execute(insert, ("one-running-a",))
 
 
+@pytest.mark.security
 async def test_a_tenant_never_resumes_another_tenants_run(conn, pooled_db, gateway):
     source_id = "6" * 64
     for tenant in ("resume-a", "resume-b"):

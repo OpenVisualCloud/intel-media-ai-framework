@@ -294,6 +294,7 @@ async def test_probe_audio_refuses_a_source_with_no_audio_stream(tmp_path) -> No
     assert result.error.retryable is False
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_probe_audio_checks_authorization_before_opening_source(tmp_path) -> None:
     context, digest = _provision(tmp_path)
@@ -349,6 +350,7 @@ async def test_direct_probe_audio_service_and_mcp_results_are_equivalent(tmp_pat
     assert direct.operation_id != through_mcp.operation_id
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_probe_audio_shares_one_capacity_slot_with_probe_video(tmp_path) -> None:
     """One active pipeline is a server invariant, not a per-tool one.

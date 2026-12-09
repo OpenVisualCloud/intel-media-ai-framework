@@ -223,6 +223,7 @@ def test_retryability_follows_whether_a_retry_could_succeed(status: int, retryab
     assert raised.value.retryable is retryable
 
 
+@pytest.mark.security
 def test_a_providers_error_text_never_reaches_the_failure_message() -> None:
     """Forwarding a provider's message moves the oracle from the code into the message.
 
@@ -325,6 +326,7 @@ def test_the_configured_timeout_reaches_the_request() -> None:
     assert recorder.only_request.extensions["timeout"]["read"] == 2.5
 
 
+@pytest.mark.security
 def test_a_callers_remaining_deadline_bounds_the_vision_request() -> None:
     """A batch of images is why this exists: sixty-four calls share one operation's budget.
 
@@ -348,6 +350,7 @@ def test_the_operators_timeout_still_bounds_one_image_when_it_is_shorter() -> No
     assert recorder.only_request.extensions["timeout"]["read"] == 5.0
 
 
+@pytest.mark.security
 def test_an_exhausted_deadline_is_refused_before_an_image_is_sent() -> None:
     """Nothing left is not a request worth making, and it is our deadline rather than theirs.
 
@@ -1381,6 +1384,7 @@ def test_a_malformed_segment_leaves_here_as_a_registered_code(segment: dict[str,
     assert raised.value.retryable is False
 
 
+@pytest.mark.security
 def test_a_reply_with_more_segments_than_a_transcript_can_carry_is_refused_here() -> None:
     """A provider-driven list is what carries a result past the frozen 1 MiB response ceiling.
 
@@ -1441,6 +1445,7 @@ def test_a_reply_at_the_segment_bound_is_still_transcribed() -> None:
     assert len(segments) == MAX_TRANSCRIPT_SEGMENTS
 
 
+@pytest.mark.security
 def test_a_reply_whose_segment_text_is_too_long_leaves_here_as_a_registered_code() -> None:
     """One segment can carry a result past the response ceiling on its own.
 
@@ -1466,6 +1471,7 @@ def test_a_reply_whose_segment_text_is_too_long_leaves_here_as_a_registered_code
     assert "time range" not in str(raised.value)
 
 
+@pytest.mark.security
 def test_a_reply_whose_segments_together_outgrow_one_response_leaves_here_as_a_code() -> None:
     """The bound the ceiling actually needs: every segment legal, the transcript still too large.
 
@@ -1501,6 +1507,7 @@ def test_a_reply_whose_segments_together_outgrow_one_response_leaves_here_as_a_c
     assert raised.value.retryable is False
 
 
+@pytest.mark.security
 def test_a_reply_carrying_inline_media_in_a_segment_leaves_here_as_a_registered_code() -> None:
     """Media never travels inside a result, and a provider's text is a way in.
 

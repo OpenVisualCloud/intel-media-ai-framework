@@ -15,6 +15,8 @@ from starlette.requests import Request
 
 from curation import server
 
+pytestmark = pytest.mark.security
+
 START = {
     "source_uri": "workspace://inputs/clip.mp4",
     "source_sha256": "a" * 64,

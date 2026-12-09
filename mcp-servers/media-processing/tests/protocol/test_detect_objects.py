@@ -366,6 +366,7 @@ async def test_an_uninstalled_profile_id_is_refused_before_any_model_work(tmp_pa
     assert detector.detect_calls == []
 
 
+@pytest.mark.security
 def test_a_source_uri_in_the_images_argument_is_refused() -> None:
     """The images argument is an artifact channel, and only an artifact channel.
 
@@ -530,6 +531,7 @@ async def test_an_image_with_no_detection_is_ok_rather_than_a_failure(tmp_path) 
     assert result.metrics.pipeline_final_state == "NULL"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_result_past_the_detection_bound_is_refused_rather_than_truncated(
     tmp_path,
@@ -735,6 +737,7 @@ async def test_a_conflicting_reuse_of_one_key_is_refused(tmp_path) -> None:
     assert conflicting.error.code == "IDEMPOTENCY_CONFLICT"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_capacity_refusal_releases_the_slot_for_a_following_operation(
     tmp_path,
@@ -782,6 +785,7 @@ async def test_capacity_refusal_releases_the_slot_for_a_following_operation(
     assert len(detector.detect_calls) == 2
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_a_tampered_artifact_is_refused_before_the_detector(tmp_path) -> None:
     """The bytes analysed are the ones the store measured, or the call fails."""
@@ -892,6 +896,7 @@ async def test_advertised_schema_enforces_the_result_truth_table_and_box_order(
         assert box_schema["properties"][field]["description"] == expected
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_operation_deadline_covers_model_profile_resolution(tmp_path) -> None:
     """Resolving and verifying the profile happens *inside* the deadline, not before it.
@@ -1006,6 +1011,7 @@ class NativeWorkDetector:
         raise AssertionError("no crop was asked for")
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
     tmp_path, monkeypatch, native_work_deadline

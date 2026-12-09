@@ -407,6 +407,7 @@ async def test_extract_audio_replays_across_both_spellings_of_the_workspace(tmp_
     assert extractor.calls == 1
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_extract_audio_checks_authorization_before_backend(tmp_path) -> None:
     _, context, digest = _provision(tmp_path)
@@ -442,6 +443,7 @@ async def test_extract_audio_checks_authorization_before_backend(tmp_path) -> No
     assert extractor.calls == 0
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_extract_audio_checks_checksum_before_backend(tmp_path) -> None:
     _, context, _ = _provision(tmp_path)
@@ -1728,6 +1730,7 @@ async def test_extract_audio_concurrent_same_key_shares_one_execution(tmp_path) 
     assert results[0].status == "ok"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_extract_audio_rejects_excess_capacity_and_releases_slot(tmp_path) -> None:
     class BlockingAudioExtractor(FakeAudioExtractor):
@@ -2032,6 +2035,7 @@ async def test_extract_audio_pipeline_outer_timeout_replays_native_diagnostics(
     assert list(artifact_root.rglob("*.wav")) == []
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_extract_audio_timeout_cleans_partial_and_replays_error(tmp_path) -> None:
     class DeadlineAudioExtractor:

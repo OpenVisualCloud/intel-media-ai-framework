@@ -520,6 +520,7 @@ def test_an_uninstalled_detector_or_reid_profile_is_refused_before_any_media_wor
     assert harness.calls == []
 
 
+@pytest.mark.security
 def test_another_workspace_is_refused_as_an_unavailable_source(tmp_path: Path) -> None:
     harness = _harness(tmp_path, AnalyzerThatMustNotRun())
     request = _request(harness).model_copy(update={"workspace_id": "elsewhere"})
@@ -530,6 +531,7 @@ def test_another_workspace_is_refused_as_an_unavailable_source(tmp_path: Path) -
     assert harness.calls == []
 
 
+@pytest.mark.security
 def test_a_wrong_source_checksum_is_refused_before_any_profile_is_verified(
     tmp_path: Path,
 ) -> None:
@@ -543,6 +545,7 @@ def test_a_wrong_source_checksum_is_refused_before_any_profile_is_verified(
     assert harness.calls == []
 
 
+@pytest.mark.security
 def test_profile_bytes_that_do_not_verify_stop_the_call_before_media(tmp_path: Path) -> None:
     harness = _harness(tmp_path, AnalyzerThatMustNotRun(), options=Options(detection_fails=True))
 
@@ -555,6 +558,7 @@ def test_profile_bytes_that_do_not_verify_stop_the_call_before_media(tmp_path: P
     assert harness.calls == [f"resolve:{POSE[0]}"]
 
 
+@pytest.mark.security
 def test_an_override_whose_bytes_changed_is_refused_before_any_pipeline(tmp_path: Path) -> None:
     calls: list[str] = []
     harness = _harness(
@@ -701,6 +705,7 @@ def test_a_range_with_no_analysed_frame_is_frame_not_found_with_its_pipeline_sta
     assert result.lineage is not None
 
 
+@pytest.mark.security
 def test_more_tracklets_than_one_reply_carries_is_refused_not_shortened(tmp_path: Path) -> None:
     # A new, unrelated person appears in each frame and stays, until the tracklet bound is passed.
     def people(index: int) -> list[FrameDetection]:
@@ -1152,6 +1157,7 @@ class NativeWorkAnalyzer:
         raise AssertionError("unreachable")
 
 
+@pytest.mark.security
 def test_the_services_own_deadline_during_native_work_is_a_typed_deadline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_work_deadline
 ) -> None:

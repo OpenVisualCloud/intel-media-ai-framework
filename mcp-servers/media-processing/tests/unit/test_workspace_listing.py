@@ -13,6 +13,8 @@ shell around it, its result envelope, and its failure path are proved through th
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
+
 from media_mcp.sources.listing import MAX_LISTED_SOURCES, workspace_sources
 
 
@@ -40,6 +42,7 @@ def test_a_source_is_described_as_the_media_tools_take_it(tmp_path: Path) -> Non
     assert result.truncated is False
 
 
+@pytest.mark.security
 def test_no_host_path_appears_in_the_listing(tmp_path: Path) -> None:
     # The URIs are the addressing scheme. A filesystem path in the reply would be a second, and
     # unverifiable, way to name the same file — and it would leak the server's own layout.
@@ -68,6 +71,7 @@ def test_a_name_needing_escaping_stays_addressable(tmp_path: Path) -> None:
     assert listing(tmp_path).sources[0].uri == "workspace://inputs/game%20one.mp4"
 
 
+@pytest.mark.security
 def test_directories_dotfiles_and_symlinks_are_not_listed(tmp_path: Path) -> None:
     # A symlink is excluded rather than followed: the listing describes a provisioned directory, and a
     # link out of it would put another path's bytes in the reply.
@@ -90,6 +94,7 @@ def test_an_absent_input_directory_lists_nothing_rather_than_failing(tmp_path: P
     assert result.truncated is False
 
 
+@pytest.mark.security
 def test_the_listing_is_bounded_and_says_so(tmp_path: Path) -> None:
     for index in range(MAX_LISTED_SOURCES + 2):
         write_input(tmp_path, f"clip-{index:03d}.mp4", str(index).encode())

@@ -1460,6 +1460,7 @@ def test_fitting_a_short_staged_piece_pads_it_with_silence(tmp_path) -> None:
         assert (padded.getnchannels(), padded.getframerate(), padded.getsampwidth()) == (1, 16_000, 2)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_whole_set_shares_one_deadline(tmp_path, monkeypatch) -> None:
     """One budget for the set, taken once, so a later piece cannot start with a fresh copy of it.

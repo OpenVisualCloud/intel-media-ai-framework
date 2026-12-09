@@ -124,6 +124,7 @@ def test_the_result_admits_exactly_the_legal_envelope_states(
             _result(**changes)
 
 
+@pytest.mark.security
 def test_an_image_at_the_detection_bound_validates_and_one_over_it_does_not() -> None:
     """The bound is the response ceiling's, and the service refuses rather than truncating.
 
@@ -137,6 +138,7 @@ def test_an_image_at_the_detection_bound_validates_and_one_over_it_does_not() ->
         _image([_detection() for _ in range(MAX_DETECTIONS_PER_FRAME + 1)])
 
 
+@pytest.mark.security
 def test_a_result_may_not_describe_more_images_than_one_call_admits() -> None:
     with pytest.raises(ValidationError):
         _data([_image() for _ in range(MAX_IMAGES_PER_REQUEST + 1)])

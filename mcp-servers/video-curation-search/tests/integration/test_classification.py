@@ -23,6 +23,8 @@ from media_payloads import caption_of, frame, frame_bundle, source
 from search import config, schema_writer, search_server
 from search import search as search_module
 
+pytestmark = pytest.mark.security
+
 _INSERT_SOURCE_SQL = "INSERT INTO source_asset (tenant, source_id, uri, classification) VALUES (%s, %s, %s, %s)"
 _INSERT_CHUNK_SQL = f"""
 INSERT INTO fusion_chunk (tenant, source_id, chunk_key, classification, source_type, time_span,

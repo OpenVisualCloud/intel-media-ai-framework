@@ -161,6 +161,7 @@ def test_an_empty_transcript_still_produces_a_readable_document() -> None:
     assert webvtt_document(_transcript()) == "WEBVTT\n"
 
 
+@pytest.mark.security
 def test_model_text_cannot_break_out_of_its_own_cue() -> None:
     """The one security-shaped decision here: the payload is model-produced text.
 

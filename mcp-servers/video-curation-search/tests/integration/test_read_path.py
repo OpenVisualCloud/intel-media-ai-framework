@@ -169,6 +169,7 @@ async def test_search_records_the_callers_job_on_its_trace(conn, handlers):
     assert [row[0] for row in await cursor.fetchall()] == ["job-search-1", None]
 
 
+@pytest.mark.security
 async def test_a_search_whose_trace_the_database_refuses_returns_an_error(conn, handlers):
     """The schema bounds job_id, and calling the handler directly skips the advertised bound, so the
     trace insert itself is what refuses here."""
@@ -242,6 +243,7 @@ async def test_evidence_reports_each_moments_kind_and_modality_as_search_does(co
     assert {c.chunk_id: (c.source_type, c.modality) for c in searched.chunks} == expected
 
 
+@pytest.mark.security
 async def test_every_evidence_call_is_audited_with_exactly_what_it_exposed(conn, handlers):
     tenant, source_id = "rp-evidence-audit", _digest("read path evidence audit")
     first, second, third = await _index(
@@ -293,6 +295,7 @@ async def test_every_evidence_call_is_audited_with_exactly_what_it_exposed(conn,
     assert (missing["exposed"], missing["exists_in_other_tenant"]) == ([], False)
 
 
+@pytest.mark.security
 async def test_evidence_held_by_another_tenant_is_not_found_and_the_audit_says_where(conn, handlers):
     source_id = _digest("read path evidence elsewhere")
     (chunk_id,) = await _index(
@@ -322,6 +325,7 @@ async def test_evidence_held_by_another_tenant_is_not_found_and_the_audit_says_w
     assert [audit["exists_in_other_tenant"] for audit in await _audits(conn, "rp-owner")] == [None]
 
 
+@pytest.mark.security
 async def test_evidence_whose_audit_the_database_refuses_is_withheld(conn, handlers):
     tenant, source_id = "rp-audit-refused", _digest("read path audit refused")
     (chunk_id,) = await _index(handlers, tenant, _frame(source_id, "frm_rp_audit_refused", 0, "A car"))
@@ -342,6 +346,7 @@ async def test_evidence_whose_audit_the_database_refuses_is_withheld(conn, handl
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 async def test_a_jobs_calls_are_added_up_within_the_tenant_only(conn, handlers):
     tenant, source_id = "rp-job-summary", _digest("read path job summary")
     await _index(
@@ -407,6 +412,7 @@ async def test_an_asset_reports_the_namespace_its_vectors_were_built_in(conn, ha
     assert (asset.moment_count, asset.searchable) == (1, 0)
 
 
+@pytest.mark.security
 async def test_index_state_found_elsewhere_is_reported_as_nothing_and_audited_as_elsewhere(
     conn,
     handlers,
@@ -447,6 +453,7 @@ async def test_index_state_found_elsewhere_is_reported_as_nothing_and_audited_as
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 async def test_an_embedding_call_is_audited_as_a_model_call_without_its_text(
     conn,
     handlers,
@@ -485,6 +492,7 @@ async def test_an_embedding_call_is_audited_as_a_model_call_without_its_text(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     ("column", "value"),
     [

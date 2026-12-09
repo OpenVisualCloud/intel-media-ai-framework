@@ -23,6 +23,8 @@ from media_payloads import caption_of, frame, frame_bundle, source
 from search import config, search_server
 from search import search as search_module
 
+pytestmark = pytest.mark.security
+
 
 def _digest(label: str) -> str:
     return hashlib.sha256(label.encode()).hexdigest()

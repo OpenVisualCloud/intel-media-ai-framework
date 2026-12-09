@@ -34,6 +34,8 @@ from media_mcp.pipelines.sample_frames import SampleFramesService
 from media_mcp.pipelines.transcribe_audio import TranscribeAudioService, TranscriptionDependencies
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
+pytestmark = pytest.mark.security
+
 #: The gate each tool a curation job calls is admitted through.
 GATES = {
     "probe_video": "media",

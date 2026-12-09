@@ -78,6 +78,7 @@ async def test_the_counts_are_reported_by_kind_without_storage_names(storage):
     }
 
 
+@pytest.mark.security
 async def test_a_database_error_is_raised_after_rolling_back(monkeypatch):
     connection = FakeConnection(fail_on_execute=psycopg.OperationalError("connection lost"))
     monkeypatch.setattr(search_server.db, "acquire", fake_acquire(lambda: connection))
@@ -88,6 +89,7 @@ async def test_a_database_error_is_raised_after_rolling_back(monkeypatch):
     assert (connection.commits, connection.rollbacks) == (0, 1)
 
 
+@pytest.mark.security
 async def test_an_asset_not_found_is_still_recorded_with_zero_counts(monkeypatch):
     connection = FakeConnection(
         (("?column?",), []),

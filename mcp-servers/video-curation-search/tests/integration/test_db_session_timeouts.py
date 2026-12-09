@@ -11,6 +11,8 @@ import pytest
 
 from search import config, db
 
+pytestmark = pytest.mark.security
+
 _SOURCE_ID = "t" * 64
 
 

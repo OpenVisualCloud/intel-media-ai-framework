@@ -59,6 +59,7 @@ def test_the_audio_extract_audio_publishes_is_accepted() -> None:
     require_transcribable_audio(_wav())
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "audio_bytes",
     [
@@ -83,6 +84,7 @@ def test_audio_in_another_format_is_refused_rather_than_resampled(audio_bytes: b
     assert raised.value.retryable is False
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "audio_bytes",
     [b"", b"\xff\xd8\xff-a-jpeg", _wav()[:8], b"RIFF\x00\x00\x00\x00NOTAWAVE"],

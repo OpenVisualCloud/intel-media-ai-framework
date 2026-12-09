@@ -183,6 +183,7 @@ async def test_a_running_record_is_never_evicted_even_past_its_ttl() -> None:
     assert len(executions) == 3, "the long call ran once and each other key ran once"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_the_entry_bound_evicts_the_least_recently_used_terminal_record() -> None:
     clock = _Clock()

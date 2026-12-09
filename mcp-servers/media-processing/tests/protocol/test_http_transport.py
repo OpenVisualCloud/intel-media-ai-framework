@@ -257,6 +257,7 @@ def test_a_notification_is_accepted_without_a_body_in_either_shape(server) -> No
     assert modern.text == ""
 
 
+@pytest.mark.security
 def test_a_modern_request_without_the_version_header_is_refused(server) -> None:
     # The rung this repository owns. Without it the SDK routes the request to the handshake-era path
     # and answers it, so a client that omitted a required header would never learn that it did.
@@ -270,6 +271,7 @@ def test_a_modern_request_without_the_version_header_is_refused(server) -> None:
     assert "mcp-protocol-version" in error["message"]
 
 
+@pytest.mark.security
 def test_a_routing_header_that_disagrees_with_the_body_is_refused(server) -> None:
     url, _ = server
 
@@ -302,6 +304,7 @@ def test_an_unknown_method_is_reported_as_not_found(server) -> None:
     assert _reply(response)["error"]["code"] == -32601
 
 
+@pytest.mark.security
 @pytest.mark.parametrize("method", ["GET", "DELETE"])
 @pytest.mark.parametrize("version", [MODERN, "2025-06-18", ""])
 def test_get_and_delete_are_refused_on_the_mcp_endpoint(server, method: str, version: str) -> None:
@@ -338,6 +341,7 @@ def test_a_health_route_answers_without_a_handshake_or_a_session(server) -> None
     assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.security
 def test_the_health_route_applies_the_same_host_and_origin_rule_as_the_tools(server) -> None:
     """A probe that answers `200` where the tools answer `421` hides exactly the misconfiguration it is for.
 
@@ -363,6 +367,7 @@ def _get_with_host(url: str, host: str) -> httpx.Response:
         return client.get(url, headers={"Host": host})
 
 
+@pytest.mark.security
 def test_a_browser_origin_is_refused_while_a_server_side_client_is_served(server) -> None:
     # No origin is allowed by default, and a server-side client — the only kind that reaches this
     # server today — sends no Origin at all. So the defense refuses a browser without refusing them.
@@ -375,6 +380,7 @@ def test_a_browser_origin_is_refused_while_a_server_side_client_is_served(server
     assert served.status_code == 200
 
 
+@pytest.mark.security
 def test_a_host_outside_the_allowed_list_is_refused(server) -> None:
     # The Host header is matched exactly, port included. This is the failure an integrator meets
     # first when they reach the server by a name the deployment never declared.

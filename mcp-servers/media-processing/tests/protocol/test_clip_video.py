@@ -339,6 +339,7 @@ async def test_a_keyframe_clip_needs_no_bitrate(tmp_path) -> None:
     assert clipper.calls == 1
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_clip_video_checks_authorization_before_any_media_work(tmp_path) -> None:
     _, context, digest = _provision(tmp_path)

@@ -22,6 +22,7 @@ from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.sources.workspace import SourcePolicyError, WorkspaceSourceResolver
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_workspace_root_symlink_checksum_and_size_limits(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"
@@ -85,6 +86,7 @@ async def test_workspace_root_symlink_checksum_and_size_limits(tmp_path) -> None
     assert error.value.code == "SOURCE_LIMIT_EXCEEDED"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     "path_part",
@@ -126,6 +128,7 @@ async def test_uris_that_are_not_plain_relative_names_never_leave_the_root(tmp_p
     assert str(tmp_path) not in str(error.value)
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "uri",
     [
@@ -142,6 +145,7 @@ def test_a_malformed_authority_is_a_refusal_not_a_value_error(uri) -> None:
     assert error.value.code == "SOURCE_UNAVAILABLE"
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "hostile",
     [
@@ -160,6 +164,7 @@ def test_open_source_refuses_hostile_paths_directly(tmp_path, hostile: PurePosix
     assert error.value.code == "SOURCE_UNAVAILABLE"
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_verified_snapshot_isolated_from_hard_link_mutation(tmp_path) -> None:
     workspace_root = tmp_path / "workspace"
@@ -214,6 +219,7 @@ async def test_verified_snapshot_isolated_from_hard_link_mutation(tmp_path) -> N
     assert staging_root.exists()
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 @pytest.mark.parametrize("symlink_location", ["input-root", "intermediate"])
 async def test_symlinked_source_directories_fail_closed(tmp_path, symlink_location) -> None:
@@ -253,6 +259,7 @@ async def test_symlinked_source_directories_fail_closed(tmp_path, symlink_locati
     assert str(tmp_path) not in str(error.value)
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_mutation_during_snapshot_copy_cannot_produce_unverified_bytes(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
@@ -566,6 +573,7 @@ async def test_source_snapshot_copy_observes_cancellation_and_cleans_partial(tmp
     assert list(staging_root.iterdir()) == []
 
 
+@pytest.mark.security
 @pytest.mark.anyio
 async def test_source_snapshot_copy_observes_timeout_and_cleans_partial(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
@@ -753,6 +761,7 @@ async def test_staging_os_errors_are_mapped_to_source_unavailable(tmp_path, monk
     assert list(staging_root.iterdir()) == []
 
 
+@pytest.mark.security
 def test_source_size_limit_defaults_to_the_profile_ceiling() -> None:
     # The media operating envelope in `docs/using/contract-semantics.md` freezes a 2 GiB source
     # ceiling. Before this default existed, an integrator wiring the resolver from that profile

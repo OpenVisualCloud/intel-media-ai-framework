@@ -61,11 +61,13 @@ def test_an_unpinned_model_is_recorded_without_a_revision():
     assert profiles.embedding_profile(_OTHER).configuration()["embed_model_revision"] is None
 
 
+@pytest.mark.security
 def test_a_model_not_offered_names_the_ones_that_are():
     with pytest.raises(profiles.ModelNotOffered, match=f"{config.EMBEDDING_MODEL}, {_OTHER}"):
         profiles.embedding_profile("BAAI/bge-small-en-v1.5")
 
 
+@pytest.mark.security
 def test_the_reranker_is_the_default_unless_one_is_named(monkeypatch):
     monkeypatch.setattr(config, "RERANK_MODEL_REVISION", "rev-r")
 
@@ -132,6 +134,7 @@ async def test_a_selection_of_a_populated_tenant_writes_nothing():
     assert (connection.commits, connection.rollbacks) == (0, 1)
 
 
+@pytest.mark.security
 async def test_an_unknown_model_is_refused_before_any_statement():
     connection = FakeConnection()
 

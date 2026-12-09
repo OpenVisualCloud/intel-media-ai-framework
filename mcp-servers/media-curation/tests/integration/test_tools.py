@@ -46,6 +46,7 @@ async def test_a_plan_object_is_accepted(client, store):
     assert row["plan"]["frames"]["interval_ns"] == 2_000_000_000
 
 
+@pytest.mark.security
 async def test_an_invalid_plan_object_is_refused(client):
     result = await client.call_tool("start_curation", {**START, "plan": {"frames": {}}}, raise_on_error=False)
     assert result.is_error
@@ -72,6 +73,7 @@ async def test_an_unknown_job_is_an_error(client, tool):
     assert "no curation job" in result.content[0].text
 
 
+@pytest.mark.security
 @pytest.mark.parametrize(
     "change",
     [
