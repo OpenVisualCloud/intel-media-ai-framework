@@ -897,9 +897,30 @@ def test_configuration_sets_caption_concurrency_per_vision_model(tmp_path: Path)
     assert configuration.caption_profile_concurrency == {"large": 2}
 
 
+def test_configuration_reads_caption_concurrency_with_spaces_around_the_separators(tmp_path: Path) -> None:
+    configuration = _configuration(
+        tmp_path,
+        MEDIA_MCP_INFERENCE_BASE_URL="https://gateway.invalid/v1",
+        MEDIA_MCP_INFERENCE_VISION_PROFILES="small=model-a,large=model-b",
+        MEDIA_MCP_CAPTION_CONCURRENCY=" 32 , large = 2 ",
+    )
+
+    assert configuration.caption_concurrency == 32
+    assert configuration.caption_profile_concurrency == {"large": 2}
+
+
 @pytest.mark.parametrize(
     ("value", "reason"),
-    [("0", "counts at least 1"), ("many", "a count or name=count"), ("32,unknown=2", "not a configured vision model")],
+    [
+        ("0", "counts at least 1"),
+        ("many", "a count or name=count"),
+        ("32,unknown=2", "not a configured vision model"),
+        ("\u00b2", "a count or name=count"),
+        ("32,,", "a count or name=count"),
+        ("=2", "a count or name=count"),
+        ("32,4", "more than one count for every model"),
+        ("image-captioning=2,image-captioning=4", "twice"),
+    ],
 )
 def test_configuration_refuses_a_caption_concurrency_it_cannot_apply(tmp_path: Path, value: str, reason: str) -> None:
     with pytest.raises(ConfigurationError, match=reason):

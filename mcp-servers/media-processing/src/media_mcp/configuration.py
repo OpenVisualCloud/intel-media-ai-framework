@@ -351,26 +351,34 @@ def _caption_concurrency(
 
     `32` sets every model; `32,qwen3-vl=2` sets one model apart; a list naming only models leaves the
     default at 1. A name must be one of the configured vision models, so a typo stops startup instead of
-    silently running a large model at the small one's concurrency.
+    silently running a large model at the small one's concurrency. Read the way the model lists are: spaces
+    around a comma or `=` are ignored, and an empty entry, a name given twice, or two defaults stop startup
+    rather than one silently replacing the other.
     """
     raw = (environment.get(CAPTION_CONCURRENCY) or "").strip()
-    default, per_profile = 1, {}
+    if not raw:
+        return 1, {}
+    default: int | None = None
+    per_profile: dict[str, int] = {}
     known = {choice.name for choice in endpoint.vision_choices} if endpoint is not None else set()
-    for entry in filter(None, (part.strip() for part in raw.split(","))):
-        name, separator, count = entry.rpartition("=")
-        if not count.isdigit() or int(count) < 1:
+    for entry in (part.strip() for part in raw.split(",")):
+        name, separator, count = (part.strip() for part in entry.rpartition("="))
+        # ASCII only: str.isdigit() also accepts digits such as "²", which int() then cannot read.
+        if not (count.isascii() and count.isdigit()) or int(count) < 1 or (separator and not name):
             raise ConfigurationError(
                 f"{CAPTION_CONCURRENCY} entries must be a count or name=count, counts at least 1: {entry!r}"
             )
         if not separator:
+            if default is not None:
+                raise ConfigurationError(f"{CAPTION_CONCURRENCY} gives more than one count for every model: {raw!r}")
             default = int(count)
-        elif name.strip() not in known:
-            raise ConfigurationError(
-                f"{CAPTION_CONCURRENCY} names {name.strip()!r}, which is not a configured vision model"
-            )
+        elif name not in known:
+            raise ConfigurationError(f"{CAPTION_CONCURRENCY} names {name!r}, which is not a configured vision model")
+        elif name in per_profile:
+            raise ConfigurationError(f"{CAPTION_CONCURRENCY} names {name!r} twice")
         else:
-            per_profile[name.strip()] = int(count)
-    return default, per_profile
+            per_profile[name] = int(count)
+    return (1 if default is None else default), per_profile
 
 
 def _switch(environment: Mapping[str, str], name: str) -> bool:
