@@ -885,6 +885,25 @@ async def test_a_workspace_that_does_not_match_is_refused_before_anything_is_rea
 
 
 @pytest.mark.anyio
+async def test_a_workspace_that_does_not_match_is_refused_before_the_model_name_is_checked(tmp_path) -> None:
+    """Another workspace's caller gets SOURCE_UNAVAILABLE, never this deployment's list of model names."""
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+
+    result = await _service(context, gateway).transcribe(
+        TranscribeAudioRequest.model_validate(
+            {"workspace_id": "another-workspace", **_payload(audio, model_profile="no-such-model")}
+        )
+    )
+
+    assert result.status == "error" and result.error is not None
+    assert result.error.code == "SOURCE_UNAVAILABLE"
+    assert "accurate-speech" not in result.error.message
+    assert gateway.clients_opened == 0
+
+
+@pytest.mark.anyio
 async def test_a_replayed_call_returns_the_recorded_result_without_a_second_model_call(
     tmp_path,
 ) -> None:

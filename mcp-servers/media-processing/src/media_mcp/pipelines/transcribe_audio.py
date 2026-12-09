@@ -219,6 +219,10 @@ class TranscribeAudioService:
 
     async def transcribe(self, request: TranscribeAudioRequest) -> TranscriptResult:
         started_ns = monotonic_ns()
+        # The workspace first, as in caption_image: a caller addressing another workspace learns nothing
+        # about this one, not even which models it offers.
+        if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
+            return self._error_result(token_urlsafe(18), None, started_ns, OperationFailure.source_unavailable())
         try:
             model = self._transcription.endpoint.transcribe_for(request.options.model_profile)
         except ModelProfileUnsupported as error:
@@ -229,9 +233,6 @@ class TranscribeAudioService:
 
         def error_result(operation_id: str, failure: OperationFailure) -> TranscriptResult:
             return self._error_result(operation_id, lineage, started_ns, failure)
-
-        if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return error_result(token_urlsafe(18), OperationFailure.source_unavailable())
 
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
