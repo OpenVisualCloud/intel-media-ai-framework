@@ -13,30 +13,44 @@ JobStatus = Literal["queued", "running", "succeeded", "partial", "failed", "canc
 _CLOSED = ConfigDict(extra="forbid")
 
 
+def _is_forbidden_uri_char(character: str) -> bool:
+    code = ord(character)
+    return character == "\\" or code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF
+
+
 def _plain_workspace_name(uri: str) -> str:
     """Refuse a source media-processing would refuse, so it is never stored or sent on.
 
     The same rule as media-processing's parse_workspace_uri, which the pattern below cannot state
-    (the regex engine has no lookahead): after percent-decoding, every path segment is a plain name,
-    not empty, not `.` or `..`, with no backslash and no control character. `inputs//etc/hostname`
-    names an absolute path there, and a newline or NUL has no business in a stored job.
+    (the regex engine has no lookahead): after percent-decoding each segment, every path segment is a
+    plain name, not empty, not `.` or `..`, with no slash, backslash or control character.
+    `inputs//etc/hostname` names an absolute path there, and a newline or NUL has no business in a
+    stored job.
 
     The characters are also checked on the URI as written, because urlsplit silently drops tabs and
     newlines before the path is looked at.
     """
+    if (
+        not uri.startswith("workspace://inputs/")
+        or "?" in uri
+        or "#" in uri
+        or any(_is_forbidden_uri_char(character) for character in uri)
+    ):
+        raise ValueError("source_uri must be workspace://inputs/<name> with plain path segments")
     try:
         parsed = urlsplit(uri)
     except ValueError as error:
         raise ValueError("source_uri is not a valid URI") from error
-    path = unquote(parsed.path)
-    segments = path.split("/")[1:]
-    plain = (
-        (parsed.scheme, parsed.netloc, parsed.query, parsed.fragment) == ("workspace", "inputs", "", "")
-        and path.startswith("/")
-        and not any(segment in {"", ".", ".."} for segment in segments)
-        and not any(character == "\\" or ord(character) < 0x20 or ord(character) == 0x7F for character in uri + path)
-    )
-    if not plain:
+    if (parsed.scheme, parsed.netloc) != ("workspace", "inputs") or not parsed.path.startswith("/"):
+        raise ValueError("source_uri must be workspace://inputs/<name> with plain path segments")
+    try:
+        segments = [unquote(raw_segment, errors="strict") for raw_segment in parsed.path.split("/")[1:]]
+    except UnicodeDecodeError as error:
+        raise ValueError("source_uri must contain valid UTF-8 percent-encoding") from error
+    if not segments or any(
+        segment in {"", ".", ".."} or "/" in segment or any(_is_forbidden_uri_char(c) for c in segment)
+        for segment in segments
+    ):
         raise ValueError("source_uri must be workspace://inputs/<name> with plain path segments")
     return uri
 
@@ -45,7 +59,8 @@ SourceUriArg = Annotated[
     str,
     AfterValidator(_plain_workspace_name),
     Field(
-        pattern=r"^workspace://inputs/.+",
+        max_length=2048,
+        pattern=r"^workspace://inputs/.+$",
         description="The video, as workspace://inputs/<name> from media-processing's list_workspace_inputs.",
     ),
 ]
@@ -60,8 +75,12 @@ ClassificationArg = Annotated[
     Classification,
     Field(description="The classification you were given for the video. It applies to every moment indexed."),
 ]
+PresetNameArg = Annotated[
+    str,
+    Field(min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"),
+]
 PlanArg = Annotated[
-    str | Plan,
+    PresetNameArg | Plan,
     Field(
         description=(
             "What to derive: a preset name (" + ", ".join(PRESETS) + "; see list_curation_plans) "

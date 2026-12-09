@@ -22,10 +22,14 @@ logger = logging.getLogger(__name__)
 
 def _plan_refusal(error: ValidationError) -> str:
     """Which plan fields failed and why, without the values the plan held."""
-    return "; ".join(
-        f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
-        for detail in error.errors(include_url=False, include_context=False, include_input=False)
-    )
+    details = error.errors(include_url=False, include_context=False, include_input=False)
+    shown = []
+    for detail in details[:10]:
+        loc = ".".join(str(part) for part in detail["loc"])[:80]
+        shown.append(f"{loc}: {detail['msg']}" if loc else detail["msg"])
+    more = len(details) - 10
+    text = "; ".join(shown) + (f"; ... (+{more} more)" if more > 0 else "")
+    return text[:500]
 
 
 def worker_identity() -> str:
@@ -101,8 +105,9 @@ class Worker:
         except ValidationError as exc:
             # A job stored under looser limits than today's. Raised here it would leave the lease to
             # lapse and the next claim to fail the same way, for ever; fail it once instead.
-            logger.warning("job %s holds a plan the current limits refuse", job.job_id)
-            return await self._finish(job, fatal={"code": "INVALID_PLAN", "message": _plan_refusal(exc)})
+            reason = _plan_refusal(exc)
+            logger.warning("job %s holds a plan the current limits refuse: %s", job.job_id, reason)
+            return await self._finish(job, fatal={"code": "INVALID_PLAN", "message": reason})
         pipeline = CurationPipeline(
             self._media,
             self._search,

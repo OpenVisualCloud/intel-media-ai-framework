@@ -17,9 +17,12 @@ Allowed: a refusal (ToolError, MCPError) and non-object JSON. Findings:
 """
 
 import asyncio
+import atexit
 import contextlib
 import json
 import re
+from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
 import fuzzlib
 
@@ -40,9 +43,53 @@ LEAKS = re.compile(
     r"OperationalError|KeyError|AttributeError|TypeError|RuntimeError|InternalFailure|db\.internal|not-a-secret",
     re.I,
 )
-SOURCE_RE = re.compile(r"^workspace://inputs/.+", re.S)
-SHA_RE = re.compile(r"^[0-9a-f]{64}$")
-TENANT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}\Z")
+TENANT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+JOB_ID_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,64}\Z")
+
+
+def _valid_workspace_uri(uri: str) -> bool:
+    if not isinstance(uri, str) or len(uri) > 2048 or not uri.startswith("workspace://inputs/"):
+        return False
+    if "?" in uri or "#" in uri or any(c == "\\" or ord(c) < 0x20 or ord(c) == 0x7F for c in uri):
+        return False
+    try:
+        parsed = urlsplit(uri)
+        segments = [unquote(part, errors="strict") for part in parsed.path.split("/")[1:]]
+    except (ValueError, UnicodeDecodeError):
+        return False
+    return (
+        (parsed.scheme, parsed.netloc) == ("workspace", "inputs")
+        and parsed.path.startswith("/")
+        and bool(segments)
+        and not any(
+            seg in {"", ".", ".."} or "/" in seg or any(c == "\\" or ord(c) < 0x20 or ord(c) == 0x7F for c in seg)
+            for seg in segments
+        )
+    )
+
+
+def _has_control_in_json(value: object) -> bool:
+    if isinstance(value, str):
+        return any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    if isinstance(value, dict):
+        return any(_has_control_in_json(k) or _has_control_in_json(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_has_control_in_json(item) for item in value)
+    return False
+
+
+def _caller_strings(value: object):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            if isinstance(k, str):
+                yield k
+            yield from _caller_strings(v)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _caller_strings(item)
 
 
 class InternalFailure(Exception):
@@ -57,6 +104,7 @@ class SpyStore:
 
     def reset(self, fail: bool):
         self.calls.clear()
+        self.rows.clear()
         self.fail = fail
 
     def _row(self, job_id, **kw):
@@ -80,7 +128,7 @@ class SpyStore:
             "errors": [],
             "warnings": [],
             "fatal_error": None,
-            "created_at": __import__("datetime").datetime(2026, 1, 1),
+            "created_at": datetime(2026, 1, 1),
             "started_at": None,
             "finished_at": None,
             "plan_hash": kw.get("plan_hash", "h"),
@@ -130,23 +178,24 @@ server.worker = NoWorker()
 CLIENT = Client(server.mcp)
 _SESSION = contextlib.AsyncExitStack()
 LOOP.run_until_complete(_SESSION.enter_async_context(CLIENT))
+atexit.register(lambda: LOOP.run_until_complete(_SESSION.aclose()))
 
 
-def _check_store(tool: str, args: dict) -> None:
+def _check_store(_tool: str, args: dict) -> None:
     for kind, kw in STORE.calls:
         if kind == "create":
-            if not SOURCE_RE.match(kw["source_uri"]) or not SHA_RE.match(kw["source_sha256"]):
+            if not _valid_workspace_uri(kw["source_uri"]) or not SHA_RE.match(kw["source_sha256"]):
                 raise fuzzlib.violation("store-got-invalid", f"source {kw['source_uri']!r} {kw['source_sha256']!r}")
             if kw["classification"] not in limits.CLASSIFICATIONS:
                 raise fuzzlib.violation("store-got-invalid", f"classification {kw['classification']!r}")
             if not TENANT_RE.match(kw["tenant"]):
                 raise fuzzlib.violation("store-got-invalid", f"tenant {kw['tenant']!r}")
+            if _has_control_in_json(kw["plan"]):
+                raise fuzzlib.violation("store-got-invalid", "plan with control character reached store")
         else:
             job_id = kw["job_id"]
-            if not 1 <= len(job_id) <= limits.MAX_JOB_ID_LENGTH:
-                raise fuzzlib.violation("store-got-invalid", f"job_id length {len(job_id)}")
-            if "\x00" in job_id:
-                raise fuzzlib.violation("store-got-invalid", "job_id with NUL reaches a SQL parameter")
+            if not JOB_ID_RE.match(job_id):
+                raise fuzzlib.violation("store-got-invalid", f"job_id invalid {job_id!r}")
             if set(args) != {"job_id"}:
                 raise fuzzlib.violation("extra-args-accepted", f"{sorted(args)}")
 
@@ -176,17 +225,25 @@ def _check_success(tool: str, args: dict, result, fail: bool) -> None:
     _check_store(tool, args)
     if tool == "start_curation" and set(args) - {"source_uri", "source_sha256", "classification", "plan", "tenant"}:
         raise fuzzlib.violation("extra-args-accepted", f"{sorted(args)}")
+    if tool == "list_curation_plans" and args:
+        raise fuzzlib.violation("extra-args-accepted", f"{sorted(args)}")
 
 
 def _check_refusal(tool: str, args: dict, text: str, fail: bool) -> None:
-    lookups_only = tool != "start_curation" and any(c[0] != "create" for c in STORE.calls)
+    lookups_only = tool != "start_curation" and all(c[0] != "create" for c in STORE.calls)
     if STORE.calls and not fail and not lookups_only:
         raise fuzzlib.violation("refused-reached-store", f"{tool} {STORE.calls[:1]}")
-    leak = LEAKS.search(text)
+    # Blank caller-supplied strings (keys and job_id) so intentional echoes (e.g. extra key names or
+    # `no curation job <job_id>`) do not look like server internals.
+    scrubbed = text
+    for caller in sorted(set(_caller_strings(args)), key=len, reverse=True):
+        if len(caller) >= 3:
+            scrubbed = scrubbed.replace(caller, "")
+    leak = LEAKS.search(scrubbed)
     if leak:
         key = "leak-store-error" if fail else "leak-internal"
         raise fuzzlib.violation(key, f"{leak.group(0)!r} in {text[:200]!r}")
-    if "pydantic" in text or "validation error for" in text:
+    if "pydantic" in scrubbed.lower() or "validation error for" in scrubbed.lower():
         raise fuzzlib.violation("leak-validation-detail", text[:200])
     _check_store(tool, args)
 

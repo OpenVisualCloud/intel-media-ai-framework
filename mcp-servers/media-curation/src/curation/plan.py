@@ -15,6 +15,9 @@ from . import limits
 
 _CLOSED = ConfigDict(extra="forbid", json_schema_extra={"unevaluatedProperties": False})
 
+_PLAIN_TEXT = r"^[^\x00-\x1f\x7f]+$"
+_INT32_MAX = 2**31 - 1
+
 DEFAULT_INTERVAL_NS = 1_000_000_000
 DEFAULT_KEYFRAME_WINDOW_NS = 60_000_000_000
 DEFAULT_PIECE_DURATION_NS = 30_000_000_000
@@ -25,7 +28,12 @@ DEFAULT_CAPTION_IMAGES_PER_CALL = 64
 class RangePlan(BaseModel):
     model_config = _CLOSED
 
-    start_ns: int = Field(default=0, ge=0, description="Start of the part to curate, inclusive.")
+    start_ns: int = Field(
+        default=0,
+        ge=0,
+        lt=limits.MAX_SOURCE_DURATION_NS,
+        description="Start of the part to curate, inclusive.",
+    )
     end_ns: int | None = Field(
         default=None,
         gt=0,
@@ -54,6 +62,7 @@ class FramesPlan(BaseModel):
     interval_ns: int | None = Field(
         default=DEFAULT_INTERVAL_NS,
         ge=limits.MIN_FRAME_INTERVAL_NS,
+        le=limits.MAX_SOURCE_DURATION_NS,
         description=(
             f"Nanoseconds between sampled frames, at least {limits.MIN_FRAME_INTERVAL_NS} (30 frames a "
             'second). Required for "interval", refused for "keyframe".'
@@ -62,6 +71,7 @@ class FramesPlan(BaseModel):
     keyframe_window_ns: int | None = Field(
         default=None,
         ge=limits.MIN_KEYFRAME_WINDOW_NS,
+        le=limits.MAX_SOURCE_DURATION_NS,
         description=(
             f'For "keyframe" only: the span sampled per call, at least '
             f"{limits.MIN_KEYFRAME_WINDOW_NS // 1_000_000_000} s, at most {limits.MAX_SAMPLED_FRAMES} "
@@ -89,9 +99,13 @@ class DetectPlan(BaseModel):
     model_config = _CLOSED
 
     detection_profile_id: str = Field(
-        default="coco-detection-v1", min_length=1, description="Installed detection profile."
+        default="coco-detection-v1",
+        min_length=1,
+        max_length=128,
+        pattern=_PLAIN_TEXT,
+        description="Installed detection profile.",
     )
-    detection_profile_version: int = Field(default=1, ge=1, description="Its version.")
+    detection_profile_version: int = Field(default=1, ge=1, le=_INT32_MAX, description="Its version.")
     min_confidence: float | None = Field(default=None, ge=0, le=1, description="Drop detections below this confidence.")
     images_per_call: int = Field(
         default=limits.MAX_DETECT_IMAGES_PER_REQUEST,
@@ -104,7 +118,13 @@ class DetectPlan(BaseModel):
 class CaptionPlan(BaseModel):
     model_config = _CLOSED
 
-    prompt_profile: str = Field(default="frame-caption-v1", min_length=1, description="Approved caption prompt alias.")
+    prompt_profile: str = Field(
+        default="frame-caption-v1",
+        min_length=1,
+        max_length=128,
+        pattern=_PLAIN_TEXT,
+        description="Approved caption prompt alias.",
+    )
     regions: bool = Field(
         default=False,
         description=(
@@ -149,6 +169,8 @@ class TranscriptPlan(BaseModel):
     language: str | None = Field(
         default=None,
         min_length=2,
+        max_length=32,
+        pattern=_PLAIN_TEXT,
         description="BCP-47 language hint for the transcription model. Omit to detect it.",
     )
     piece_duration_ns: int = Field(
@@ -226,6 +248,6 @@ def resolve(plan: str | dict | Plan) -> Plan:
         return plan
     if isinstance(plan, str):
         if plan not in PRESETS:
-            raise ValueError(f"unknown preset {plan!r}; choose one of {', '.join(PRESETS)}")
+            raise ValueError(f"unknown preset; choose one of {', '.join(PRESETS)}")
         return PRESETS[plan].model_copy(deep=True)
     return Plan.model_validate(plan)

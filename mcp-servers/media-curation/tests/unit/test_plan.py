@@ -118,4 +118,17 @@ def test_a_range_cannot_end_past_the_longest_source():
     # A container that declares no duration leaves range.end_ns as the only bound on the windows.
     with pytest.raises(ValidationError, match="less than or equal to"):
         Plan.model_validate({"range": {"end_ns": limits.MAX_SOURCE_DURATION_NS + 1}, "transcript": {}})
+    with pytest.raises(ValidationError, match="less than"):
+        Plan.model_validate({"range": {"start_ns": limits.MAX_SOURCE_DURATION_NS}, "transcript": {}})
     Plan.model_validate({"range": {"end_ns": limits.MAX_SOURCE_DURATION_NS}, "transcript": {}})
+
+
+def test_integer_plan_fields_are_upper_bounded():
+    with pytest.raises(ValidationError):
+        Plan.model_validate({"frames": {"interval_ns": limits.MAX_SOURCE_DURATION_NS + 1}, "caption": {}})
+    with pytest.raises(ValidationError):
+        Plan.model_validate(
+            {"frames": {"mode": "keyframe", "keyframe_window_ns": limits.MAX_SOURCE_DURATION_NS + 1}, "caption": {}}
+        )
+    with pytest.raises(ValidationError):
+        Plan.model_validate({"frames": {}, "detect": {"detection_profile_version": 2**31}})

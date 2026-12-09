@@ -156,7 +156,7 @@ In interval mode a window is a whole number of intervals holding at most 128 fra
 tile the range on one grid and no frame is sampled twice. In keyframe mode a window is the plan's
 `keyframe_window_ns` (60 s by default). The plan model floors both so one plan cannot make unbounded
 work: `interval_ns` at least 33,333,334 (30 frames a second) and `keyframe_window_ns` at least 1 s, which
-over a 15 minute source is at most 27,000 frames and 900 windows; `range.end_ns` is capped at 15
+over a 15 minute source is at most 27,000 interval frames or 900 keyframe windows; `range.end_ns` is capped at 15
 minutes for a container that declares no duration. Within one window the stages run in this order:
 
 | Stage | Tool | Batching |
@@ -370,6 +370,7 @@ a job. Change a bound there, and `limits.py` changes with it, in the same change
 | `tests/unit` | The plan model, bundle building, retry and key behavior, and the pipeline against a fake media server, including every end-of-video case |
 | `tests/contract` | The tool surface, and the restated bounds against both servers |
 | `tests/integration` | The job store, schema baseline, worker, lease loss and resume, cancellation, and the tools, against a disposable `pgvector/pgvector:pg16` container |
+| `tests/fuzz` | Coverage-guided Atheris harnesses for plan limits and tool arguments (replaying committed seeds in ordinary runs) |
 
 `tests/fakes.py` validates every request with media-processing's own request models, answers with
 its own result models, and runs every bundle through search's own `prepare_bundle` and

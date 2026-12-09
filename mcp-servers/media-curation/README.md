@@ -47,7 +47,7 @@ directly for a closer look at a time range.
 
 - A plan is bounded in the work it asks for: `frames.interval_ns` is at least 33,333,334 (30 frames a
   second), `frames.keyframe_window_ns` at least 1 s, and `range.end_ns` at most 15 minutes, so a
-  longest source makes at most 27,000 frames and 900 keyframe windows. A plan outside these is
+  longest source makes at most 27,000 interval frames or 900 keyframe windows. A plan outside these is
   refused; a job stored before the limits that holds one fails once with `fatal_error` code
   `INVALID_PLAN`.
 - `source_uri` must be `workspace://inputs/` followed by plain path segments: none empty, `.` or

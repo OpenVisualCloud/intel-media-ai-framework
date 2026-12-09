@@ -12,9 +12,9 @@ Allowed: the plan's own refusal (`ValueError`, which includes pydantic's `Valida
 - `tiling`: the windows `frame_windows` returns do not tile the range exactly, or an interval
   window is not a whole number of intervals.
 
-The two budgets are this harness's assumption of a sane ceiling, not a documented limit; the code
-has none, which is what the harness is here to show. Counts are computed arithmetically first, so a
-plan that would allocate billions of windows is reported instead of exhausting the fuzzer's memory.
+The two budgets match the plan model's enforced bounds (at most 30 fps over 15 minutes = 27,000
+interval frames, and at most 900 keyframe windows of >= 1 s). Counts are computed arithmetically
+first, so a plan that would allocate billions of windows is reported instead of exhausting memory.
 """
 
 import json
@@ -31,7 +31,7 @@ fuzzlib.instrument_all()
 
 FPS_CEILING = 30
 MAX_FRAMES = limits.MAX_SOURCE_DURATION_NS * FPS_CEILING // 1_000_000_000
-MAX_WINDOWS = 10_000
+MAX_WINDOWS = limits.MAX_SOURCE_DURATION_NS // limits.MIN_KEYFRAME_WINDOW_NS
 
 
 def _ceil_div(a: int, b: int) -> int:
@@ -42,7 +42,11 @@ def _spans(plan) -> list[tuple[int, int]]:
     """The ranges a job can be asked to cover with this plan, from shortest to longest admitted."""
     start = plan.range.start_ns
     if plan.range.end_ns is not None:
-        return [(start, plan.range.end_ns)] if plan.range.end_ns <= limits.MAX_SOURCE_DURATION_NS else []
+        if plan.range.end_ns > limits.MAX_SOURCE_DURATION_NS:
+            raise fuzzlib.violation("range-end-unbounded", f"end_ns={plan.range.end_ns}")
+        return [(start, plan.range.end_ns)]
+    if start >= limits.MAX_SOURCE_DURATION_NS:
+        raise fuzzlib.violation("range-start-unbounded", f"start_ns={start}")
     return [(start, end) for end in (start + 1, limits.MAX_SOURCE_DURATION_NS) if end > start]
 
 
@@ -71,6 +75,8 @@ def test_one_input(data: bytes) -> None:
         document = json.loads(data.decode("utf-8", errors="replace"))
     except (ValueError, RecursionError):
         return
+    if not isinstance(document, (str, dict)):
+        return
     plan = resolve(document)
     if plan.frames is None:
         return
@@ -79,4 +85,4 @@ def test_one_input(data: bytes) -> None:
 
 
 if __name__ == "__main__":
-    fuzzlib.main(test_one_input, allowed=(ValueError, TypeError))
+    fuzzlib.main(test_one_input, allowed=(ValueError,))

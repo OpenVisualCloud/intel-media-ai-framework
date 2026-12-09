@@ -89,7 +89,12 @@ class _ConciseArgumentErrors(Middleware):
             if not isinstance(cause, PydanticValidationError):
                 raise
             details = cause.errors(include_url=False, include_context=False, include_input=False)
-            reasons = "; ".join(f"{'.'.join(str(part) for part in d['loc'])[:80]}: {d['msg']}" for d in details)
+            shown = []
+            for d in details[:10]:
+                loc = ".".join(str(part) for part in d["loc"])[:80]
+                shown.append(f"{loc}: {d['msg']}" if loc else d["msg"])
+            more = len(details) - 10
+            reasons = "; ".join(shown) + (f"; ... (+{more} more)" if more > 0 else "")
             raise ValidationError(f"invalid arguments for {context.message.name}: {reasons}") from None
 
 

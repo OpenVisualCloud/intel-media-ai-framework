@@ -86,6 +86,12 @@ def _text(result) -> str:
         "workspace://inputs/a%5Cb.mp4",
         "workspace://inputs/clip.mp4?x=1",
         "workspace://inputs/clip.mp4#frag",
+        "workspace://inputs/clip.mp4?",
+        "workspace://inputs/clip.mp4#",
+        "workspace://inputs/clip.mp4?#",
+        "workspace://inputs/a%2fb.mp4",
+        "workspace://inputs/clip%ff.mp4",
+        "workspace://inputs/" + "a" * 2048,
     ],
 )
 async def test_a_source_that_is_not_a_plain_relative_name_never_reaches_the_store(store, uri):
@@ -168,3 +174,33 @@ async def test_an_argument_failure_names_the_field_and_echoes_nothing(store):
     result = await _call("start_curation", {**START, "source_sha256": "SECRET-VALUE"})
     assert "source_sha256" in _text(result)
     assert "SECRET-VALUE" not in _text(result)
+    result = await _call("start_curation", {**START, "plan": "SECRET-PRESET"})
+    assert result.is_error
+    assert "SECRET-PRESET" not in _text(result)
+    result = await _call("start_curation", {**START, "plan": "x" * 200})
+    assert result.is_error
+    assert "xxx" not in _text(result)
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        {"frames": {}, "caption": {"prompt_profile": "ok\x00bad"}},
+        {"frames": {}, "detect": {"detection_profile_id": "ok\x00bad"}},
+        {"transcript": {"language": "en\x00us"}},
+        {"frames": {}, "caption": {"prompt_profile": "a" * 200}},
+        {"frames": {}, "detect": {"detection_profile_id": "a" * 200}},
+        {"transcript": {"language": "a" * 64}},
+    ],
+)
+async def test_plan_string_fields_refuse_control_characters_and_oversized_values(store, plan):
+    result = await _call("start_curation", {**START, "plan": plan})
+    assert result.is_error
+    assert store.calls == []
+
+
+async def test_root_plan_validation_error_has_no_leading_colon(store):
+    result = await _call("start_curation", {**START, "plan": {}})
+    assert result.is_error
+    assert ": :" not in _text(result)
+    assert "start_curation: :" not in _text(result)
