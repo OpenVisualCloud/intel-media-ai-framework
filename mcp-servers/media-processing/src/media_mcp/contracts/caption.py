@@ -117,14 +117,18 @@ def validate_no_inline_media_data_uri(value: str) -> str:
 def validate_caption_text(value: str) -> str:
     """One rule for a description, callable outside a validator.
 
-    Two things are refused: text past the character bound, which cannot be part of a batch that fits
-    the response ceiling, and an inline data URI, which is media travelling inside a result and which
-    a result may never carry. Model-produced free text is where that arrives.
+    Three things are refused: empty text, which `FrameObservation.description` cannot hold and which is
+    what a reply of only formatting leaves once `plain_caption` removes it; text past the character
+    bound, which cannot be part of a batch that fits the response ceiling; and an inline data URI, which
+    is media travelling inside a result and which a result may never carry. Model-produced free text is
+    where all three arrive.
 
     Callable rather than only a validator so the service can translate the refusal into a registered
     failure code for that one image, instead of letting a bare `ValueError` escape a batch that has
     already paid for its other descriptions.
     """
+    if not value:
+        raise ValueError("description is empty")
     if len(value) > MAX_DESCRIPTION_CHARACTERS:
         raise ValueError(f"description exceeds {MAX_DESCRIPTION_CHARACTERS} characters")
     validate_no_inline_media_data_uri(value)

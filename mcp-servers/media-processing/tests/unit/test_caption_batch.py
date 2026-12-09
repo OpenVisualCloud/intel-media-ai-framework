@@ -11,7 +11,7 @@ because the instant each observation cites comes from that recorded provenance r
 anything a caller says.
 """
 
-# pylint: disable=duplicate-code  # the workspace/source test helpers deliberately mirror the sibling protocol test's
+# pylint: disable=too-many-lines,duplicate-code  # one service's batch cases; the workspace/source helpers mirror the sibling protocol test's
 
 import base64
 import json
@@ -585,6 +585,41 @@ async def test_each_unusable_reply_says_why_it_was_refused(tmp_path) -> None:
     assert str(MAX_DESCRIPTION_CHARACTERS) in too_long.error.message
     # No provider text reaches a caller through any of them.
     assert "AAAA" not in inline_media.error.message
+
+
+@pytest.mark.parametrize("markup", ["**", "- ", "```", "# ", "1. ", "**  **\n- "])
+@pytest.mark.anyio
+async def test_a_reply_of_only_formatting_fails_its_image_not_the_batch(tmp_path, markup: str) -> None:
+    """Formatting is removed from every reply, and what is left of this one is nothing.
+
+    An empty description cannot be stored (`FrameObservation.description` is at least one character), so
+    it has to be refused as that image's own failure; building the observation from it raised instead and
+    lost every description the batch had already paid for.
+    """
+    context = _context(tmp_path)
+    store = WorkspaceArtifactStore()
+    frames = [
+        await _publish_frame(
+            store,
+            context,
+            name=f"af_frame_000{index + 1}",
+            start_ns=FIRST_FRAME_NS + index * FRAME_DURATION_NS,
+        )
+        for index in range(2)
+    ]
+    gateway = _Gateway(
+        httpx2.Response(200, json=_reply(markup)),
+        httpx2.Response(200, json=_reply("A rim and a ball.")),
+    )
+
+    result = await _service(context, gateway).caption(_request(context, *frames))
+
+    assert result.status == "partial" and result.data is not None
+    empty, described = result.data.observations
+    assert described.status == "ok" and described.description == "A rim and a ball."
+    assert empty.error is not None and empty.description is None
+    assert (empty.error.code, empty.error.retryable) == ("EXTERNAL_CONTRACT_INVALID", False)
+    assert "empty" in empty.error.message
 
 
 #: A conforming description at the character bound, made of control characters. Each of those costs
