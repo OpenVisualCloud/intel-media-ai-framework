@@ -1070,10 +1070,11 @@ def _register_caption_image(
             "Every image must come from one video. **This is the one tool here that can return "
             "partial**: when some images are described and some fail, the result carries both the "
             "descriptions and an error, and each entry says which of the two it is — a failed entry "
-            "stays in place so your indexes still line up. A deadline or a cancellation loses the "
-            "whole batch including descriptions already paid for, so batch in the tens rather than at "
-            "the ceiling. The prompt is chosen from an approved profile by alias and no raw prompt "
-            "text is accepted. It publishes nothing. " + _offered_models(caption.endpoint.vision_choices)
+            "stays in place so your indexes still line up. A deadline keeps what was described: each "
+            "image not reached in time carries a retryable DEADLINE_EXCEEDED, so send only those again. "
+            "A cancellation loses the whole batch. The prompt is chosen from an approved profile by alias "
+            "and no raw prompt text is accepted. It publishes nothing. "
+            + _offered_models(caption.endpoint.vision_choices)
         ),
         annotations=ToolAnnotations(
             # It publishes nothing and changes nothing in the workspace: it reads artifacts and

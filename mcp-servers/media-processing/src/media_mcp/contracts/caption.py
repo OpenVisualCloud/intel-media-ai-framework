@@ -12,10 +12,13 @@ Two consequences of that arrangement are surprising enough to be worth stating w
   *present*, carrying its own `frame_artifact` and nulls for the observation, rather than omitted:
   dropping it would silently shift every later index and a caller indexing into its own list would
   attribute one image's description to another.
-- **A cancelled or deadlined batch loses every description it had already paid for**, because
-  `cancelled` and `error` both forbid `data` in this repository's truth table. `partial` therefore
-  rescues per-image *endpoint* failures only, never a batch that ran out of time — which is the real
-  bound on how many images one call should carry.
+- **A batch that runs out of time keeps what it described.** Each image not reached carries a
+  retryable `DEADLINE_EXCEEDED` entry and the envelope is `partial`; only when no image was described
+  is it `error`, because `error` forbids `data` in this repository's truth table. The deadline follows
+  the chosen model's measured speed, and a batch predicted not to fit is refused with
+  `DEADLINE_TOO_SHORT` before anything is sent.
+- **A cancelled batch loses every description it had already paid for**, because `cancelled` forbids
+  `data`.
 """
 
 import json

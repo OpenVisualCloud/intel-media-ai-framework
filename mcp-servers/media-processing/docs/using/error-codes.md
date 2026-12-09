@@ -216,9 +216,10 @@ expiring first, which is the *usual* case because the operator's default request
 the tool's own cap. Both are a limit we imposed rather than a fact about the endpoint, and one tool
 reporting two categories for one observable event would make `category` unbranchable exactly where a
 caller most needs it. `OperationFailure.external_stage` encodes the exception in one place; an endpoint
-that is down is a different fact, and it keeps its own `EXTERNAL_UNAVAILABLE`. In `caption_image` that
-exception is also what keeps a deadline out of `data.observations`: every other client failure becomes one
-image's own entry, and this one ends the batch.
+that is down is a different fact, and it keeps its own `EXTERNAL_UNAVAILABLE`. In `caption_image` a
+deadline ends the batch but keeps what was described: each image not reached gets its own retryable
+`DEADLINE_EXCEEDED` entry in `data.observations`, still with `category="execution"`, and the envelope is
+`partial` — or `error`, with no data, when no image was described in time.
 
 ## Rules That Are Not Obvious From the Table
 
@@ -283,8 +284,9 @@ the structural floor beneath them. **The rule and its tests already exist; the c
 site until the tool does.**
 
 **Timeout is distinct from cancellation.** A deadline produces `status="error"` with
-`DEADLINE_EXCEEDED`; a cancellation produces `status="cancelled"`. A test that cannot tell them
-apart is not testing either one.
+`DEADLINE_EXCEEDED` (in `caption_image`, `partial` when some images were described first); a
+cancellation produces `status="cancelled"`. A test that cannot tell them apart is not testing either
+one.
 
 **Codes describe expected domain failures only.** Malformed JSON-RPC, routing-header mismatch,
 unsupported protocol version, tool-schema validation failure, and unverifiable authentication

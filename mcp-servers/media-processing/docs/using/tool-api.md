@@ -1060,10 +1060,11 @@ sample_frames, crops from detect_objects, or a frame plus a detection's box as t
 to describe one object without publishing a crop. Every image must come from one video. **This is
 the one tool here that can return partial**: when some images are described and some fail, the
 result carries both the descriptions and an error, and each entry says which of the two it is — a
-failed entry stays in place so your indexes still line up. A deadline or a cancellation loses the
-whole batch including descriptions already paid for, so batch in the tens rather than at the
-ceiling. The prompt is chosen from an approved profile by alias and no raw prompt text is accepted.
-It publishes nothing. Models offered as options.model_profile: image-captioning (default).
+failed entry stays in place so your indexes still line up. A deadline keeps what was described: each
+image not reached in time carries a retryable DEADLINE_EXCEEDED, so send only those again. A
+cancellation loses the whole batch. The prompt is chosen from an approved profile by alias and no
+raw prompt text is accepted. It publishes nothing. Models offered as options.model_profile:
+image-captioning (default).
 
 #### Pass
 
@@ -1427,6 +1428,7 @@ These can come back from any tool:
 | `SOURCE_LIMIT_EXCEEDED` | no | The file is too large, or too long for the tool you called |
 | `CAPACITY_EXCEEDED` | yes | Another media job holds the slot. Not recorded against your idempotency key, so the same key may be retried |
 | `DEADLINE_EXCEEDED` | yes | Your `timeout_seconds` ran out |
+| `DEADLINE_TOO_SHORT` | no | `caption_image` or `transcribe_audio` only: the call is predicted to need longer than your `timeout_seconds` or the server's ceiling, and was refused before any work. The message says how much would fit; send less or allow more, under a new key |
 | `IDEMPOTENCY_CONFLICT` | no | You reused a key with different arguments |
 
 The rest depend on the media or the model: `UNSUPPORTED_MEDIA` for a format or a range a tool cannot
@@ -1436,14 +1438,15 @@ frames there (a B-frame stream reordered by more than two seconds), `NO_VIDEO_ST
 `NO_AUDIO_STREAM` for a missing track, `MEDIA_CORRUPT`, `FRAME_NOT_FOUND`,
 `ARTIFACT_WRITE_FAILED`, `SOURCE_SET_INCONSISTENT`, and `MODEL_PROFILE_UNAVAILABLE` and
 `ANALYSIS_PROFILE_UNSUPPORTED` where a profile is named — the two local-model tools by identifier and
-version, and `caption_image` by prompt alias. `transcribe_audio` and `caption_image` add the four that
+version, `caption_image` by prompt alias, and `caption_image` and `transcribe_audio` by model name in
+`options.model_profile`, with the names on offer in the message. `transcribe_audio` and `caption_image` add the four that
 describe the hosted service rather than your media — `EXTERNAL_UNAVAILABLE`, `EXTERNAL_RATE_LIMITED`,
 `EXTERNAL_CONTRACT_INVALID`, and `MODEL_POLICY_DENIED` — all with `category: "external"`, and the first
 two retryable. Note what is *not* there: audio nobody spoke in comes back `ok` with an empty transcript,
 not as a failure. And on a `partial` from `caption_image` those same four can arrive **inside** the reply,
 one per failed image, with the envelope repeating the first of them — the per-image ones are what tell you
-which images to send again. [Failure Code Registry](error-codes.md) explains each one, and no code outside
-it can reach you.
+which images to send again. So can `DEADLINE_EXCEEDED`, on each image the batch did not reach in time.
+[Failure Code Registry](error-codes.md) explains each one, and no code outside it can reach you.
 
 Cancellation is not an error code. A cancelled job records what happened, publishes no half-written
 file, and reports `status: "cancelled"` with no code at all.
