@@ -160,6 +160,50 @@ def test_a_speed_file_that_cannot_be_written_never_fails_the_call(tmp_path) -> N
     assert book.estimate("caption|model") is not None
 
 
+def test_a_write_that_fails_part_way_leaves_no_temporary_file(tmp_path, monkeypatch) -> None:
+    def disk_full(*_args, **_kwargs) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(speed.json, "dump", disk_full)
+    book = SpeedBook(tmp_path / "inference-speed.json")
+
+    book.record("caption|model", Observation(1, 1.0))
+
+    assert book.estimate("caption|model") is not None
+    assert not list(tmp_path.iterdir())
+
+
+def test_the_file_is_written_while_the_book_is_held(tmp_path, monkeypatch) -> None:
+    """Two calls finishing at once could otherwise each take a snapshot and write them in the wrong order."""
+    book = SpeedBook(tmp_path / "inference-speed.json")
+    held: list[bool] = []
+    write = speed._saved  # pylint: disable=protected-access  # the write is the thing under test
+
+    def watched(path, calls) -> None:
+        held.append(book._lock.locked())  # pylint: disable=protected-access
+        write(path, calls)
+
+    monkeypatch.setattr(speed, "_saved", watched)
+
+    book.record("caption|model", Observation(1, 1.0))
+
+    assert held == [True]
+
+
+@pytest.mark.parametrize(
+    "observation",
+    [Observation(1, math.nan), Observation(1, math.inf), Observation(math.nan, 1.0), Observation(math.inf, 1.0)],
+)
+def test_a_non_finite_measurement_is_never_recorded(tmp_path, observation: Observation) -> None:
+    path = tmp_path / "inference-speed.json"
+    book = SpeedBook(path)
+
+    book.record("key", observation)
+
+    assert book.estimate("key") is None
+    assert not path.exists()
+
+
 def test_a_speed_book_keeps_only_recent_calls() -> None:
     book = SpeedBook()
     for _ in range(speed.WINDOW):

@@ -17,6 +17,7 @@ import math
 import os
 from collections import deque
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import quantiles
@@ -173,7 +174,8 @@ class SpeedBook:
 
     A key names everything that changes how fast a call runs: the tool, the model, how many requests run at
     once, and the CPUs this process may use. A changed key starts a new estimate rather than mixing two
-    machines' numbers. Writes replace the file whole, so a reader never sees half of one.
+    machines' numbers. Writes replace the file whole, so a reader never sees half of one, and are made while
+    the book is held, so two calls finishing at once cannot leave the older snapshot on disk.
     """
 
     def __init__(self, path: Path | None = None) -> None:
@@ -188,13 +190,13 @@ class SpeedBook:
             return estimate(self._calls.get(key, ()))
 
     def record(self, key: str, observation: Observation) -> None:
-        if observation.units <= 0 or observation.seconds <= 0:
+        # Written so that NaN fails too: a non-finite figure would poison every estimate from this key.
+        if not (0 < observation.units < math.inf and 0 < observation.seconds < math.inf):
             return
         with self._lock:
             self._calls.setdefault(key, deque(maxlen=WINDOW)).append(observation)
-            snapshot = {name: list(calls) for name, calls in self._calls.items()}
-        if self._path is not None:
-            _saved(self._path, snapshot)
+            if self._path is not None:
+                _saved(self._path, {name: list(calls) for name, calls in self._calls.items()})
 
 
 def speed_key(tool: str, model: str, *, concurrency: int = 1, cpus: str | None = None) -> str:
@@ -241,11 +243,16 @@ def _loaded(path: Path) -> dict[str, deque[Observation]]:
 
 def _saved(path: Path, calls: Mapping[str, list[Observation]]) -> None:
     document = {"calls": {key: [[o.units, o.seconds, o.finished] for o in rows] for key, rows in calls.items()}}
+    temporary: Path | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8", suffix=".tmp") as handle:
+            temporary = Path(handle.name)
             json.dump(document, handle, sort_keys=True)
-        Path(handle.name).replace(path)
+        temporary.replace(path)
     except OSError:
-        # Measuring is an optimisation: a read-only or full disk must never fail the call that measured.
-        pass
+        # Measuring is an optimisation: a read-only or full disk must never fail the call that measured, and a
+        # half-written temporary file must not be left behind for every call that tries again.
+        if temporary is not None:
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
