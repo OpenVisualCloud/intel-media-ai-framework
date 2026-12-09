@@ -45,12 +45,14 @@ TypeScript (prettier) and Markdown (markdownlint) on save, and reports ruff, pyl
 oxlint, markdownlint, shellcheck and hadolint findings as you type. Run `./check.sh --install-only` once and
 install the recommended extensions (`.vscode/extensions.json`). bandit and trivy run only in the hooks.
 
-Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for the projects' `uv.lock` files, the
-repository's one uv pin (`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), the linters'
-requirements, markdownlint-cli, the pre-commit hook revisions and the GitHub Actions. It does not
-regenerate the projects' exported `requirements*.txt` files: regenerate them on the update's branch as
-described at the top of that file. `./check.sh --test` (`.github/linters/bin/check_dependency_sync.py`) fails
-while any of them, a `uv.lock` or a `package-lock.json` is out of date with the file it is generated from.
+Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for the projects' `uv.lock` files
+(the three MCP servers, `plugins/florence2` and `tests`), the web UIs' `package-lock.json` files (`ui/demo`
+and `ui/control-plane`), the repository's one uv pin
+(`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), the linters' requirements and Node.js
+tools, the pre-commit hook revisions and the GitHub Actions. It does not regenerate the projects' exported
+`requirements*.txt` files: regenerate them on the update's branch as described at the top of that file.
+`./check.sh --test` (`.github/linters/bin/check_dependency_sync.py`) fails while any of them, a `uv.lock` or a
+`package-lock.json` is out of date with the file it is generated from.
 
 The same checks run in CI (`.github/workflows/ci.yml`) on the files a pull request changes, and then
 `./check.sh --test` runs both projects' test suites in full: media-processing's unit, contract and
