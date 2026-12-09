@@ -29,7 +29,10 @@ from media_mcp.pipelines.caption_image import CaptionDependencies, CaptionImageS
 #: How each image may answer: (delay in seconds, outcome).
 OUTCOMES = ["ok", "ok", "ok", "slow", "never", "rate_limited", "timeout", "broken"]
 CASES = 120
-BUDGET_SECONDS = 1
+#: The budget also pays for leasing and checking the frames before the first model call. On a loaded CI runner
+#: that took close to a second, which a 1 s budget could not absorb: the batch then rightly ran out of time,
+#: but the rules below assume the scripted replies decide it. 3 s leaves over 2 s for that setup.
+BUDGET_SECONDS = 3
 
 
 class _RandomGateway(_Gateway):
