@@ -1,4 +1,4 @@
-.PHONY: check-all check-sign-off prepare-python-wheels-container check-recipes probe-inference check-python-lock check-python-manifests check-python-dependencies export-python-manifests prepare-python-wheels package test-python-package test-python-image prepare-models verify-models describe-model image export-schemas lint-python test-one check-fast test-protocol test-integration test-fault serve-http serve-example-http export-frames release-kit
+.PHONY: check-all check-sign-off prepare-python-wheels-container check-recipes probe-inference check-python-lock check-python-manifests check-python-dependencies export-python-manifests prepare-python-wheels package test-python-package test-python-image prepare-models verify-models describe-model image export-schemas lint-python test-one check-fast test-protocol test-integration test-fault test-fuzz serve-http serve-example-http export-frames release-kit
 
 TEST ?=
 TOOL ?=
@@ -349,7 +349,13 @@ test-one:
 PYTEST_WORKERS ?= auto --maxprocesses=16
 
 check-fast: check-python-dependencies
-	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol --tb=short -m "not integration" -n $(PYTEST_WORKERS)
+	$(PYTHON) -m pytest tests/unit tests/contract tests/protocol tests/fuzz --tb=short -m "not integration" -n $(PYTEST_WORKERS)
+
+# The fuzz harnesses (tests/fuzz, ../fuzzing/README.md), each fuzzing for FUZZ_SECONDS; check-fast only replays
+# their seeds. Reports go to ../../.tools/fuzz/media-processing/.
+FUZZ_SECONDS ?= 60
+test-fuzz:
+	$(PYTHON) -m pytest tests/fuzz --fuzz-seconds $(FUZZ_SECONDS) -n $(PYTEST_WORKERS)
 
 # Every commit after SIGN_OFF_BASE carries its author's Signed-off-by, and the gate passes its own tests.
 SIGN_OFF_BASE ?= origin/main

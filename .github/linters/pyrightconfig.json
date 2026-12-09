@@ -13,54 +13,32 @@
   // image provides, so "stub found but no source" is expected for them and is not reported.
   "reportMissingModuleSource": "none",
   "executionEnvironments": [
-    // The fuzz harnesses (run by .github/fuzzing/fuzz.sh) see their service's paths plus the shared fuzzlib module. They come
-    // first because pyright uses the first environment whose root contains the file.
     {
-      "root": "../../mcp-servers/media-processing/tests/fuzz",
-      "extraPaths": [
-        "../../.github/fuzzing",
-        "../../mcp-servers/media-processing",
-        "../../mcp-servers/media-processing/src",
-        "../../.tools/envs/media-processing/lib/python3.12/site-packages"
-      ]
+      // The fuzz runner and helper shared by the servers' tests/fuzz (mcp-servers/fuzzing/README.md). Any server's
+      // environment has what they import (pytest, Atheris); media-curation's is the smallest.
+      "root": "../../mcp-servers/fuzzing",
+      "extraPaths": ["../../mcp-servers/fuzzing", "../../.tools/envs/media-curation/lib/python3.12/site-packages"]
     },
     {
-      "root": "../../mcp-servers/video-curation-search/tests/fuzz",
-      "extraPaths": [
-        "../../.github/fuzzing",
-        // The shared vectors and media_payloads modules beside the other tests, as .pylintrc's init-hook adds.
-        "../../mcp-servers/video-curation-search/tests",
-        "../../mcp-servers/video-curation-search/src",
-        "../../mcp-servers/media-processing/src",
-        "../../.tools/envs/video-curation-search/lib/python3.12/site-packages"
-      ]
-    },
-    {
-      "root": "../../mcp-servers/media-curation/tests/fuzz",
-      "extraPaths": [
-        "../../.github/fuzzing",
-        "../../mcp-servers/media-curation/src",
-        "../../mcp-servers/media-processing/src",
-        "../../mcp-servers/video-curation-search/src",
-        "../../.tools/envs/media-curation/lib/python3.12/site-packages"
-      ]
-    },
-    {
-      // Mirrors pytest's pythonpath = ["."]: acquisition/, publication/, scripts/ and examples/ import from
-      // the project root.
+      // Mirrors pytest's pythonpath = [".", "../fuzzing"]: acquisition/, publication/, scripts/ and examples/
+      // import from the project root, and tests/fuzz from the shared fuzz runner.
       "root": "../../mcp-servers/media-processing",
       "extraPaths": [
         "../../mcp-servers/media-processing",
         "../../mcp-servers/media-processing/src",
+        "../../mcp-servers/fuzzing",
         "../../.tools/envs/media-processing/lib/python3.12/site-packages"
       ]
     },
     {
-      // Mirrors pytest's pythonpath = ["src", "../media-processing/src"].
+      // Mirrors pytest's pythonpath = ["src", "../media-processing/src", "../fuzzing"], plus tests/ for the
+      // shared vectors and media_payloads modules, as .pylintrc's init-hook adds.
       "root": "../../mcp-servers/video-curation-search",
       "extraPaths": [
         "../../mcp-servers/video-curation-search/src",
         "../../mcp-servers/media-processing/src",
+        "../../mcp-servers/fuzzing",
+        "../../mcp-servers/video-curation-search/tests",
         "../../.tools/envs/video-curation-search/lib/python3.12/site-packages"
       ]
     },
@@ -72,6 +50,7 @@
         "../../mcp-servers/media-curation/src",
         "../../mcp-servers/media-processing/src",
         "../../mcp-servers/video-curation-search/src",
+        "../../mcp-servers/fuzzing",
         "../../.tools/envs/media-curation/lib/python3.12/site-packages"
       ]
     },

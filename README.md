@@ -52,6 +52,7 @@ Full instructions: [installation guide](docs/installation.md).
 - [Media curation](mcp-servers/media-curation/README.md)
 - [Video curation search](mcp-servers/video-curation-search/docs/architecture.md)
 - [End-to-end tests](tests/README.md): pytest scenarios that check an installed stack the way a user drives it
+- [Fuzz tests](mcp-servers/fuzzing/README.md): Atheris harnesses for the MCP servers' trust boundaries
 - [Security guide](docs/security.md) and [threat model](docs/threat_model.md)
 - [Contributing](docs/contributing.md)
 

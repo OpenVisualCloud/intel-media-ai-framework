@@ -25,9 +25,10 @@ from hashlib import sha256
 from pathlib import Path
 
 import anyio
-import atheris
 
-with atheris.instrument_imports():
+import fuzzlib
+
+with fuzzlib.instrument_imports():
     from media_mcp.artifacts.read import WorkspaceArtifactReader
     from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
     from media_mcp.paths import contained_destination, contained_regular_file
@@ -39,9 +40,8 @@ with atheris.instrument_imports():
         parse_workspace_uri,
     )
 
-import fuzzlib
 
-atheris.instrument_all()
+fuzzlib.instrument_all()
 
 _BASE = Path(tempfile.mkdtemp(prefix="fuzz-resolver-"))
 _OUTSIDE = _BASE / "outside"

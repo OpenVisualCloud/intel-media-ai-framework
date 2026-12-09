@@ -24,16 +24,17 @@ from urllib.parse import unquote
 
 import atheris
 
-with atheris.instrument_imports():
+import fuzzlib
+
+with fuzzlib.instrument_imports():
     from mcp.server.mcpserver.server import MCPServer
 
     from media_mcp.composition import build_server
     from media_mcp.configuration import ServerConfiguration
     from media_mcp.mcp.http import carries_modern_envelope, http_app
 
-import fuzzlib
 
-atheris.instrument_all()
+fuzzlib.instrument_all()
 logging.disable(logging.CRITICAL)
 
 BODY_LIMIT = 4 * 1024 * 1024

@@ -108,7 +108,8 @@ Each one is a target in the `Makefile`. `PYTHON` defaults to `.venv/bin/python` 
 
 | Command | What it does |
 |---|---|
-| `make check-fast` | the host suites: unit, contract, protocol. Around 30 seconds, decodes no media |
+| `make check-fast` | the host suites: unit, contract, protocol, and a replay of the fuzz harnesses' seeds. Around 30 seconds, decodes no media |
+| `make test-fuzz` | fuzz each harness in `tests/fuzz` for `FUZZ_SECONDS` (60); the report goes to `.tools/fuzz/media-processing/` ([../fuzzing/README.md](../fuzzing/README.md)) |
 | `make test-protocol` | the protocol layer alone, including the stdio and HTTP transports |
 | `make check-recipes` | prove every committed recipe's argv resolves and its interpreter can import what it needs, in the pinned image. Needs `image`, and runs as a prerequisite of `test-integration` |
 | `make test-integration` | real media in the pinned image, offline. Needs `image` and `prepare-models` |

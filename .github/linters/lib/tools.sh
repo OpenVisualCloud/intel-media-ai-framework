@@ -429,7 +429,10 @@ ensure_project_env() {
     return 0
   fi
   log "creating the lint environment for ${project#"$ROOT"/} (first run only)"
-  UV_PROJECT_ENVIRONMENT="$env" "$UV" sync --quiet --project "$project" --frozen --group dev \
+  local groups=(--group dev)
+  # An MCP server's fuzz harnesses (tests/fuzz) need its fuzz group, Atheris, which no export carries.
+  if grep -q '^fuzz = \[' "$project/pyproject.toml"; then groups+=(--group fuzz); fi
+  UV_PROJECT_ENVIRONMENT="$env" "$UV" sync --quiet --project "$project" --frozen "${groups[@]}" \
     --python "$PYTHON_VERSION"
   "$UV" pip install --quiet --python "$env/bin/python" --require-hashes \
     --requirement "$LINTERS_DIR/requirements-pylint.txt"

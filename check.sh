@@ -28,9 +28,11 @@ including uncommitted and untracked files):
   --files FILE...       exactly these files (must be the last option)
 
   --coverity            run the Coverity static analysis check
-  --test                run the mcp-servers test suites (host tests in parallel, Docker integration serially),
-                        the offline self-tests of the tests/ harness, and check that every lock and generated
-                        requirements file matches the file it is generated from
+  --test                run the mcp-servers test suites (host tests in parallel, with a replay of their fuzz
+                        harnesses' seeds; Docker integration serially), the offline self-tests of the tests/
+                        harness, and check that every lock and generated requirements file matches the file it is
+                        generated from
+  --fuzz SECONDS        fuzz every MCP server's harnesses for SECONDS each (mcp-servers/fuzzing/README.md)
 
 Other options:
   --hook ID             run only the hook with this id (e.g. pylint, pyright, ruff-format, trivy)
@@ -49,6 +51,7 @@ base_ref=origin/main
 from_ref=
 to_ref=HEAD
 hook=
+fuzz_seconds=
 install_only=false
 git_hook=true
 [ -n "${CI:-}" ] && git_hook=false
@@ -58,6 +61,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --coverity) mode=coverity ;;
     --test) mode=tests ;;
+    --fuzz) mode=fuzz; fuzz_seconds=${2:?--fuzz needs a number of seconds}; shift ;;
     --all) mode=all ;;
     --dir) mode=dir; directory=${2:?--dir needs a folder}; shift ;;
     --staged) mode=staged ;;
@@ -133,13 +137,17 @@ if [ "$mode" = tests ]; then
   [ -z "${TEST_WORKERS:-}" ] || make_args+=(PYTEST_WORKERS="$TEST_WORKERS")
   log "media-processing: make check-fast"
   make -C mcp-servers/media-processing check-fast "${make_args[@]}" || failed+=("media-processing: make check-fast")
-  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract
+  run_tests mcp-servers/video-curation-search "auto --maxprocesses=16" tests/unit tests/contract tests/fuzz
   # Concurrent pgvector containers can collide while rootless Docker assigns their host ports. Keep this
   # container-backed suite serial; the unit and contract suites above still use xdist.
   run_tests mcp-servers/video-curation-search 0 tests/integration
-  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract
+  run_tests mcp-servers/media-curation "auto --maxprocesses=16" tests/unit tests/contract tests/fuzz
   # As above, concurrent integration workers can collide while rootless Docker assigns PostgreSQL host ports.
   run_tests mcp-servers/media-curation 0 tests/integration
+  # The runner the servers' tests/fuzz share (standard library and pytest), in one server's environment.
+  log "mcp-servers/fuzzing: pytest tests"
+  (cd mcp-servers/fuzzing && "$(project_env_dir media-curation)/bin/python" -m pytest tests -q) ||
+    failed+=("mcp-servers/fuzzing: pytest tests")
   # The tests/ harness's own offline self-tests; its scenarios need an installed stack and are not run here.
   run_tests tests "auto --maxprocesses=16" selftests
   # The installer's kept options and the compose file the patched toolkit generates from them (bash, git, yq).
@@ -159,6 +167,30 @@ if [ "$mode" = tests ]; then
     exit 1
   fi
   log "all test suites passed"
+  exit 0
+fi
+
+# Every MCP server's fuzz harnesses (tests/fuzz), fuzzing for --fuzz SECONDS each, one server after another; each
+# session writes its report to .tools/fuzz/<server>/ and holds the benchmarks' host lock while it fuzzes.
+if [ "$mode" = fuzz ]; then
+  case "$fuzz_seconds" in '' | *[!0-9]*) die "--fuzz needs a whole number of seconds" ;; esac
+  servers=(media-processing media-curation video-curation-search)
+  deploy_test_envs "${servers[@]/#/$ROOT/mcp-servers/}"
+  failed=()
+  workers=${TEST_WORKERS:-"auto --maxprocesses=8"}
+  for server in "${servers[@]}"; do
+    log "$server: pytest tests/fuzz --fuzz-seconds $fuzz_seconds"
+    # shellcheck disable=SC2086 # $workers is a pytest-xdist option list.
+    (cd "mcp-servers/$server" &&
+      "$(project_env_dir "$server")/bin/python" -m pytest tests/fuzz --fuzz-seconds "$fuzz_seconds" -n $workers) ||
+      failed+=("$server: pytest tests/fuzz --fuzz-seconds $fuzz_seconds")
+  done
+  if ((${#failed[@]})); then
+    log "FAILED: ${#failed[@]} fuzz suite(s):"
+    for suite in "${failed[@]}"; do log "  $suite"; done
+    exit 1
+  fi
+  log "no new findings; the reports are in .tools/fuzz/<server>/"
   exit 0
 fi
 

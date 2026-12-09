@@ -1,18 +1,21 @@
-"""Shared helpers for the Atheris harnesses in `mcp-servers/<service>/tests/fuzz/`.
+"""Shared helpers for the Atheris harnesses in `mcp-servers/<server>/tests/fuzz/`.
 
 A harness defines `test_one_input(data: bytes)` and calls `fuzzlib.main(test_one_input, ...)`.
 Inside it, a *finding* is any exception the harness did not declare as allowed, including a
-violated invariant (raise those with `fuzzlib.violation`). `fuzz.sh` beside this file runs
-the harnesses.
+violated invariant (raise those with `fuzzlib.violation`). Each server's `tests/fuzz/test_fuzz.py`
+starts its harnesses through `fuzzrun`.
 
 Two modes:
 
 - **Strict** (default): a finding propagates and libFuzzer stops with a crash file, as usual.
-- **Collect** (`FUZZ_FINDINGS=<dir>`, which `fuzz.sh` always sets): each finding is reduced to a
+- **Collect** (`FUZZ_FINDINGS=<dir>`, which `fuzzrun` always sets): each finding is reduced to a
   signature (exception type and the innermost frame inside a service's own source tree, or the
   invariant's name for a violation). The first input for each new signature is written to `<dir>`
   with its traceback, and the run continues, so one campaign reports every distinct bug instead
   of the first.
+
+A replay of the committed seeds (`FUZZ_REPLAY=1`) needs no coverage feedback, so `instrument_imports`
+and `instrument_all` skip the instrumentation there, which is most of a harness's start-up time.
 """
 
 from __future__ import annotations
@@ -22,11 +25,13 @@ import os
 import sys
 import traceback
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 import atheris
 
 _FINDINGS = os.environ.get("FUZZ_FINDINGS")
+_REPLAY = os.environ.get("FUZZ_REPLAY") == "1"
 _SEEN: set[str] = set()
 _SOURCE_MARKER = "/src/"
 
@@ -37,6 +42,17 @@ class Violation(AssertionError):
     def __init__(self, key: str, detail: str) -> None:
         self.key = key
         super().__init__(f"{key}: {detail}")
+
+
+def instrument_imports() -> AbstractContextManager[object]:
+    """``with fuzzlib.instrument_imports(): import target``: Atheris's import hook, except in a replay."""
+    return nullcontext() if _REPLAY else atheris.instrument_imports()
+
+
+def instrument_all() -> None:
+    """Instrument every loaded function for coverage, except in a replay, which only runs the seeds."""
+    if not _REPLAY:
+        atheris.instrument_all()
 
 
 def violation(key: str, detail: str) -> Violation:

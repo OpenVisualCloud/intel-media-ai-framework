@@ -88,21 +88,16 @@ A service a scenario needs that is down fails the scenario with the fix; it is n
 
 ## Fuzzing
 
-`.github/fuzzing/fuzz.sh` runs coverage-guided [Atheris](https://github.com/google/atheris) harnesses against the MCP
-servers' trust boundaries: workspace paths, the HTTP transport and every tool's arguments. It is not in CI.
+Each MCP server's `tests/fuzz/` holds coverage-guided [Atheris](https://github.com/google/atheris) harnesses for its
+trust boundaries: workspace paths, the HTTP transport and every tool's arguments. The servers' ordinary test runs,
+and so `./check.sh --test` and CI, replay their committed seeds; fuzzing itself is not in CI. Run it before opening a
+pull request that changes how a server parses or validates what callers send:
 
 ```bash
-.github/fuzzing/fuzz.sh list                                    # every harness, as <service> <target>
-.github/fuzzing/fuzz.sh run media-processing workspace_uri 600   # fuzz one harness for 600 s
-.github/fuzzing/fuzz.sh replay                                  # run every committed seed once
+./check.sh --fuzz 60                  # every server's harnesses, 60 s each
 ```
 
-Each harness is `mcp-servers/<service>/tests/fuzz/fuzz_<target>.py`, and its seeds are in
-`tests/fuzz/corpus/<target>/` beside it. A run records each distinct bug once, as a signature, traceback and
-input, in `.tools/fuzz/findings/<service>/<target>/`, and keeps going. The first run creates the service's
-fuzz environment in `.tools/fuzz/envs/`. Runs use cores 0-7 only and do not start while an `imf-bench` run
-is active. When you fix a finding, copy its `.bin` input into the harness's corpus, so `replay` keeps
-checking it.
+A failing test names each new bug with its input. See [`mcp-servers/fuzzing/README.md`](../mcp-servers/fuzzing/README.md).
 
 ## License
 

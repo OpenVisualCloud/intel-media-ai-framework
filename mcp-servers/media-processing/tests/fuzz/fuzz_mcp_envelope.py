@@ -10,14 +10,13 @@ Input: the raw body. The first byte, when present, picks a shape that is hard to
 Allowed: nothing. Findings: any exception, or a `request_id` that is not `None`, a `str` or an `int`.
 """
 
-import atheris
-
-with atheris.instrument_imports():
-    from media_mcp.mcp.http import carries_modern_envelope, request_id
-
 import fuzzlib
 
-atheris.instrument_all()
+with fuzzlib.instrument_imports():
+    from media_mcp.mcp.http import carries_modern_envelope, request_id
+
+
+fuzzlib.instrument_all()
 
 _BODY_LIMIT = 4 * 1024 * 1024
 

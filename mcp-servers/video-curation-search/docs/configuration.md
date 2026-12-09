@@ -241,8 +241,10 @@ ephemeral pgvector container. The tests also read the sibling `../media-processi
 run them from `video-curation-search/` inside a checkout that includes it:
 
 ```bash
+uv sync --locked --group fuzz               # fuzz: Atheris, for tests/fuzz
 python -m pytest tests                      # everything
 python -m pytest tests/unit tests/contract  # no Docker needed
+python -m pytest tests/fuzz --fuzz-seconds 60  # fuzz each harness (../../fuzzing/README.md)
 ```
 
 ### Dependencies

@@ -39,6 +39,12 @@ dev = [
     "pyyaml>=6,<7",
     "ruff>=0.12,<1",
 ]
+# The fuzz harnesses in tests/fuzz/ (mcp-servers/fuzzing/README.md): `uv sync --group fuzz`. Not a default
+# group, so no export (the image's included) carries it; ./check.sh installs it in the tests' environment.
+# Linux only: Atheris publishes no other wheels, and its source build needs clang with libFuzzer.
+fuzz = [
+    "atheris>=3.1,<4 ; sys_platform == 'linux'",
+]
 build = [
     "hatchling>=1.27,<2",
 ]
@@ -55,7 +61,8 @@ testpaths = ["tests"]
 # `scripts/` — imports the same way from a bare `pytest <node>` as it does from `python -m pytest`.
 # Without it only the Makefile's `python -m pytest` collects those modules, and every narrower command,
 # such as one test node, is a collection error.
-pythonpath = ["."]
+# ../fuzzing holds the runner and helper the fuzz harnesses in tests/fuzz/ share with the other servers.
+pythonpath = [".", "../fuzzing"]
 markers = [
     "integration: requires the pinned GStreamer and DL Streamer container runtime",
 ]

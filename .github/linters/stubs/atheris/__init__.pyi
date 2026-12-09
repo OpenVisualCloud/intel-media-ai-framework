@@ -1,5 +1,5 @@
-# Minimal stub for Atheris, which only the fuzz environments (.github/fuzzing/fuzz.sh) install, not the lint
-# environments: enough for pyright to check the harnesses in mcp-servers/*/tests/fuzz/ and fuzzlib.py.
+# Minimal stub for Atheris, which the MCP servers' fuzz group installs: typed enough for pyright to check
+# mcp-servers/fuzzing/fuzzlib.py and the harnesses in mcp-servers/<server>/tests/fuzz/, as Atheris ships no types.
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from typing import Any, TypeVar

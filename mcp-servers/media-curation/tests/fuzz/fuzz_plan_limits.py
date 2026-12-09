@@ -19,16 +19,15 @@ plan that would allocate billions of windows is reported instead of exhausting t
 
 import json
 
-import atheris
+import fuzzlib
 
-with atheris.instrument_imports():
+with fuzzlib.instrument_imports():
     from curation import limits
     from curation.pipeline import frame_windows
     from curation.plan import resolve
 
-import fuzzlib
 
-atheris.instrument_all()
+fuzzlib.instrument_all()
 
 FPS_CEILING = 30
 MAX_FRAMES = limits.MAX_SOURCE_DURATION_NS * FPS_CEILING // 1_000_000_000

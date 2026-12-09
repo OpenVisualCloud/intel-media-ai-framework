@@ -27,18 +27,16 @@ import asyncio
 import json
 import logging
 import re
-import sys
 import time
 import types
 from contextlib import AsyncExitStack, asynccontextmanager
-from pathlib import Path
 
-import atheris
 from psycopg.types.range import Range
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tests/ : media_payloads, vectors
+# media_payloads and vectors come from mcp-servers/video-curation-search/tests/, which the runner puts on the path.
+import fuzzlib
 
-with atheris.instrument_imports():
+with fuzzlib.instrument_imports():
     import httpx
     import jsonschema
     import psycopg
@@ -59,10 +57,9 @@ with atheris.instrument_imports():
     )
     from search import search as search_mod
 
-import fuzzlib
 import vectors
 
-atheris.instrument_all()
+fuzzlib.instrument_all()
 logging.disable(logging.CRITICAL)  # FastMCP prints a traceback per tool error
 
 TOOLS = [

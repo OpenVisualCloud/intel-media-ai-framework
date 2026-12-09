@@ -167,7 +167,7 @@ It has no authentication: like the other servers, it is fronted by the toolkit g
 Python 3.12 and `uv` 0.13.4 or later.
 
 ```bash
-uv sync --locked
+uv sync --locked --group fuzz              # fuzz: Atheris, for tests/fuzz
 .venv/bin/python -m pytest tests            # integration tests need Docker
 .venv/bin/python -m pytest tests -n 2       # in parallel; each worker starts its own PostgreSQL container
 ```
@@ -180,6 +180,8 @@ request.
   `prepare_bundle` and `fuse_prepared`. Both servers' sources are on the test path only.
 - `tests/integration` runs the job store, the worker and the tools against a disposable
   `pgvector/pgvector:pg16` container.
+- `tests/fuzz` replays the fuzz harnesses' seeds; `pytest tests/fuzz --fuzz-seconds 60` fuzzes them
+  ([../fuzzing/README.md](../fuzzing/README.md)).
 
 Dependency ranges live in `pyproject.toml`. After changing them:
 

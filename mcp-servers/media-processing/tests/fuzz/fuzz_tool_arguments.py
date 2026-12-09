@@ -29,9 +29,9 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path, PurePosixPath
 
-import atheris
+import fuzzlib
 
-with atheris.instrument_imports():
+with fuzzlib.instrument_imports():
     import anyio
     import httpx2
     from jsonschema import Draft202012Validator
@@ -55,9 +55,8 @@ with atheris.instrument_imports():
     from media_mcp.pipelines.transcribe_audio import TranscriptionDependencies
     from media_mcp.sources.workspace import WorkspaceSourceResolver
 
-import fuzzlib
 
-atheris.instrument_all()
+fuzzlib.instrument_all()
 
 PROTOCOL_VERSION = "2026-07-28"
 CALL_TIMEOUT_SECONDS = 30

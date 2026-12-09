@@ -21,9 +21,9 @@ import contextlib
 import json
 import re
 
-import atheris
+import fuzzlib
 
-with atheris.instrument_imports():
+with fuzzlib.instrument_imports():
     from fastmcp import Client
     from fastmcp.exceptions import ToolError
     from mcp.shared.exceptions import MCPError
@@ -31,9 +31,8 @@ with atheris.instrument_imports():
     from curation import limits, server
     from curation.contracts import CurationJob, CurationPlans, StartCurationResult
 
-import fuzzlib
 
-atheris.instrument_all()
+fuzzlib.instrument_all()
 
 TOOLS = ("start_curation", "get_curation_job", "cancel_curation_job", "list_curation_plans")
 LEAKS = re.compile(

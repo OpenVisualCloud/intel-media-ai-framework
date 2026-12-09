@@ -13,16 +13,15 @@ import posixpath
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
-import atheris
+import fuzzlib
 
-with atheris.instrument_imports():
+with fuzzlib.instrument_imports():
     from media_mcp.sources.workspace import ARTIFACT_ROOT, INPUT_ROOT, SourcePolicyError, parse_workspace_uri
 
-import fuzzlib
 
 # `urlsplit` and `unquote` decide most of what the parser sees, and they were imported long before the
 # block above, so instrument everything loaded or the fuzzer is blind to the code that matters.
-atheris.instrument_all()
+fuzzlib.instrument_all()
 
 _ROOTS = (INPUT_ROOT, ARTIFACT_ROOT)
 
