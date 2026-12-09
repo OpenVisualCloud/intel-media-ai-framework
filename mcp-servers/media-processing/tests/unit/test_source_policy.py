@@ -5,7 +5,7 @@
 import logging
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import Event, get_ident
 
 import anyio
@@ -95,6 +95,11 @@ async def test_workspace_root_symlink_checksum_and_size_limits(tmp_path) -> None
         "clip%7F.mp4",
         "nested/cl\nip.mp4",  # urlsplit drops a raw newline or tab, so the parser checks the raw URI too
         "nested/cl\tip.mp4",
+        "nested/clip.mp4?",
+        "nested/clip.mp4#",
+        "nested/clip.mp4?#",
+        "nested%2fclip.mp4",
+        "clip%ff.mp4",
     ],
 )
 async def test_uris_that_are_not_plain_relative_names_never_leave_the_root(tmp_path, path_part) -> None:
@@ -118,10 +123,37 @@ async def test_uris_that_are_not_plain_relative_names_never_leave_the_root(tmp_p
     assert str(tmp_path) not in str(error.value)
 
 
-@pytest.mark.parametrize("uri", ["workspace://[inputs/clip.mp4", "workspace://inputs]/clip.mp4"])
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "workspace://[inputs/clip.mp4",
+        "workspace://inputs]/clip.mp4",
+        " workspace://inputs/clip.mp4",
+        "WORKSPACE://inputs/clip.mp4",
+        "workspace://inputs/a\ud800b.mp4",
+    ],
+)
 def test_a_malformed_authority_is_a_refusal_not_a_value_error(uri) -> None:
     with pytest.raises(SourcePolicyError) as error:
         workspace_module.parse_workspace_uri(uri, workspace_module.INPUT_ROOT)
+    assert error.value.code == "SOURCE_UNAVAILABLE"
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        PurePosixPath("/etc/passwd"),
+        PurePosixPath("//etc/passwd"),
+        PurePosixPath("a/../b"),
+        PurePosixPath("."),
+        PurePosixPath("a\x00b"),
+    ],
+)
+def test_open_source_refuses_hostile_paths_directly(tmp_path, hostile: PurePosixPath) -> None:
+    input_root = tmp_path / "inputs"
+    input_root.mkdir()
+    with pytest.raises(SourcePolicyError) as error:
+        WorkspaceSourceResolver._open_source(input_root, hostile)  # pylint: disable=protected-access
     assert error.value.code == "SOURCE_UNAVAILABLE"
 
 

@@ -91,29 +91,34 @@ def parse_workspace_uri(uri: str, root: WorkspaceRoot) -> PurePosixPath:
     URI is checked as well as the decoded path, because `urlsplit` silently drops a raw tab, CR or
     LF, so `inputs/a<LF>b` would otherwise name `inputs/ab`.
     """
-    if any(_is_forbidden_character(character) for character in uri):
+    if (
+        not uri.startswith("workspace://")
+        or "?" in uri
+        or "#" in uri
+        or any(_is_forbidden_character(character) for character in uri)
+    ):
         raise _unavailable()
     try:
         parsed = urlsplit(uri)
     except ValueError as error:  # an unbalanced `[` in the authority, for one
         raise _unavailable() from error
-    decoded_path = unquote(parsed.path)
-    segments = decoded_path.split("/")[1:]
-    not_this_root = (
-        parsed.scheme != "workspace" or parsed.netloc != root.authority or bool(parsed.query) or bool(parsed.fragment)
-    )
-    not_a_plain_path = (
-        not decoded_path.startswith("/")
-        or any(segment in {"", ".", ".."} for segment in segments)
-        or any(_is_forbidden_character(character) for character in decoded_path)
-    )
-    if not_this_root or not_a_plain_path:
+    if parsed.scheme != "workspace" or parsed.netloc != root.authority or not parsed.path.startswith("/"):
+        raise _unavailable()
+    try:
+        segments = [unquote(raw_segment, errors="strict") for raw_segment in parsed.path.split("/")[1:]]
+    except UnicodeDecodeError as error:
+        raise _unavailable() from error
+    if not segments or any(
+        segment in {"", ".", ".."} or "/" in segment or any(_is_forbidden_character(c) for c in segment)
+        for segment in segments
+    ):
         raise _unavailable()
     return PurePosixPath(*segments)
 
 
 def _is_forbidden_character(character: str) -> bool:
-    return character == "\\" or ord(character) < 0x20 or ord(character) == 0x7F
+    code = ord(character)
+    return character == "\\" or code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF
 
 
 def _unavailable() -> SourcePolicyError:

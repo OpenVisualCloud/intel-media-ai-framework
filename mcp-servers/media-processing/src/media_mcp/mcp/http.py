@@ -43,6 +43,7 @@ from mcp.server.transport_security import (
     TransportSecuritySettings,
 )
 from mcp.types import HEADER_MISMATCH, PROTOCOL_VERSION_META_KEY
+from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
@@ -61,12 +62,35 @@ MAX_INSPECTED_BODY_BYTES = DEFAULT_MAX_REQUEST_BODY_SIZE
 _MISSING_VERSION_HEADER_MESSAGE = (
     f"{PROTOCOL_VERSION_HEADER} header is required for a request carrying the {PROTOCOL_VERSION_META_KEY} envelope"
 )
+_HANDSHAKE_VERSION_HEADER_MESSAGE = (
+    f"{PROTOCOL_VERSION_HEADER} header names a handshake-era version for a request carrying the "
+    f"{PROTOCOL_VERSION_META_KEY} envelope"
+)
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[Message]]
 Send = Callable[[Message], Awaitable[None]]
 AsgiApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+
+def _decode_json(body: bytes) -> tuple[bool, object]:
+    try:
+        return True, json.loads(body)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return False, None
+
+
+def _extract_request_id(decoded: object) -> object:
+    if not isinstance(decoded, dict):
+        return None
+    identifier = decoded.get("id")
+    return identifier if isinstance(identifier, (str, int)) and not isinstance(identifier, bool) else None
+
+
+def _claims_modern(decoded: object) -> bool:
+    frames = decoded if isinstance(decoded, list) else [decoded]
+    return any(_frame_claims_modern(frame) for frame in frames)
 
 
 def carries_modern_envelope(body: bytes) -> bool:
@@ -78,12 +102,8 @@ def carries_modern_envelope(body: bytes) -> bool:
     the decoder is malformed in that sense: `RecursionError` is not a `ValueError`, and letting it out
     would turn a cheap request into a bare `500`.
     """
-    try:
-        decoded = json.loads(body)
-    except (ValueError, UnicodeDecodeError, RecursionError):
-        return False
-    frames = decoded if isinstance(decoded, list) else [decoded]
-    return any(_frame_claims_modern(frame) for frame in frames)
+    ok, decoded = _decode_json(body)
+    return ok and _claims_modern(decoded)
 
 
 def _frame_claims_modern(frame: object) -> bool:
@@ -96,14 +116,8 @@ def _frame_claims_modern(frame: object) -> bool:
 
 def request_id(body: bytes) -> object:
     """The `id` to answer a rejection with, or `None` when the body does not carry a usable one."""
-    try:
-        decoded = json.loads(body)
-    except (ValueError, UnicodeDecodeError, RecursionError):
-        return None
-    if not isinstance(decoded, dict):
-        return None
-    identifier = decoded.get("id")
-    return identifier if isinstance(identifier, (str, int)) else None
+    ok, decoded = _decode_json(body)
+    return _extract_request_id(decoded) if ok else None
 
 
 @dataclass(frozen=True)
@@ -114,14 +128,43 @@ class _BufferedBody:
     messages: tuple[Message, ...]
 
 
-class ProtocolVersionGuard:
-    """Reject a modern-envelope request whose `MCP-Protocol-Version` header is absent, and anything but a POST.
+class DnsRebindingGuard:
+    """Enforce the Host and Origin allowlists on every HTTP request before any route or body inspection.
 
-    No other body is inspected. A request that carries the header, is not a POST, or is not addressed
-    to the MCP path is handed straight through without its body being read, so the only requests that
-    pay for a read-ahead are the ones already outside the modern contract. A GET, DELETE or any other
-    method on the MCP path is answered `405` without reaching the SDK, because for some version headers the SDK would
-    answer it with a stream that never ends.
+    Wrapping the entire ASGI app guarantees that a disallowed caller gets `421` or `403` on `/mcp`,
+    `/health`, slash redirects (such as `/mcp/`) and unknown routes alike, without buffering a body
+    or parsing JSON first. Duplicate `Host` headers are rejected with `421`.
+    """
+
+    def __init__(self, app: AsgiApp, *, security: TransportSecuritySettings) -> None:
+        self._app = app
+        self._validator = TransportSecurityMiddleware(security)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self._app(scope, receive, send)
+            return
+        host_count = sum(1 for name, _ in scope.get("headers", ()) if name.lower() == b"host")
+        if host_count > 1:
+            await Response("Invalid Host header", status_code=421)(scope, receive, send)
+            return
+        refusal = await self._validator.validate_request(Request(scope), is_post=False)
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
+        await self._app(scope, receive, send)
+
+
+class ProtocolVersionGuard:
+    """Reject a modern-envelope request whose `MCP-Protocol-Version` header is absent or handshake-era,
+    and anything but a POST.
+
+    No other body is inspected. A request that carries a non-handshake version header, declares a
+    `Content-Length` above the body limit, is not a POST, or is not addressed to the MCP path is
+    handed straight through without its body being read, so the only requests that pay for a
+    read-ahead are the ones routed to the SDK's legacy handshake-era path. A GET, DELETE or any other
+    method on the MCP path is answered `405` without reaching the SDK, because for some version headers
+    the SDK would answer it with a stream that never ends.
     """
 
     def __init__(self, app: AsgiApp, *, path: str) -> None:
@@ -132,25 +175,54 @@ class ProtocolVersionGuard:
         if self._is_unserved_method(scope):
             await _refuse_method(send)
             return
-        if not self._inspects(scope):
+        version_header = self._legacy_version_header(scope)
+        if version_header is False or _declared_length_exceeds_limit(scope):
             await self._app(scope, receive, send)
             return
         buffered = await _read_ahead(receive)
         replay = _replaying(buffered.messages, receive)
-        if buffered.payload is not None and carries_modern_envelope(buffered.payload):
-            await _reject(send, request_id(buffered.payload))
-            return
+        if buffered.payload is not None:
+            ok, decoded = _decode_json(buffered.payload)
+            if ok and _claims_modern(decoded):
+                message = (
+                    _MISSING_VERSION_HEADER_MESSAGE if version_header is None else _HANDSHAKE_VERSION_HEADER_MESSAGE
+                )
+                await _reject(send, _extract_request_id(decoded), message=message)
+                return
         await self._app(scope, replay, send)
 
     def _is_unserved_method(self, scope: Scope) -> bool:
         return scope.get("type") == "http" and scope.get("path") == self._path and scope.get("method") != "POST"
 
-    def _inspects(self, scope: Scope) -> bool:
+    def _legacy_version_header(self, scope: Scope) -> str | None | bool:
+        """`None` when no version header was sent, the header string when it names a handshake-era
+        version (both of which the SDK routes to its legacy path), or `False` when the request
+        needs no body inspection."""
         if scope.get("type") != "http" or scope.get("method") != "POST":
             return False
         if scope.get("path") != self._path:
             return False
-        return not any(name.lower() == PROTOCOL_VERSION_HEADER.encode() for name, _ in scope.get("headers", ()))
+        version = next(
+            (
+                value.decode("latin-1")
+                for name, value in scope.get("headers", ())
+                if name.lower() == PROTOCOL_VERSION_HEADER.encode()
+            ),
+            None,
+        )
+        if version is None or version in HANDSHAKE_PROTOCOL_VERSIONS:
+            return version
+        return False
+
+
+def _declared_length_exceeds_limit(scope: Scope) -> bool:
+    for name, value in scope.get("headers", ()):
+        if name.lower() == b"content-length":
+            try:
+                return int(value) > MAX_INSPECTED_BODY_BYTES
+            except ValueError:
+                return False
+    return False
 
 
 async def _read_ahead(receive: Receive) -> _BufferedBody:
@@ -168,10 +240,11 @@ async def _read_ahead(receive: Receive) -> _BufferedBody:
         messages.append(message)
         if message.get("type") != "http.request":
             break
-        payload += message.get("body", b"")
-        if len(payload) > MAX_INSPECTED_BODY_BYTES:
+        chunk = message.get("body", b"")
+        if len(payload) + len(chunk) > MAX_INSPECTED_BODY_BYTES:
             truncated = True
             break
+        payload += chunk
         if not message.get("more_body", False):
             break
     return _BufferedBody(None if truncated else bytes(payload), tuple(messages))
@@ -200,12 +273,12 @@ async def _refuse_method(send: Send) -> None:
     await send({"type": "http.response.body", "body": b""})
 
 
-async def _reject(send: Send, identifier: object) -> None:
+async def _reject(send: Send, identifier: object, *, message: str = _MISSING_VERSION_HEADER_MESSAGE) -> None:
     body = json.dumps(
         {
             "jsonrpc": "2.0",
             "id": identifier,
-            "error": {"code": HEADER_MISMATCH, "message": _MISSING_VERSION_HEADER_MESSAGE},
+            "error": {"code": HEADER_MISMATCH, "message": message},
         }
     ).encode()
     await send(
@@ -221,7 +294,7 @@ async def _reject(send: Send, identifier: object) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
-def _register_health_route(server: MCPServer, security: TransportSecuritySettings) -> None:
+def _register_health_route(server: MCPServer) -> None:
     """Add the one route a deployment can probe without speaking the protocol.
 
     Every other rung of this transport needs a JSON-RPC body, the routing header and an SSE-capable
@@ -229,23 +302,20 @@ def _register_health_route(server: MCPServer, security: TransportSecuritySetting
     made both of them settle for a TCP connect instead, which passes against a server that answers
     `421` to every real request.
 
-    It is registered on the server rather than wrapped around the app, but the SDK applies its Host
-    and Origin check only inside its own transport, not to a custom route. So the route runs the SDK's
-    validator over the same settings the transport was given, and a probe that reaches it under a
-    name the tools refuse gets the same `421` or `403` rather than a `200` that hides the
-    misconfiguration. A probe dials a loopback name, which the default list already covers.
+    Host and Origin validation runs in `DnsRebindingGuard` outside the Starlette app, so `/health`
+    enforces the same allowlists as `/mcp` without duplicating the check here.
 
     **It reports liveness and nothing else.** It opens no session, reads no media, and says nothing
     about which tools are registered or whether a model is reachable: `tools/list` answers that, and a
     health route that grew a second opinion would be one more thing to keep true.
     """
-
-    validator = TransportSecurityMiddleware(security)
+    existing = getattr(server, "_custom_starlette_routes", ())
+    if any(getattr(route, "path", None) == "/health" for route in existing):
+        return
 
     @server.custom_route("/health", methods=["GET"])
-    async def health(request: Request) -> Response:
-        refusal = await validator.validate_request(request)
-        return refusal or JSONResponse({"status": "ok"})
+    async def health(_request: Request) -> Response:
+        return JSONResponse({"status": "ok"})
 
 
 def http_app(server: MCPServer, transport: HttpTransport) -> AsgiApp:
@@ -255,7 +325,7 @@ def http_app(server: MCPServer, transport: HttpTransport) -> AsgiApp:
         allowed_hosts=list(transport.allowed_hosts),
         allowed_origins=list(transport.allowed_origins),
     )
-    _register_health_route(server, security)
+    _register_health_route(server)
     app = server.streamable_http_app(
         streamable_http_path=transport.path,
         # Server-Sent Events rather than a single JSON body, because a request's progress
@@ -266,7 +336,7 @@ def http_app(server: MCPServer, transport: HttpTransport) -> AsgiApp:
         transport_security=security,
         max_request_body_size=MAX_INSPECTED_BODY_BYTES,
     )
-    return ProtocolVersionGuard(app, path=transport.path)
+    return DnsRebindingGuard(ProtocolVersionGuard(app, path=transport.path), security=security)
 
 
 def serve(server: MCPServer, transport: HttpTransport) -> None:

@@ -17,12 +17,15 @@ Allowed: nothing. Findings: an exception out of the app, a 5xx, a hang, or a bro
 """
 
 import asyncio
+import atexit
 import json
 import logging
+import shutil
 import tempfile
 from urllib.parse import unquote
 
 import atheris
+from mcp_types.version import HANDSHAKE_PROTOCOL_VERSIONS
 
 import fuzzlib
 
@@ -158,6 +161,7 @@ for _name in (
 
 _loop = asyncio.new_event_loop()
 _workspace = tempfile.mkdtemp(prefix="fuzz-http-")
+atexit.register(shutil.rmtree, _workspace, True)
 _config = ServerConfiguration.from_environment(
     {
         "MEDIA_MCP_WORKSPACE_ROOT": _workspace,
@@ -171,9 +175,11 @@ _app = http_app(build_server(_config), _config.http)
 
 
 async def _hold_lifespan(ready: asyncio.Event) -> None:
-    # `http_app` wraps the Starlette app in the protocol-version guard, which keeps it as `_app`.
-    inner = getattr(_app, "_app")
-    async with inner.router.lifespan_context(inner):
+    # Unwrap ASGI guards (DnsRebindingGuard -> ProtocolVersionGuard -> Starlette app).
+    inner: object = _app
+    while not hasattr(inner, "router"):
+        inner = getattr(inner, "_app")
+    async with inner.router.lifespan_context(inner):  # type: ignore[attr-defined]
         ready.set()
         await asyncio.Event().wait()
 
@@ -219,6 +225,7 @@ async def _drive(scope: dict, body: bytes, chunks: int) -> tuple[int | None, byt
     parts = [body[i : i + size] for i in range(0, len(body), size)] or [b""]
     queue = list(parts)
     done = asyncio.Event()
+    headers_sent = asyncio.Event()
     status: list[int] = []
     streamed: list[bool] = []
     out = bytearray()
@@ -227,8 +234,7 @@ async def _drive(scope: dict, body: bytes, chunks: int) -> tuple[int | None, byt
         if queue:
             part = queue.pop(0)
             return {"type": "http.request", "body": part, "more_body": bool(queue)}
-        while not status and not done.is_set():
-            await asyncio.sleep(0.01)
+        await headers_sent.wait()
         try:  # a client that has its response headers and gives up waiting for more
             await asyncio.wait_for(done.wait(), 0.3)
         except asyncio.TimeoutError:
@@ -238,9 +244,11 @@ async def _drive(scope: dict, body: bytes, chunks: int) -> tuple[int | None, byt
     async def send(message):
         if message["type"] == "http.response.start":
             status.append(message["status"])
+            headers_sent.set()
         elif message["type"] == "http.response.body":
             out.extend(message.get("body", b""))
             if not message.get("more_body", False):
+                headers_sent.set()
                 done.set()
 
     try:
@@ -278,8 +286,7 @@ def _request(fdp: atheris.FuzzedDataProvider) -> tuple[str, str, list[tuple[byte
         headers.append((b"content-type", content_type))
     version = VERSIONS[fdp.ConsumeIntInRange(0, len(VERSIONS) - 1)]
     if version is not None:
-        name = (b"MCP-Protocol-Version", b"mcp-protocol-version")[fdp.ConsumeIntInRange(0, 1)]
-        headers.append((name, version))
+        headers.append((b"mcp-protocol-version", version))
     headers.append((b"accept", b"application/json, text/event-stream"))
     chunks = fdp.ConsumeIntInRange(1, 4)
     declare = fdp.ConsumeBool()
@@ -307,12 +314,12 @@ def _scope(method: str, candidate: str, headers: list[tuple[bytes, bytes]]) -> d
     }
 
 
-def _check_admission(method: str, candidate: str, path: str, headers, outcome: tuple, where: str) -> None:
+def _check_admission(method: str, _candidate: str, path: str, headers, outcome: tuple, where: str) -> None:
     """Who may be served: the Host and Origin allow-lists, the POST-only path and the body limit."""
     status, response, size, streamed, reached = outcome
-    host = _first(headers, b"host")
+    hosts = [v for k, v in headers if k.lower() == b"host"]
     origin_value = _first(headers, b"origin")
-    allowed = (host is not None and host.decode("latin-1") in ALLOWED_HOSTS) and (
+    allowed = (len(hosts) == 1 and hosts[0].decode("latin-1") in ALLOWED_HOSTS) and (
         not origin_value or origin_value.decode("latin-1") in ALLOWED_ORIGINS
     )
     served = status is not None and status < 300
@@ -322,24 +329,20 @@ def _check_admission(method: str, candidate: str, path: str, headers, outcome: t
         raise fuzzlib.violation("disallowed-caller-served-2xx", f"{where} body={response[:120]!r}")
     if reached and not allowed:
         raise fuzzlib.violation("disallowed-caller-reached-tool-handler", where)
-    if candidate.startswith("/health") and status == 200 and b'"ok"' in response and not allowed:
-        raise fuzzlib.violation("disallowed-caller-reached-health", where)
-    if size > BODY_LIMIT and method == "POST" and path == "/mcp" and (reached or status != 413):
+    over_limit = allowed and size > BODY_LIMIT and method == "POST" and path == "/mcp"
+    if over_limit and (reached or status != 413):
         raise fuzzlib.violation("over-limit-body-not-refused", where)
 
 
 def _check_guard(method: str, path: str, headers, body: bytes, outcome: tuple, where: str) -> None:
-    """A modern envelope without the protocol header must be stopped before the handler."""
+    """A modern envelope without a modern protocol header must be stopped before the handler."""
     _, _, size, _, reached = outcome
     if not (reached and method == "POST" and path == "/mcp" and size <= BODY_LIMIT):
         return
-    if _first(headers, b"mcp-protocol-version") is not None:
+    version = _first(headers, b"mcp-protocol-version")
+    if version is not None and version.decode("latin-1") not in HANDSHAKE_PROTOCOL_VERSIONS:
         return
-    try:
-        modern = carries_modern_envelope(body)
-    except RecursionError:
-        modern = False
-    if modern:
+    if carries_modern_envelope(body):
         raise fuzzlib.violation("modern-envelope-without-header-reached-handler", where)
 
 

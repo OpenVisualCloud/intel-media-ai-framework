@@ -215,12 +215,17 @@ class _World:
             transcribe_model="a-speech-model",
             timeout_seconds=60.0,
         )
+        (self.root / "staging").mkdir(mode=0o700, exist_ok=True)
+        self.idempotency = InMemoryIdempotencyRepository()
         self.server = create_server(
             execution_context=self.context,
-            source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
+            source_resolver=WorkspaceSourceResolver(
+                max_source_bytes=1024,
+                staging_root=self.root / "staging",
+            ),
             media_discoverer=_Discoverer(),
             artifact_store=store,
-            idempotency_repository=InMemoryIdempotencyRepository(),
+            idempotency_repository=self.idempotency,
             media_adapters=MediaAdapters(
                 audio_extractor=_spy("extract_audio", AudioExtractionError),
                 frame_sampler=_spy("sample_frames", FrameSamplingError),
@@ -250,6 +255,10 @@ class _World:
             self.loop = asyncio.get_running_loop()
             ready.set()
             await asyncio.Event().wait()
+
+    def reset_idempotency(self) -> None:
+        self.idempotency._entries.clear()  # pylint: disable=protected-access
+        self.idempotency._terminal.clear()  # pylint: disable=protected-access
 
     def call(self, name: str, arguments):
         if self.client is None or self.loop is None:
@@ -371,6 +380,7 @@ def test_one_input(data: bytes) -> None:
     arguments = _arguments(data[1:])
     if arguments is None:
         return
+    _world.reset_idempotency()
     before = _Reached.count
     _Reached.log.clear()
     _captured.records.clear()

@@ -18,7 +18,9 @@ the documented refusal there. Findings: any other exception, or
   non-regular existing file where a regular one is required.
 """
 
+import atexit
 import os
+import shutil
 import stat
 import tempfile
 from hashlib import sha256
@@ -44,6 +46,7 @@ with fuzzlib.instrument_imports():
 fuzzlib.instrument_all()
 
 _BASE = Path(tempfile.mkdtemp(prefix="fuzz-resolver-"))
+atexit.register(shutil.rmtree, _BASE, True)
 _OUTSIDE = _BASE / "outside"
 _WS = _BASE / "ws"
 _STAGING = _BASE / "staging"

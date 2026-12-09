@@ -11,11 +11,12 @@ import json
 
 import anyio
 import pytest
-from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE
+from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, TransportSecuritySettings
 
 from media_mcp.mcp.http import (
     MAX_INSPECTED_BODY_BYTES,
     PROTOCOL_VERSION_HEADER,
+    DnsRebindingGuard,
     ProtocolVersionGuard,
     carries_modern_envelope,
     request_id,
@@ -85,9 +86,11 @@ def test_a_body_too_deep_to_decode_claims_nothing() -> None:
 def test_the_rejection_answers_the_identifier_the_request_used() -> None:
     assert request_id(_modern_body("abc")) == "abc"
     assert request_id(_modern_body(7)) == 7
-    # A notification, a malformed body, and a non-scalar identifier all answer with a null id.
+    # A notification, a malformed body, a boolean, and a non-scalar identifier all answer with a null id.
     assert request_id(json.dumps({"jsonrpc": "2.0", "method": "x"}).encode()) is None
     assert request_id(b"{oops") is None
+    assert request_id(_modern_body(True)) is None
+    assert request_id(_modern_body(False)) is None
     assert request_id(_modern_body({"nested": True})) is None
 
 
@@ -282,4 +285,72 @@ def test_get_and_delete_on_the_mcp_path_are_refused_whatever_the_version_header(
 
     assert _status(sent) == 405
     assert dict(next(m for m in sent if m["type"].endswith("start"))["headers"])[b"allow"] == b"POST"
+    assert app.calls == 0
+
+
+@pytest.mark.parametrize("version", ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"])
+def test_a_modern_request_with_a_handshake_era_version_header_is_refused(version: str) -> None:
+    app, sent = _drive(_scope(headers=[(PROTOCOL_VERSION_HEADER, version)]), [_modern_body()])
+
+    assert _status(sent) == 400
+    assert _body(sent)["error"]["code"] == -32020
+    assert app.calls == 0
+
+
+def test_a_declared_over_limit_content_length_skips_read_ahead() -> None:
+    app = RecordingApp()
+    guard = ProtocolVersionGuard(app, path=MCP_PATH)
+    scope = _scope(headers=[("content-length", str(MAX_INSPECTED_BODY_BYTES + 1))])
+    reads = 0
+
+    async def receive():
+        nonlocal reads
+        reads += 1
+        return {"type": "http.request", "body": b"ignored", "more_body": False}
+
+    async def send(_message):
+        return None
+
+    anyio.run(guard, scope, receive, send)
+
+    assert app.calls == 1
+    assert reads == 1
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "headers", "expected"),
+    [
+        ("POST", MCP_PATH, [("host", "evil.example")], 421),
+        ("GET", MCP_PATH, [("host", "evil.example")], 421),
+        ("GET", "/mcp/", [("host", "evil.example")], 421),
+        ("GET", "/health", [("host", "evil.example")], 421),
+        ("POST", MCP_PATH, [("host", "127.0.0.1:8765"), ("host", "evil.example")], 421),
+        ("POST", MCP_PATH, [("host", "127.0.0.1:8765"), ("origin", "http://evil.example")], 403),
+    ],
+)
+def test_dns_rebinding_guard_refuses_before_protocol_guard_or_body_read(
+    method: str, path: str, headers: list[tuple[str, str]], expected: int
+) -> None:
+    app = RecordingApp()
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=["127.0.0.1:8765"],
+        allowed_origins=[],
+    )
+    wrapped = DnsRebindingGuard(ProtocolVersionGuard(app, path=MCP_PATH), security=security)
+    reads = 0
+    sent: list[dict] = []
+
+    async def receive():
+        nonlocal reads
+        reads += 1
+        return {"type": "http.request", "body": _modern_body(), "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    anyio.run(wrapped, _scope(method=method, path=path, headers=headers), receive, send)
+
+    assert _status(sent) == expected
+    assert reads == 0
     assert app.calls == 0
