@@ -13,6 +13,7 @@ import httpx
 import pytest
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel
 
 from maif_tests.clients import (
@@ -54,6 +55,14 @@ def _server() -> MCPServer:
         return _Envelope(status="error", error={"code": "CAPACITY_EXCEEDED", "message": "busy", "retryable": retryable})
 
     @server.tool()
+    def refused() -> CallToolResult:
+        # media-processing's shape: the envelope as structured content, with isError set on an error status.
+        envelope = {"status": "error", "error": {"code": "ANALYSIS_PROFILE_UNSUPPORTED", "message": "no such model"}}
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(envelope))], structured_content=envelope, is_error=True
+        )
+
+    @server.tool()
     def unknown_plan() -> _Echo:
         raise ToolError("unknown plan 'bogus'")
 
@@ -77,13 +86,21 @@ def test_mcp_client_covers_both_error_styles() -> None:
         True,
         "busy",
     )
+    flagged = client.call("refused")
+    assert (flagged.is_error, flagged.error_code, flagged.retryable, flagged.text, flagged.status) == (
+        True,
+        "ANALYSIS_PROFILE_UNSUPPORTED",
+        False,
+        "no such model",
+        "error",
+    )
     raised = client.call("unknown_plan")
     assert raised.is_error and "unknown plan" in raised.text
 
 
 def test_mcp_client_reads_descriptions_and_resources() -> None:
     client = McpClient("http://in-process/mcp", server=_server())
-    assert set(client.tool_descriptions()) == {"echo", "items", "busy", "unknown_plan"}
+    assert set(client.tool_descriptions()) == {"echo", "items", "busy", "refused", "unknown_plan"}
     assert json.loads(client.read_resource("selftest://document")) == {"answer": 42}
 
 

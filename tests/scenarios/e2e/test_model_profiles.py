@@ -274,8 +274,10 @@ def test_a_batch_the_measured_speed_cannot_fit_is_refused_before_any_work(
     default = next(p for p in _profiles(mcp)["caption_image"]["profiles"] if p["default"])
     speed = default["speed"]
     assert speed is not None
+    # The fewest images predicted past one second, plus one: the resource rounds both figures to three
+    # decimals, and the server decides on the unrounded ones. An overhead of a second or more needs one image.
     needed = (
-        math.floor((1.0 - speed["overhead_seconds"]) / speed["seconds_per_unit"]) + 1
+        max(1, math.floor((1.0 - speed["overhead_seconds"]) / speed["seconds_per_unit"]) + 2)
         if speed["seconds_per_unit"]
         else 0
     )

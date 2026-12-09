@@ -42,8 +42,9 @@ def redact(text: str, secrets: Sequence[str] = ()) -> str:
 class ToolCall:
     """The result of one MCP tool call, covering both error styles the servers use.
 
-    media-curation and video-curation-search raise ``ToolError`` (``isError``); media-processing answers a
-    ``{status, data, error}`` envelope with ``isError`` false. Both end up as ``is_error=True`` here.
+    media-curation and video-curation-search raise ``ToolError`` (``isError``, a bare message); media-processing
+    answers a ``{status, data, error}`` envelope, with ``isError`` set when the status is error or cancelled. Both
+    end up as ``is_error=True`` here, and the envelope's code and retryability are kept.
     """
 
     tool: str
@@ -58,8 +59,6 @@ class ToolCall:
 def parse_tool_result(tool: str, result: Any) -> ToolCall:
     """Convert an MCP ``CallToolResult`` into a ``ToolCall``."""
     text = " ".join(getattr(block, "text", "") for block in result.content or []).strip()
-    if result.is_error:
-        return ToolCall(tool, None, True, text, status="error")
     raw = result.structured_content
     if isinstance(raw, dict):
         structured: Any = raw["result"] if set(raw) == {"result"} else raw
@@ -68,10 +67,14 @@ def parse_tool_result(tool: str, result: Any) -> ToolCall:
             structured = json.loads(text) if text else None
         except ValueError:
             structured = text
+    # An error envelope is read whether or not the server also set isError: the code is what callers branch on.
+    is_envelope = isinstance(structured, Mapping) and "error" in structured
+    if result.is_error and not is_envelope:
+        return ToolCall(tool, None, True, text, status="error")
     if not isinstance(structured, Mapping):
         return ToolCall(tool, structured, False, text)
-    status = str(structured.get("status", "ok"))
-    if status in _ERROR_STATUSES and "error" in structured:
+    status = str(structured.get("status", "error" if result.is_error else "ok"))
+    if (status in _ERROR_STATUSES or result.is_error) and "error" in structured:
         err = structured.get("error")
         err = err if isinstance(err, Mapping) else {}
         code = str(err["code"]) if err.get("code") is not None else None
