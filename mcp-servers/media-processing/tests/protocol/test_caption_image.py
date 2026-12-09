@@ -849,6 +849,23 @@ async def test_the_same_key_with_another_vision_model_is_a_conflict_not_a_replay
 
 
 @pytest.mark.anyio
+async def test_naming_the_default_vision_model_replays_a_call_that_omitted_it(tmp_path) -> None:
+    """Omitted and named-as-the-default are one request, as they are for the prompt profile."""
+    context = _context(tmp_path)
+    frame = await _publish_frame(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+    service = _service(context, gateway)
+
+    first = await service.caption(_request(context, frame, key="same-key"))
+    second = await service.caption(_request(context, frame, key="same-key", model_profile="fast-captions"))
+
+    assert first.status == "ok", first.error
+    assert second.status == "ok", second.error
+    assert second.operation_id == first.operation_id
+    assert gateway.clients_opened == 1
+
+
+@pytest.mark.anyio
 async def test_the_offered_vision_models_are_named_in_the_description_and_the_resource(tmp_path) -> None:
     """The description is what an agent reads; the resource is what a UI reads to offer a choice."""
     context = _context(tmp_path)

@@ -234,6 +234,8 @@ class TranscribeAudioService:
         def error_result(operation_id: str, failure: OperationFailure) -> TranscriptResult:
             return self._error_result(operation_id, lineage, started_ns, failure)
 
+        # Taken with the model as resolved: omitting model_profile and naming the default are one request.
+        request_hash = self._request_hash(request, model.name)
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
             scope=IdempotencyScope(
@@ -243,7 +245,7 @@ class TranscribeAudioService:
                 tool_contract=TOOL_CONTRACT,
                 key=request.idempotency_key,
             ),
-            request_hash=self._request_hash(request),
+            request_hash=request_hash,
             capacity=self._capacity,
             execute=lambda operation_id: self._execute(request, model, operation_id, lineage, started_ns),
             error_result=error_result,
@@ -527,8 +529,14 @@ class TranscribeAudioService:
         )
 
     @staticmethod
-    def _request_hash(request: TranscribeAudioRequest) -> str:
+    def _request_hash(request: TranscribeAudioRequest, model_profile: str) -> str:
+        """The hash a reused key is compared on, with the model named as resolved.
+
+        Omitting `model_profile` and naming the default are one request, as omitting and naming the default
+        prompt profile already are, so a retry that spells the name out replays rather than conflicting.
+        """
         payload = request.model_dump(mode="json", exclude={"idempotency_key"})
+        payload["options"]["model_profile"] = model_profile
         return sha256(_canonical(payload)).hexdigest()
 
     @staticmethod

@@ -402,7 +402,7 @@ class CaptionImageService:
                 tool_contract=TOOL_CONTRACT,
                 key=request.idempotency_key,
             ),
-            request_hash=self._request_hash(request),
+            request_hash=self._request_hash(request, model.name),
             capacity=self._capacity,
             execute=lambda operation_id: self._execute(
                 request,
@@ -726,8 +726,14 @@ class CaptionImageService:
         )
 
     @staticmethod
-    def _request_hash(request: CaptionImageRequest) -> str:
+    def _request_hash(request: CaptionImageRequest, model_profile: str) -> str:
+        """The hash a reused key is compared on, with the model named as resolved.
+
+        Omitting `model_profile` and naming the default are one request, as omitting and naming the default
+        prompt profile already are, so a retry that spells the name out replays rather than conflicting.
+        """
         payload = request.model_dump(mode="json", exclude={"idempotency_key"})
+        payload["options"]["model_profile"] = model_profile
         return sha256(_canonical(payload)).hexdigest()
 
     @staticmethod

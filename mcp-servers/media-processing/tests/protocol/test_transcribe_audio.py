@@ -1345,6 +1345,23 @@ async def test_the_same_key_with_another_speech_model_is_a_conflict_not_a_replay
 
 
 @pytest.mark.anyio
+async def test_naming_the_default_speech_model_replays_a_call_that_omitted_it(tmp_path) -> None:
+    """Omitted and named-as-the-default are one request, as they are for the prompt profile."""
+    context = _context(tmp_path)
+    audio = await _publish_audio(WorkspaceArtifactStore(), context)
+    gateway = _two_model_gateway()
+    service = _service(context, gateway)
+
+    first = await service.transcribe(_request(context, audio, "same-key"))
+    second = await service.transcribe(_request(context, audio, "same-key", model_profile="accurate-speech"))
+
+    assert first.status == "ok", first.error
+    assert second.status == "ok", second.error
+    assert second.operation_id == first.operation_id
+    assert gateway.clients_opened == 1
+
+
+@pytest.mark.anyio
 async def test_the_offered_speech_models_are_named_in_the_description_and_the_resource(tmp_path) -> None:
     context = _context(tmp_path)
 

@@ -82,7 +82,9 @@ horizontal-scale or recovery claim.
 - An idempotency record is scoped by verified principal, tenant, workspace, tool contract version, and
   caller-supplied key.
 - The effective request is serialized as canonical JSON with sorted keys, UTF-8 encoding, no
-  insignificant whitespace, and explicit defaults, then hashed with SHA-256.
+  insignificant whitespace, and explicit defaults, then hashed with SHA-256. For `caption_image` and
+  `transcribe_audio` that includes the model: an omitted `options.model_profile` is hashed as the
+  default's name, so omitting it and naming the default are the same request.
 - Concurrent requests with the same scope, key, and request hash share one execution. Reuse with a
   different hash returns `IDEMPOTENCY_CONFLICT` before backend work.
 - Completed, failed, timed-out, and cancelled terminal results replay unchanged while the server
