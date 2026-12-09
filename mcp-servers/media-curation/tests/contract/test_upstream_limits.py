@@ -37,8 +37,6 @@ def _bound(model, field: str, kind: str):
         (limits.MIN_PIECE_DURATION_NS, audio.MIN_PIECE_DURATION_NS),
         (limits.MAX_PIECE_DURATION_NS, audio.MAX_PIECE_DURATION_NS),
         (limits.MAX_SOURCE_DURATION_NS, MAX_SOURCE_DURATION_NS),
-        (limits.CAPTION_IMAGE_TIMEOUT_S, caption.MAX_CAPTION_TIMEOUT_SECONDS),
-        (limits.TRANSCRIBE_AUDIO_TIMEOUT_S, transcript.MAX_TRANSCRIPTION_TIMEOUT_SECONDS),
         (limits.MAX_BUNDLES_PER_CALL, search_contracts.MAX_BUNDLES_PER_CALL),
         (limits.MAX_BUNDLE_BYTES, search_contracts.MAX_BUNDLE_BYTES),
         (limits.MAX_JOB_ID_LENGTH, search_contracts.MAX_JOB_ID_LENGTH),
@@ -60,6 +58,20 @@ def test_mirrored_constant_matches(mirrored, upstream):
 )
 def test_mirrored_deadline_is_the_upstream_cap(mirrored, model, field):
     assert mirrored == _bound(model, field, "le")
+
+
+@pytest.mark.parametrize(
+    ("budget", "model", "field"),
+    [
+        (limits.CAPTION_IMAGE_TIMEOUT_S, caption.CaptionImageExecution, "timeout_seconds"),
+        (limits.TRANSCRIBE_AUDIO_TIMEOUT_S, transcript.TranscribeAudioExecution, "timeout_seconds"),
+    ],
+)
+def test_the_hosted_model_budgets_are_ones_media_processing_accepts(budget, model, field):
+    """caption_image and transcribe_audio compute their own deadline from the model's measured speed, and
+    their cap is only the most a caller may ask for. A budget curation sends is kept to (the deadline is the
+    shorter of the two), so it has to fall within the bounds rather than equal the cap."""
+    assert _bound(model, field, "ge") <= budget <= _bound(model, field, "le")
 
 
 def test_idempotency_key_limit_matches():

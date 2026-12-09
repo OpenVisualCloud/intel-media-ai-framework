@@ -24,8 +24,10 @@ MIN_KEYFRAME_WINDOW_NS = 1_000_000_000
 PROBE_TIMEOUT_S = 30
 SAMPLE_FRAMES_TIMEOUT_S = 300
 DETECT_OBJECTS_TIMEOUT_S = 120
-CAPTION_IMAGE_TIMEOUT_S = 300
 EXTRACT_AUDIO_TIMEOUT_S = 300
+# caption_image and transcribe_audio: curation's own budget per call, within media-processing's bounds
+# rather than its cap, because that server now computes the deadline from the model's measured speed.
+CAPTION_IMAGE_TIMEOUT_S = 300
 TRANSCRIBE_AUDIO_TIMEOUT_S = 120
 
 # video-curation-search
