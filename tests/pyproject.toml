@@ -17,7 +17,7 @@ dependencies = [
     # Checks that each advertised outputSchema is a valid Draft 2020-12 schema.
     "jsonschema>=4.23,<5",
     # The scenario runner and plugin API.
-    "pytest>=8.3,<9",
+    "pytest>=9.0.3,<10",
 ]
 
 [project.optional-dependencies]
