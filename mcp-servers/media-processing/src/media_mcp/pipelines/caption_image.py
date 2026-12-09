@@ -35,8 +35,6 @@ from secrets import token_urlsafe
 from time import monotonic_ns
 from typing import cast
 
-import cv2
-import numpy as np
 from anyio import CancelScope, create_task_group, current_time, fail_after, move_on_after, to_thread
 
 from media_mcp.artifacts.read import ResolvedArtifact, WorkspaceArtifactReader
@@ -312,6 +310,12 @@ _MARKUP_EMPHASIS = re.compile(r"\*\*|__|`")
 
 def cropped_jpeg(image_bytes: bytes, region: NormalizedBox) -> bytes:
     """The part of a JPEG inside `region`, as a JPEG, at least one pixel each way and within the image."""
+    # Imported here: media-curation's contract tests import this module for its limits, in an environment
+    # without OpenCV or numpy, and only a region crop needs them.
+    # pylint: disable=import-outside-toplevel
+    import cv2
+    import numpy as np
+
     image = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise MediaOperationError("MEDIA_CORRUPT", "A frame could not be decoded to cut out its region.")
