@@ -17,6 +17,7 @@ from media_mcp.inference.speed import Observation, SpeedBook, speed_key
 from media_mcp.inference.warmup import WARMUP_AUDIO_SECONDS, synthetic_jpeg, warm_up_speech, warm_up_vision
 from media_mcp.mcp.server import InferenceDependencies, create_server
 from media_mcp.pipelines.caption_image import CaptionDependencies
+from media_mcp.pipelines.transcribe_audio import TranscriptionDependencies
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
 FLORENCE = "microsoft/Florence-2-base"
@@ -47,6 +48,22 @@ class _Recorder:
 
     def bodies(self) -> list[dict]:
         return [json.loads(request.content) for request in self.requests]
+
+
+class _Sequence(_Recorder):
+    """Answers with each response in turn, then keeps answering with the last."""
+
+    def __init__(self, *responses: httpx2.Response) -> None:
+        super().__init__(responses[-1])
+        self.pending = list(responses)
+
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return self.pending.pop(0) if len(self.pending) > 1 else self.pending[0]
+
+
+def _silent_reply() -> httpx2.Response:
+    return httpx2.Response(200, json={"text": "", "language": "english", "segments": []})
 
 
 def _caption_reply() -> httpx2.Response:
@@ -92,7 +109,8 @@ async def test_a_model_that_does_not_answer_is_reported_and_never_fails_startup(
     recorder = _Recorder(httpx2.Response(503, json={"error": "down"}))
     book = SpeedBook()
 
-    await warm_up_vision(_endpoint(), book, _concurrency, recorder.open_client)
+    # No patience: a model still down when it runs out is reported, never raised.
+    await warm_up_vision(_endpoint(), book, _concurrency, recorder.open_client, patience_seconds=0)
 
     assert book.estimate(speed_key("caption_image", FLORENCE, concurrency=3)) is None
     assert "warm-up of florence2-base (microsoft/Florence-2-base) did not finish: EXTERNAL_UNAVAILABLE" in (
@@ -100,9 +118,55 @@ async def test_a_model_that_does_not_answer_is_reported_and_never_fails_startup(
     )
 
 
+@pytest.mark.parametrize("not_ready", [503, 429])
+@pytest.mark.anyio
+async def test_a_model_not_up_yet_is_asked_again_until_it_answers(capsys, not_ready: int) -> None:
+    """The server usually starts before its models finish downloading; giving up at once measured nothing."""
+    down = httpx2.Response(not_ready, json={"error": "loading"})
+    recorder = _Sequence(down, down, _caption_reply())
+    book = SpeedBook()
+    endpoint = InferenceEndpoint(
+        base_url="https://gateway.invalid/v1", api_key=None, vision_model=FLORENCE, transcribe_model=None
+    )
+
+    await warm_up_vision(endpoint, book, lambda _: 1, recorder.open_client, retry_seconds=0.01)
+
+    assert len(recorder.requests) == 3
+    known = book.estimate(speed_key("caption_image", FLORENCE, concurrency=1))
+    assert known is not None and known.observations == 1, "only the attempt that answered is a measurement"
+    err = capsys.readouterr().err
+    assert err.count("is waiting for it") == 1 and "did not finish" not in err
+
+
+@pytest.mark.anyio
+async def test_a_refusal_that_will_not_change_is_reported_without_asking_again(capsys) -> None:
+    recorder = _Recorder(httpx2.Response(401, json={"error": "no"}))
+    book = SpeedBook()
+    endpoint = InferenceEndpoint(
+        base_url="https://gateway.invalid/v1", api_key=None, vision_model=FLORENCE, transcribe_model=None
+    )
+
+    await warm_up_vision(endpoint, book, lambda _: 1, recorder.open_client, retry_seconds=0.01)
+
+    assert len(recorder.requests) == 1
+    assert "did not finish: MODEL_POLICY_DENIED" in capsys.readouterr().err
+
+
+@pytest.mark.anyio
+async def test_a_speech_model_not_up_yet_is_waited_for_too() -> None:
+    recorder = _Sequence(httpx2.Response(502, json={"error": "loading"}), _silent_reply())
+    book = SpeedBook()
+
+    await warm_up_speech(_endpoint(), book, recorder.open_client, retry_seconds=0.01)
+
+    assert len(recorder.requests) == 2
+    known = book.estimate(speed_key("transcribe_audio", "openai/whisper-small"))
+    assert known is not None and known.observations == 1
+
+
 @pytest.mark.anyio
 async def test_hearing_no_speech_in_the_noise_still_times_the_speech_model() -> None:
-    recorder = _Recorder(httpx2.Response(200, json={"text": "", "language": "english", "segments": []}))
+    recorder = _Recorder(_silent_reply())
     book = SpeedBook()
 
     await warm_up_speech(_endpoint(), book, recorder.open_client)
@@ -135,6 +199,32 @@ async def test_a_server_asked_to_warm_up_measures_its_models_without_being_calle
                 await anyio.sleep(0.01)
 
     assert caption.speed.estimate(speed_key("caption_image", CHAT_VL, concurrency=1)) is not None
+
+
+@pytest.mark.anyio
+async def test_a_vision_model_still_down_does_not_hold_back_the_speech_measurement(tmp_path) -> None:
+    """Vision and speech are separate servers: one still loading must not keep the other unmeasured."""
+    vision = _Recorder(httpx2.Response(503, json={"error": "loading"}))
+    speech = _Recorder(_silent_reply())
+    caption = CaptionDependencies(endpoint=_endpoint(), open_client=vision.open_client)
+    transcription = TranscriptionDependencies(endpoint=_endpoint(), open_client=speech.open_client)
+    (tmp_path / "workspace").mkdir()
+    server = create_server(
+        execution_context=LocalExecutionContextProvider().provision(
+            VerifiedIdentity(principal_id="developer", tenant_id="local"), tmp_path / "workspace"
+        ),
+        source_resolver=WorkspaceSourceResolver(),
+        artifact_store=WorkspaceArtifactStore(),
+        idempotency_repository=InMemoryIdempotencyRepository(),
+        inference=InferenceDependencies(caption=caption, transcription=transcription, warm_up=True),
+    )
+
+    async with Client(server):
+        with anyio.fail_after(10):
+            while transcription.speed.estimate(speed_key("transcribe_audio", "openai/whisper-small")) is None:
+                await anyio.sleep(0.01)
+
+    assert vision.requests, "the vision model was asked, and is still being waited for"
 
 
 def test_the_synthetic_image_is_a_real_jpeg_and_differs_per_seed() -> None:

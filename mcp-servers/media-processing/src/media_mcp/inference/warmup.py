@@ -6,6 +6,12 @@ is the slowest. Opt-in (`MEDIA_MCP_INFERENCE_WARMUP=1`), run in the background, 
 has measurements, and never able to fail startup: a model that does not answer is reported on stderr and its
 first real call simply gets the ceiling.
 
+**A model that is not up yet is waited for.** This server is usually started before the models it calls have
+downloaded or loaded: the installer starts it before waiting for them, and after a reboot the two Compose
+projects start in no set order. So a failure that says the endpoint is not ready (`EXTERNAL_UNAVAILABLE`,
+`EXTERNAL_RATE_LIMITED`) is retried with a growing pause, for up to `WARMUP_PATIENCE_SECONDS`; any other failure
+is reported at once, because asking again would get the same answer. Only the attempt that answered is timed.
+
 The inputs are synthetic and stay in this process: noise images, one per request in flight, all different, so an
 endpoint that answers identical requests once still runs the model for each; and ten seconds of quiet noise for
 speech. Nothing is stored except how long the calls took.
@@ -16,13 +22,15 @@ from __future__ import annotations
 import io
 import sys
 import wave
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import cv2
 import numpy as np
-from anyio import create_task_group, current_time
+from anyio import create_task_group, current_time, sleep, to_thread
 
 from media_mcp.inference.client import (
+    EXTERNAL_RATE_LIMITED,
+    EXTERNAL_UNAVAILABLE,
     HttpInferenceClient,
     SilentAudio,
     TranscriptionRequest,
@@ -38,6 +46,17 @@ WARMUP_AUDIO_SECONDS = 10
 
 #: The default caption prompt, as each model's family reads it, which is what a real call sends.
 _CAPTION_PROMPT = "frame-caption-v2"
+
+#: How long a model that is not up yet is waited for: the installer's own wait for a first download allows hours,
+#: and a 30B model takes longer than that to fetch on a slow link.
+WARMUP_PATIENCE_SECONDS = 12 * 3600.0
+
+#: The first pause before asking a model that is not up yet again; it doubles up to `_RETRY_MAX_SECONDS`.
+WARMUP_RETRY_SECONDS = 5.0
+_RETRY_MAX_SECONDS = 60.0
+
+#: The failures that mean "not ready yet" rather than "will never answer this".
+_NOT_READY = frozenset({EXTERNAL_UNAVAILABLE, EXTERNAL_RATE_LIMITED})
 
 
 def synthetic_jpeg(seed: int, width: int = 640, height: int = 360) -> bytes:
@@ -58,13 +77,15 @@ def synthetic_wav(seconds: int = WARMUP_AUDIO_SECONDS, rate: int = 16_000) -> by
     return buffer.getvalue()
 
 
-async def warm_up_vision(
+async def warm_up_vision(  # pylint: disable=too-many-arguments  # the timing knobs are keyword-only
     endpoint: InferenceEndpoint,
     speed: SpeedBook,
     concurrency_for: Callable[[str], int],
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient,
     *,
     timeout_seconds: float = 3600.0,
+    patience_seconds: float = WARMUP_PATIENCE_SECONDS,
+    retry_seconds: float = WARMUP_RETRY_SECONDS,
 ) -> None:
     """Time one batch per vision model that has no measurement yet, as many images as it takes at once."""
     for choice in endpoint.vision_choices:
@@ -73,26 +94,30 @@ async def warm_up_vision(
         if speed.estimate(key) is not None:
             continue
         profile = caption_prompt_profile(_CAPTION_PROMPT, vision_family(choice.model))
-        started = current_time()
-        try:
+        # Encoded before timing and off the event loop: neither the encoding nor a stalled /health is the model.
+        images = [await to_thread.run_sync(synthetic_jpeg, seed) for seed in range(concurrency)]
+
+        async def batch(choice: HostedModel = choice, profile=profile, images: list[bytes] = images) -> None:
             async with open_client(endpoint) as client, create_task_group() as group:
-                for seed in range(concurrency):
-                    group.start_soon(_describe, client, choice, profile, seed, timeout_seconds)
-        except Exception as error:  # pylint: disable=broad-exception-caught  # a warm-up must never fail startup
-            _report(choice, error)
-            continue
-        speed.record(key, Observation(concurrency, current_time() - started))
+                for image in images:
+                    group.start_soon(_describe, client, choice, profile, image, timeout_seconds)
+
+        seconds = await _timed(choice, batch, patience_seconds=patience_seconds, retry_seconds=retry_seconds)
+        if seconds is not None:
+            speed.record(key, Observation(concurrency, seconds))
 
 
-async def warm_up_speech(
+async def warm_up_speech(  # pylint: disable=too-many-arguments  # the timing knobs are keyword-only
     endpoint: InferenceEndpoint,
     speed: SpeedBook,
     open_client: Callable[[InferenceEndpoint], HttpInferenceClient] = HttpInferenceClient,
     *,
     timeout_seconds: float = 3600.0,
+    patience_seconds: float = WARMUP_PATIENCE_SECONDS,
+    retry_seconds: float = WARMUP_RETRY_SECONDS,
 ) -> None:
     """Time one short transcription per speech model that has no measurement yet."""
-    audio = synthetic_wav()
+    audio = await to_thread.run_sync(synthetic_wav)
     for choice in endpoint.transcribe_choices:
         key = speed_key("transcribe_audio", choice.model)
         if speed.estimate(key) is not None:
@@ -103,26 +128,55 @@ async def warm_up_speech(
             duration_ns=WARMUP_AUDIO_SECONDS * 1_000_000_000,
             model=choice.model,
         )
+
+        async def transcribe(request: TranscriptionRequest = request) -> None:
+            try:
+                async with open_client(endpoint) as client:
+                    # Up to the deadline ceiling: a cold large model is exactly the slow first call this measures.
+                    await client.transcribe(request, timeout_seconds=timeout_seconds)
+            except SilentAudio:
+                pass  # Noise holds no speech, and hearing none took as long as listening.
+
+        seconds = await _timed(choice, transcribe, patience_seconds=patience_seconds, retry_seconds=retry_seconds)
+        if seconds is not None:
+            speed.record(key, Observation(WARMUP_AUDIO_SECONDS, seconds))
+
+
+async def _timed(
+    choice: HostedModel,
+    attempt: Callable[[], Awaitable[None]],
+    *,
+    patience_seconds: float,
+    retry_seconds: float,
+) -> float | None:
+    """How long the attempt that answered took, asking again while the model is not ready; None if none did."""
+    give_up_at = current_time() + patience_seconds
+    pause = retry_seconds
+    waiting = False
+    while True:
         started = current_time()
         try:
-            async with open_client(endpoint) as client:
-                # Up to the deadline ceiling: a cold large model is exactly the slow first call this measures.
-                await client.transcribe(request, timeout_seconds=timeout_seconds)
-        except SilentAudio:
-            pass  # Noise holds no speech, and hearing none took as long as listening.
+            await attempt()
+            return current_time() - started
         except Exception as error:  # pylint: disable=broad-exception-caught  # a warm-up must never fail startup
-            _report(choice, error)
-            continue
-        speed.record(key, Observation(WARMUP_AUDIO_SECONDS, current_time() - started))
+            failure = _first(error)
+            if getattr(failure, "code", None) not in _NOT_READY or current_time() + pause > give_up_at:
+                _report(choice, failure)
+                return None
+            if not waiting:
+                print(f"media-mcp: warm-up of {choice.name} ({choice.model}) is waiting for it", file=sys.stderr)
+                waiting = True
+        await sleep(max(pause, getattr(failure, "retry_after_seconds", None) or 0.0))
+        pause = min(pause * 2, _RETRY_MAX_SECONDS)
 
 
 async def _describe(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # one task's inputs
-    client: HttpInferenceClient, choice: HostedModel, profile, seed: int, timeout_seconds: float
+    client: HttpInferenceClient, choice: HostedModel, profile, image: bytes, timeout_seconds: float
 ) -> None:
     await client.describe_image(
         VisionRequest(
             prompt=profile.text,
-            image_bytes=synthetic_jpeg(seed),
+            image_bytes=image,
             media_type="image/jpeg",
             model=choice.model,
             max_tokens=profile.max_tokens,
@@ -132,8 +186,13 @@ async def _describe(  # pylint: disable=too-many-arguments,too-many-positional-a
     )
 
 
-def _report(choice: HostedModel, error: Exception) -> None:
-    if isinstance(error, ExceptionGroup) and error.exceptions:
+def _first(error: BaseException) -> BaseException:
+    """The failure inside a task group's `ExceptionGroup`: the first one, which is what is reported."""
+    while isinstance(error, BaseExceptionGroup) and error.exceptions:
         error = error.exceptions[0]
+    return error
+
+
+def _report(choice: HostedModel, error: BaseException) -> None:
     code = getattr(error, "code", type(error).__name__)
     print(f"media-mcp: warm-up of {choice.name} ({choice.model}) did not finish: {code}", file=sys.stderr)

@@ -1188,29 +1188,32 @@ def _warm_up_lifespan(inference: InferenceDependencies):
     Entered once per process: by the streamable-HTTP manager at startup, or by stdio's single connection.
     """
 
-    async def warm_up_all() -> None:
-        if inference.caption is not None:
-            caption = inference.caption
-            await warm_up_vision(
-                caption.endpoint,
-                caption.speed,
-                caption.concurrency_for,
-                caption.open_client,
-                timeout_seconds=caption.deadlines.ceiling_seconds,
-            )
-        if inference.transcription is not None and inference.transcription.endpoint.transcribe_choices:
-            transcription = inference.transcription
-            await warm_up_speech(
-                transcription.endpoint,
-                transcription.speed,
-                transcription.open_client,
-                timeout_seconds=transcription.deadlines.ceiling_seconds,
-            )
+    async def warm_up_vision_models(caption: CaptionDependencies) -> None:
+        await warm_up_vision(
+            caption.endpoint,
+            caption.speed,
+            caption.concurrency_for,
+            caption.open_client,
+            timeout_seconds=caption.deadlines.ceiling_seconds,
+        )
+
+    async def warm_up_speech_models(transcription: TranscriptionDependencies) -> None:
+        await warm_up_speech(
+            transcription.endpoint,
+            transcription.speed,
+            transcription.open_client,
+            timeout_seconds=transcription.deadlines.ceiling_seconds,
+        )
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
+        # Side by side: the speech and vision models are separate servers, and one still downloading, or slow
+        # to answer cold, must not hold back the other's measurement.
         async with create_task_group() as group:
-            group.start_soon(warm_up_all)
+            if inference.caption is not None:
+                group.start_soon(warm_up_vision_models, inference.caption)
+            if inference.transcription is not None and inference.transcription.endpoint.transcribe_choices:
+                group.start_soon(warm_up_speech_models, inference.transcription)
             yield {}
             group.cancel_scope.cancel()
 
