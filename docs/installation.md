@@ -218,7 +218,7 @@ does not limit memory: step 4's table shows what each model needs.
   rewrites the keys it owns in `ui/demo/.env` (flow ID, API keys, Postgres password, tenant). A new
   API key is created only when the stored one stops working. See `ui/demo/README.md`.
 - **Re-runs:** a re-run asks nothing, keeps all settings and takes a few minutes on a healthy
-  host. To pick the models again, run `./installation.sh --models`.
+  host. To pick the models again, run `./installation.sh --models`. To remove the install, see [Uninstall](#uninstall).
 - **Ports:**
   - Langflow, the MCP servers, the control plane and the demo UI listen on `127.0.0.1` only. Reach them
     over an SSH tunnel, e.g. `ssh -L 8080:127.0.0.1:8080 <host>`.
@@ -230,6 +230,20 @@ does not limit memory: step 4's table shows what each model needs.
 Validate on a fresh host where you can. An install from another checkout uses the same container
 and Compose project names, so this checkout takes those containers over.
 
+It also takes over that install's Docker volumes, including the database volume
+`docker_postgres-data`. Postgres sets its passwords only when it first creates that volume, so they are the
+ones in the other checkout's `enterprise-agent-toolkit/docker/vault.yml`. If they differ from this checkout's,
+the script stops before the services need the database:
+
+- with no `vault.yml` in this checkout yet: `vault.yml is missing, and a new one would not match agentic-postgres's
+  passwords`, before it writes a new one;
+- otherwise, right after it starts Postgres: `agentic-postgres refuses the vault.yml password of <roles>`. It checks
+  the `postgres`, `litellm` and `agentuser` roles over the container network.
+
+Both messages name the two ways out. To keep the data, copy the other checkout's `enterprise-agent-toolkit/docker/vault.yml`
+into this one and run the script again. To start afresh, run `./installation.sh --uninstall`, which **deletes the
+databases**, then run the script again.
+
 The search index's database schema may also have changed. If it has,
 `mcp-servers-video-curation-search-schema-1` exits with code 4 instead of 0. To fix it, recreate
 the index database, then re-run the script. **This deletes the search index:**
@@ -238,6 +252,35 @@ the index database, then re-run the script. **This deletes the search index:**
 docker exec agentic-postgres psql -U postgres -c 'DROP DATABASE agentdb WITH (FORCE)' \
   -c 'CREATE DATABASE agentdb OWNER agentuser' -c 'REVOKE CONNECT ON DATABASE agentdb FROM PUBLIC'
 ```
+
+## Uninstall
+
+```bash
+./installation.sh --uninstall            # lists what it removes, then asks
+./installation.sh --uninstall --purge    # the model caches too
+./installation.sh --uninstall --yes      # without asking (e.g. in a script; needed without a terminal)
+```
+
+It removes the install from whichever checkout made it. Docker resources are matched by name, not by checkout:
+
+- **Containers:** every `agentic-*` (LiteLLM, the vLLM engines, Florence-2, Postgres, Redis), `mcp-servers-*` and
+  `imf-*` (control plane, demo UI, Langflow, pgAdmin) container, with the anonymous volumes they own.
+- **Networks:** `docker_agentic-net` and `mcp-servers_mcp-net`.
+- **Data volumes:** the databases and the search index (`docker_postgres-data`, `docker_redis-data`,
+  `mcp-servers_pgvector-data`), Langflow's flows (`imf-langflow_langflow-data`), pgAdmin's settings
+  (`imf-pgadmin_pgadmin-data`) and the toolkit's unused `docker_flowise-data`, `docker_clickhouse-data` and
+  `docker_minio-data`. **None of this can be recovered.**
+- **Model caches, only with `--purge`:** `docker_vllm-model-cache-*`, `docker_vllm-models` and
+  `docker_florence2-model-cache`. Without `--purge` they stay, so a reinstall does not download the models again.
+
+It keeps:
+
+- **The images.** `docker image prune -a` frees their disk once nothing else uses them.
+- **The files in the checkout.** These are `enterprise-agent-toolkit/` (with `docker/vault.yml`, `docker/config.cfg`
+  and `docker/.env`), `mcp-servers/.env`, `ui/control-plane/.env`, `ui/demo/.env` and
+  `mcp-servers/media-processing/.models`. A later `./installation.sh` reuses them and asks nothing. The new, empty
+  database takes its passwords from the kept `vault.yml`. Delete these files as well for a first-run install,
+  which asks every question again.
 
 ## Secure configuration
 

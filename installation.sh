@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Intel Media AI Framework one-stop installer: toolkit (LiteLLM + vLLM + Postgres) -> Florence-2 -> MCP servers -> Langflow, pgAdmin -> control plane -> demo UI.
-# Re-runnable: every step checks before acting. Guide: docs/installation.md.
+# Re-runnable: every step checks before acting. Guide: docs/installation.md. --uninstall removes it all again.
 set -euo pipefail
 
 # --- Pins and placeholders ---------------------------------------------------
@@ -230,15 +230,89 @@ engine_binding() {
   esac
   echo "$binding"
 }
+# Postgres sets its passwords only when it initialises an empty docker_postgres-data volume: the roles' from
+# init.sql, postgres' from POSTGRES_ADMIN_PASSWORD. A volume kept from an install with another vault.yml (from
+# another checkout, or one deleted since) keeps the old passwords, and Postgres refuses every service.
+PG_ROLES="postgres:postgres:postgres_admin_password litellm:litellm:litellm_db_password agentuser:agentdb:pgvector_password"
+pg_volume_note() {
+  echo "Its data volume docker_postgres-data (created $(docker volume inspect -f '{{.CreatedAt}}' docker_postgres-data 2>/dev/null || echo '?')) belongs to an earlier install, with other passwords: from another checkout, or from before vault.yml was deleted. To keep its data, copy that install's enterprise-agent-toolkit/docker/vault.yml to $TK/docker/ and run again. To start afresh (this deletes the databases): $0 --uninstall, then run again."
+}
+# A new vault.yml has new random passwords, which an existing database refuses.
+new_vault() {
+  docker volume inspect docker_postgres-data >/dev/null 2>&1 &&
+    die "$TK/docker/vault.yml is missing, and a new one would not match agentic-postgres's passwords. $(pg_volume_note)"
+  bash "$TK/docker/scripts/generate-vault-secrets.sh"
+}
+# Checked over TCP on the container network: the image trusts loopback connections whatever the password.
+# PGPASSWORD goes through the environment, so it is not on any command line.
+pg_check_passwords() {
+  local r role db key out bad=()
+  for r in $PG_ROLES; do
+    IFS=: read -r role db key <<<"$r"
+    out=$(PGPASSWORD=$(vaultval "$key") docker exec -e PGPASSWORD agentic-postgres \
+      psql -h agentic-postgres -U "$role" -d "$db" -tAc 'SELECT 1' 2>&1) && continue
+    [[ $out == *"password authentication failed"* ]] || die "cannot connect to agentic-postgres as $role: $out"
+    bad+=("$role")
+  done
+  ((${#bad[@]} == 0)) || die "agentic-postgres refuses the vault.yml password of ${bad[*]}. $(pg_volume_note)"
+  ok "agentic-postgres accepts the vault.yml passwords"
+}
+
+# --- Uninstall -------------------------------------------------------------------
+# By name, so an install from any checkout goes: the container names are fixed, and the volume and network names
+# come from the Compose project names, which do not depend on the checkout.
+UNINSTALL_CONTAINERS='^(agentic-|mcp-servers-|imf-)'
+UNINSTALL_NETWORKS="docker_agentic-net mcp-servers_mcp-net"
+DATA_VOLUMES="docker_postgres-data docker_redis-data docker_flowise-data docker_clickhouse-data docker_minio-data
+              mcp-servers_pgvector-data imf-langflow_langflow-data imf-pgadmin_pgadmin-data"
+MODEL_VOLUMES='^docker_(vllm-models|vllm-model-cache-.+|florence2-model-cache)$'
+# $1 yes: the model caches go too. $2 yes: no question asked.
+uninstall() {
+  local purge=$1 yes=$2 v containers=() networks=() volumes=()
+  command -v docker >/dev/null || die "Docker is not installed: there is nothing to uninstall"
+  mapfile -t containers < <(docker ps -a --format '{{.Names}}' | grep -E "$UNINSTALL_CONTAINERS" | sort)
+  for v in $UNINSTALL_NETWORKS; do docker network inspect "$v" >/dev/null 2>&1 && networks+=("$v"); done
+  for v in $DATA_VOLUMES; do docker volume inspect "$v" >/dev/null 2>&1 && volumes+=("$v"); done
+  [[ $purge != yes ]] || mapfile -t -O "${#volumes[@]}" volumes < <(docker volume ls -q | grep -E "$MODEL_VOLUMES" | sort)
+  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} == 0)); then ok "nothing to uninstall"; return; fi
+  say "This removes:"
+  ((${#containers[@]})) && printf '  container  %s\n' "${containers[@]}"
+  ((${#networks[@]})) && printf '  network    %s\n' "${networks[@]}"
+  ((${#volumes[@]})) && printf '  volume     %s\n' "${volumes[@]}"
+  [[ $purge == yes ]] || say "The model caches stay (a reinstall does not download the models again); --purge removes them too."
+  [[ $yes == yes ]] || ask "Delete all of this? The databases, Langflow flows and pgAdmin settings cannot be recovered. [y/N]" ||
+    die "Uninstall cancelled; nothing removed. (Without a terminal, add --yes.)"
+  # -v: also the anonymous volumes the containers own.
+  ((${#containers[@]} == 0)) || docker rm -f -v "${containers[@]}" >/dev/null
+  ((${#networks[@]} == 0)) || docker network rm "${networks[@]}" >/dev/null
+  ((${#volumes[@]} == 0)) || docker volume rm "${volumes[@]}" >/dev/null
+  ok "removed ${#containers[@]} containers, ${#networks[@]} networks and ${#volumes[@]} volumes"
+  say "Kept: the images (docker image prune -a frees them) and the settings and secrets in this checkout (vault.yml, config.cfg, .env files), which a reinstall reuses."
+}
 # Sourced by plugins/tests/test-installer-options.sh: the functions only.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
-REPICK=no
-case ${1:-} in
-  "") ;;
-  --models) REPICK=yes ;;
-  *) die "Usage: $0 [--models]   (--models: choose the models again)" ;;
-esac
+USAGE="Usage: $0 [--models | --uninstall [--purge] [--yes]]
+  --models     choose the models again
+  --uninstall  remove every container, network and data volume of the install; the model caches stay
+  --purge      with --uninstall: the model caches go too
+  --yes        with --uninstall: do not ask first"
+REPICK=no UNINSTALL=no PURGE=no YES=no
+for a in "$@"; do
+  case $a in
+    --models) REPICK=yes ;;
+    --uninstall) UNINSTALL=yes ;;
+    --purge) PURGE=yes ;;
+    --yes) YES=yes ;;
+    *) die "$USAGE" ;;
+  esac
+done
+[[ $UNINSTALL == yes || $PURGE$YES == nono ]] || die "--purge and --yes go with --uninstall. $USAGE"
+[[ $UNINSTALL$REPICK != yesyes ]] || die "--models and --uninstall do not go together. $USAGE"
+if [[ $UNINSTALL == yes ]]; then
+  uninstall "$PURGE" "$YES"
+  exit 0
+fi
 
 # --- 1. Prerequisites ----------------------------------------------------------
 step "1/13 Prerequisites"
@@ -527,7 +601,7 @@ unset HF_TOKEN
 save_cfg
 IFS=, read -ra models <<<"$MODELS"
 
-[[ -f $TK/docker/vault.yml ]] || bash "$TK/docker/scripts/generate-vault-secrets.sh"
+[[ -f $TK/docker/vault.yml ]] || new_vault
 KEY=$(vaultval litellm_master_key) PGPW=$(vaultval pgvector_password)
 [[ -n $KEY && -n $PGPW ]] || die "litellm_master_key or pgvector_password missing from $TK/docker/vault.yml"
 
@@ -564,6 +638,20 @@ done
 # IMF_DETERMINISTIC). Here compose recreates exactly the containers whose configuration changed; current ones stay.
 tk_compose up -d postgres litellm "${vllm[@]#agentic-}"
 chmod 600 "$TK/docker/.env" "$TK/docker/config.cfg"   # deploy.sh writes .env world-readable; it holds every secret
+wait_healthy agentic-postgres
+# deploy.sh rewrites postgres/init.sql world-readable on every run; it holds the cleartext database passwords.
+# Postgres reads it once, as its own uid, while it initialises an empty data volume. The image runs that on a
+# temporary server that listens on the Unix socket only (so the pg_isready healthcheck already passes), so
+# restrict the file once the server answers on TCP. A later re-initialisation goes through deploy.sh, which
+# writes the file readable again first.
+deadline=$((SECONDS + 600))
+until docker exec agentic-postgres pg_isready -q -h 127.0.0.1 -U postgres -d postgres; do
+  ((SECONDS < deadline)) || die "agentic-postgres did not finish initialising. Check: docker logs agentic-postgres"
+  sleep 5
+done
+chmod 600 "$TK/docker/postgres/init.sql" && ok "postgres/init.sql restricted to mode 600"
+# Before anything else needs the database: a kept volume may hold other passwords.
+pg_check_passwords
 
 # deploy.sh regenerates litellm/config.yaml: drop the Langfuse callbacks, add Florence.
 LCFG=$TK/docker/litellm/config.yaml
@@ -581,9 +669,7 @@ docker restart agentic-litellm >/dev/null && ok "LiteLLM config updated and rest
 # --- 6. Florence-2 ----------------------------------------------------------------
 step "6/13 Florence-2"
 if [[ $FLORENCE == yes ]]; then
-  # Classic builder + base pulled in step 1: BuildKit's fetch tried IPv6 and failed on the reference host.
-  # Always build (layer cache makes it a no-op); compose recreates only if plugins/florence2/ changed.
-  DOCKER_BUILDKIT=0 docker build -q -t agentic-florence2-base:local "$TK/docker/florence2"
+  docker build -q -t agentic-florence2-base:local "$TK/docker/florence2"
   tk_compose up -d --no-build florence2-base
 else
   docker rm -f agentic-florence2-base >/dev/null 2>&1 || true
@@ -604,18 +690,6 @@ export MEDIA_MCP_INFERENCE_VISION_PROFILES=$VISION_PROFILES MEDIA_MCP_INFERENCE_
 # The search server uses the toolkit's agentdb as agentuser (docker-compose.override.yaml). Compose takes
 # this exported value over .env, so it holds even while up.sh's new .env has a random one.
 export POSTGRES_PASSWORD=$PGPW
-wait_healthy agentic-postgres
-# deploy.sh rewrites postgres/init.sql world-readable on every run; it holds the cleartext database passwords.
-# Postgres reads it once, as its own uid, while it initialises an empty data volume. The image runs that on a
-# temporary server that listens on the Unix socket only (so the pg_isready healthcheck already passes), so
-# restrict the file once the server answers on TCP. A later re-initialisation goes through deploy.sh, which
-# writes the file readable again first.
-deadline=$((SECONDS + 600))
-until docker exec agentic-postgres pg_isready -q -h 127.0.0.1 -U postgres -d postgres; do
-  ((SECONDS < deadline)) || die "agentic-postgres did not finish initialising. Check: docker logs agentic-postgres"
-  sleep 5
-done
-chmod 600 "$TK/docker/postgres/init.sql" && ok "postgres/init.sql restricted to mode 600"
 old_emb=$(sed -n 's/^EMBEDDING_MODEL=//p' "$MCP/.env" 2>/dev/null | tail -1 || true)
 bash "$MCP/up.sh"
 envval() { sed -n "s/^$1=//p" "$MCP/.env" | tail -1; }
@@ -918,6 +992,7 @@ cat <<EOF2
     Check health    docker ps --format 'table {{.Names}}\t{{.Status}}'
     Logs            docker logs -f <container>   (e.g. agentic-litellm, ${vllm[0]})
     Start again     ./installation.sh   (guide: docs/installation.md)
+    Uninstall       ./installation.sh --uninstall   (add --purge for the model caches too)
 EOF2
 if ((${#WARNS[@]})); then
   printf '\n\033[1;33m  Warnings during this run\033[0m\n'

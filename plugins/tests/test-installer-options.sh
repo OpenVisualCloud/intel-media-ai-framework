@@ -163,6 +163,76 @@ kv_set "$env" MEDIA_MCP_INFERENCE_VISION_PROFILES "florence2-base=microsoft/Flor
 expect "the vision list is written as one live line beside the commented example" \
   "MEDIA_MCP_INFERENCE_VISION_PROFILES=florence2-base=microsoft/Florence-2-base,qwen3-vl-30b-a3b-instruct=Qwen/Qwen3-VL-30B-A3B-Instruct" \
   grep '^MEDIA_MCP_INFERENCE_VISION_PROFILES=' "$env"
+# A fake Docker for --uninstall and the Postgres password check: these containers, networks and volumes exist,
+# Postgres has the passwords in pg_pw, and every removal is logged to $calls instead of run.
+calls=$scratch/docker-calls
+declare -A pg_pw
+# shellcheck disable=SC2086 # the fake lists are word lists
+docker() {
+  case "$1 $2" in
+    "ps -a") [[ -z $fake_containers ]] || printf '%s\n' $fake_containers ;;
+    "network inspect") [[ " $fake_networks " == *" $3 "* ]] ;;
+    "volume inspect")
+      [[ " $fake_volumes " == *" ${*: -1} "* ]] || return 1
+      [[ $3 != -f ]] || echo 2026-11-16T14:09:43Z ;;
+    "volume ls") [[ -z $fake_volumes ]] || printf '%s\n' $fake_volumes ;;
+    "rm -f" | "network rm" | "volume rm") echo "docker $*" >>"$calls" ;;
+    "exec -e")   # exec -e PGPASSWORD agentic-postgres psql -h agentic-postgres -U <role> ...
+      [[ -z ${pg_down:-} ]] || { echo "psql: error: connection to server at \"agentic-postgres\", port 5432 failed: Connection refused" >&2; return 2; }
+      [[ $PGPASSWORD == "${pg_pw[$9]}" ]] && { echo 1; return; }
+      echo "psql: error: connection to server at \"agentic-postgres\" (172.18.0.5), port 5432 failed: FATAL:  password authentication failed for user \"$9\"" >&2
+      return 2 ;;
+    *) echo "unexpected: docker $*" >&2; return 1 ;;
+  esac
+}
+fake_containers="agentic-postgres agentic-vllm-bge-m3 imf-langflow mcp-servers-media-processing-1 my-agentic-app langflow"
+fake_networks="docker_agentic-net bridge"
+fake_volumes="docker_postgres-data imf-pgadmin_pgadmin-data docker_vllm-model-cache-bge-m3 docker_florence2-model-cache
+              docker_vllm-models other_postgres-data"
+
+: >"$calls"
+uninstall no yes >/dev/null
+expect "--uninstall: the install's containers, networks and data volumes; nothing else, no model cache" \
+  "docker rm -f -v agentic-postgres agentic-vllm-bge-m3 imf-langflow mcp-servers-media-processing-1
+docker network rm docker_agentic-net
+docker volume rm docker_postgres-data imf-pgadmin_pgadmin-data" cat "$calls"
+: >"$calls"
+uninstall yes yes >/dev/null
+expect "--uninstall --purge: the model caches too" \
+  "docker volume rm docker_postgres-data imf-pgadmin_pgadmin-data docker_florence2-model-cache docker_vllm-model-cache-bge-m3 docker_vllm-models" \
+  grep 'volume rm' "$calls"
+uninstall_unattended() { uninstall no no >/dev/null </dev/null; }
+uninstall_answered_y() { uninstall no no >/dev/null <<<y && grep 'volume rm' "$calls"; }
+: >"$calls"
+expect "--uninstall without a terminal and without --yes: cancelled" \
+  "exit 1: [Intel Media AI Framework] ✘ Uninstall cancelled; nothing removed. (Without a terminal, add --yes.)" \
+  uninstall_unattended
+expect "--uninstall cancelled: nothing removed" "" cat "$calls"
+expect "--uninstall answered yes: removed" "docker volume rm docker_postgres-data imf-pgadmin_pgadmin-data" \
+  uninstall_answered_y
+fake_containers="" fake_networks="" fake_volumes="docker_vllm-models" expect "--uninstall with nothing installed" \
+  "[Intel Media AI Framework] ✔ nothing to uninstall" uninstall no yes
+
+fake_volumes="docker_postgres-data"
+mkdir -p "$TK/docker"
+printf '%s: "%s"\n' postgres_admin_password pw-admin litellm_db_password pw-litellm pgvector_password pw-agent >"$TK/docker/vault.yml"
+pg_pw=([postgres]=pw-admin [litellm]=pw-litellm [agentuser]=pw-agent)
+expect "Postgres has the vault.yml passwords: on" \
+  "[Intel Media AI Framework] ✔ agentic-postgres accepts the vault.yml passwords" pg_check_passwords
+pg_pw=([postgres]=pw-admin [litellm]=old-litellm [agentuser]=old-agent)
+expect "a kept volume with other passwords: stops, naming the roles and the way out" \
+  "exit 1: [Intel Media AI Framework] ✘ agentic-postgres refuses the vault.yml password of litellm agentuser. $(pg_volume_note)" \
+  pg_check_passwords
+expect "the way out: copy the old vault.yml, or uninstall" \
+  "Its data volume docker_postgres-data (created 2026-11-16T14:09:43Z) belongs to an earlier install, with other passwords: from another checkout, or from before vault.yml was deleted. To keep its data, copy that install's enterprise-agent-toolkit/docker/vault.yml to $TK/docker/ and run again. To start afresh (this deletes the databases): $0 --uninstall, then run again." \
+  pg_volume_note
+pg_down=1 expect "Postgres not answering: stops with psql's reason" \
+  "exit 1: [Intel Media AI Framework] ✘ cannot connect to agentic-postgres as postgres: psql: error: connection to server at \"agentic-postgres\", port 5432 failed: Connection refused" \
+  pg_check_passwords
+expect "no vault.yml next to a kept database volume: no new one" \
+  "exit 1: [Intel Media AI Framework] ✘ $TK/docker/vault.yml is missing, and a new one would not match agentic-postgres's passwords. $(pg_volume_note)" \
+  new_vault
+unset -f docker
 
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))

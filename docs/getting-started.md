@@ -40,11 +40,13 @@
     - [3.7.3 Searching and Summarizing the Video](#373-searching-and-summarizing-the-video)
     - [3.7.4 Reviewing Execution Traces and Starting a New
       Session](#374-reviewing-execution-traces-and-starting-a-new-session)
+  - [3.8 Uninstalling](#38-uninstalling)
 - **[4.0 Troubleshooting and Known Limitations](#40-troubleshooting-and-known-limitations)**
   - [4.1 Endpoint Connectivity and Proxy Settings](#41-endpoint-connectivity-and-proxy-settings)
     - [4.1.1 Configuring Proxy Bypass](#411-configuring-proxy-bypass)
     - [4.1.2 Example: Connecting a Custom Model Endpoint](#412-example-connecting-a-custom-model-endpoint)
     - [4.1.3 Connecting LangFlow with Custom Model Endpoints](#413-connecting-langflow-with-custom-model-endpoints)
+  - [4.2 Installer Stops: agentic-postgres Refuses the vault.yml Passwords](#42-installer-stops-agentic-postgres-refuses-the-vaultyml-passwords)
 
 ---
 
@@ -271,7 +273,8 @@ When the installation is complete, the stack comes with several default componen
 - **Demo UI:** The demo UI is brought up automatically, with the default flow pre-registered.
 
 > **Note:** The installer preserves your settings on reruns. To choose and install different models again, run
-`./installation.sh --models`. For full prerequisites and notes, see `docs/installation.md`.
+`./installation.sh --models`. To remove the stack, see [3.8 Uninstalling](#38-uninstalling). For full prerequisites
+and notes, see `docs/installation.md`.
 
 ### 3.3 Navigating the Control Plane
 
@@ -578,6 +581,21 @@ Click **New Session** to reset conversation state without affecting the underlyi
 
 ![New Session Button in Demo UI](images/demo-execution-traces-new-session-2.png)
 
+### 3.8 Uninstalling
+
+Run the installer with `--uninstall`. It lists every container, network and volume it is about to remove, then asks
+for confirmation:
+
+```bash
+./installation.sh --uninstall            # keeps the downloaded models for a later reinstall
+./installation.sh --uninstall --purge    # deletes the downloaded models too
+```
+
+This deletes the databases, the search index, the Langflow flows and the pgAdmin settings for good. The container
+images and the settings and secrets in the checkout stay, so a later `./installation.sh` installs again without
+asking anything. Add `--yes` to skip the question (required when no terminal is attached). See the Uninstall section
+of `docs/installation.md` for the full list of what is removed and kept.
+
 ---
 
 ## 4.0 Troubleshooting and Known Limitations
@@ -632,3 +650,16 @@ When connecting endpoints directly in LangFlow without LiteLLM:
 1. Apply `no_proxy` and `NO_PROXY` settings as described above.
 2. Add the custom host/IP to `LANGFLOW_SSRF_ALLOWED_HOSTS` in `ui/langflow/compose.yaml`.
 3. Recreate the LangFlow container to apply the changes.
+
+### 4.2 Installer Stops: agentic-postgres Refuses the vault.yml Passwords
+
+Postgres sets its passwords only when it creates its data volume (`docker_postgres-data`). If the host already ran
+the stack from another checkout, or `enterprise-agent-toolkit/docker/vault.yml` was deleted after an install, the kept
+volume still holds the old passwords. The installer then stops with `agentic-postgres refuses the vault.yml password
+of ...` (or, before writing a new vault, `vault.yml is missing, and a new one would not match agentic-postgres's
+passwords`). Without this check, LiteLLM and the MCP search schema job would fail with `password authentication
+failed`. Choose one:
+
+- **Keep the data:** copy the earlier install's `enterprise-agent-toolkit/docker/vault.yml` into this checkout and run
+  `./installation.sh` again.
+- **Start afresh:** run `./installation.sh --uninstall` (this deletes the databases), then `./installation.sh`.
