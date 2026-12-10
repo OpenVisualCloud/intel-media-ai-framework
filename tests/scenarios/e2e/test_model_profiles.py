@@ -3,7 +3,7 @@
 Every scenario reads what the stack offers from `media://inference/profiles` and checks it against
 `mcp-servers/.env`, then drives real models through `caption_image` and `transcribe_audio`. With one model of a
 kind installed, the scenarios that need two say so and skip: install a second with
-`IMF_MODELS=...,openai/whisper-small ./installation.sh` (or `Qwen/Qwen3-VL-30B-A3B-Instruct` for vision).
+`IMF_MODELS=...,openai/whisper-large-v3-turbo ./installation.sh` (or `Qwen/Qwen3-VL-30B-A3B-Instruct` for vision).
 """
 
 from __future__ import annotations
