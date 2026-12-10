@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import https from "node:https";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { ServerResponse, type IncomingMessage } from "node:http";
 import type { Plugin, ProxyOptions } from "vite";
 import { parse as parseYaml } from "yaml";
@@ -403,6 +404,62 @@ function refuse(res: ServerResponse, status: number, reason: string): void {
 }
 
 /**
+ * One user, "admin", with the password in IMF_CP_PASSWORD. A login sets a
+ * signed session cookie that expires after SESSION_HOURS; a restart of the
+ * server signs out everyone, as the signing key lives in memory only.
+ */
+const SESSION_COOKIE = "imf_session";
+const SESSION_HOURS = 8;
+const sessionKey = randomBytes(32);
+
+function sign(expires: string): string {
+  return createHmac("sha256", sessionKey).update(expires).digest("hex");
+}
+
+function same(a: string, b: string): boolean {
+  // Hashing first gives equal lengths, which timingSafeEqual needs.
+  return timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+}
+
+export function newSession(now = Date.now()): string {
+  const expires = String(now + SESSION_HOURS * 3600_000);
+  return `${expires}.${sign(expires)}`;
+}
+
+export function validSession(cookieHeader: string | undefined, now = Date.now()): boolean {
+  const value = cookieHeader
+    ?.split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${SESSION_COOKIE}=`))
+    ?.slice(SESSION_COOKIE.length + 1);
+  const [expires = "", signature = ""] = (value ?? "").split(".");
+  return /^\d+$/.test(expires) && Number(expires) > now && same(signature, sign(expires));
+}
+
+export function validLogin(env: ServingEnv, username: unknown, password: unknown): boolean {
+  const expected = value(env, "IMF_CP_PASSWORD");
+  return (
+    expected !== undefined &&
+    typeof username === "string" &&
+    typeof password === "string" &&
+    same(username, "admin") &&
+    same(password, expected)
+  );
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => {
+      body += chunk;
+      if (body.length > 4096) req.destroy(new Error("body too large"));
+    });
+    req.on("end", () => resolve(body));
+    req.on("error", reject);
+  });
+}
+
+/**
  * Serve config.json and enforce the proxy allowlist.
  *
  * Runs before Vite's own proxy, so refused requests never reach an upstream.
@@ -419,6 +476,36 @@ export function imfServingPlugin(
 
   const middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const { pathname } = new URL(req.url ?? "/", "http://localhost");
+    const cookie = (session: string, maxAge: number) =>
+      `${SESSION_COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=${prefix}; Max-Age=${maxAge}`;
+
+    if (pathname === `${prefix}api/login`) {
+      if (req.method !== "POST") return refuse(res, 405, "Use POST.");
+      readBody(req)
+        .then((body) => {
+          const { username, password } = JSON.parse(body) as Record<string, unknown>;
+          if (!value(env, "IMF_CP_PASSWORD")) return refuse(res, 401, "IMF_CP_PASSWORD is not set.");
+          if (!validLogin(env, username, password)) return refuse(res, 401, "Wrong username or password.");
+          res.setHeader("Set-Cookie", cookie(newSession(), SESSION_HOURS * 3600));
+          res.end();
+        })
+        .catch(() => refuse(res, 400, 'Send JSON: {"username", "password"}.'));
+      return;
+    }
+    if (pathname === `${prefix}api/logout`) {
+      res.setHeader("Set-Cookie", cookie("", 0));
+      return res.end();
+    }
+    const isProtected =
+      pathname === `${prefix}api/session` ||
+      pathname === `${prefix}config.json` ||
+      pathname.startsWith(`${prefix}proxy/`) ||
+      pathname === `${prefix}k8s` ||
+      pathname.startsWith(`${prefix}k8s/`);
+    if (isProtected && !validSession(req.headers.cookie)) {
+      return refuse(res, 401, value(env, "IMF_CP_PASSWORD") ? "Sign in first." : "IMF_CP_PASSWORD is not set.");
+    }
+    if (pathname === `${prefix}api/session`) return res.end();
 
     if (pathname === `${prefix}config.json`) {
       try {

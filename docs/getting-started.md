@@ -139,10 +139,10 @@ and deployment notes, refer to the [Software Bill of Materials](software-bill-of
 
 | Category | Functionality | Throughput Oriented Model | Quality-Oriented Model |
 | :--- | :--- | :--- | :--- |
-| **Reasoning model** | Reasoning | Qwen/Qwen3.5-9B | Qwen/Qwen3-30B-A3B |
-| **Embedding model** | Vector embeddings | BAAI/bge-m3 | BAAI/bge-large-en-v1.5 |
-| **Reranker model** | Rank search results | BAAI/bge-reranker-v2-m3 | BAAI/bge-reranker-base |
-| **Speech model** | Speech transcription | openai/whisper-large-v3 | openai/whisper-small |
+| **Reasoning model** | Reasoning | RedHatAI/Qwen3.5-9B-quantized.w8a8 | Qwen/Qwen3-30B-A3B |
+| **Embedding model** | Vector embeddings | BAAI/bge-m3 | BAAI/bge-m3 |
+| **Reranker model** | Rank search results | BAAI/bge-reranker-base | BAAI/bge-reranker-v2-m3 |
+| **Speech model** | Speech transcription | openai/whisper-small, openai/whisper-large-v3-turbo | openai/whisper-large-v3 |
 | **Vision-language model** | Image captions | microsoft/Florence-2-base | Qwen/Qwen3-VL-30B-A3B-Instruct |
 
 ---

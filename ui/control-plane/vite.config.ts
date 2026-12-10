@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => {
     base,
     plugins: [react(), tailwindcss(), imfServingPlugin(env, base, root, proxy)],
     // Loopback only: the proxy holds the gateway key and cluster credentials
-    // and has no login. Expose deliberately with `npm run dev -- --host`.
+    // and serve plain HTTP. Expose deliberately with `npm run dev -- --host`.
     server: { host: "127.0.0.1", port: 5174, strictPort: true, proxy },
     preview: { host: "127.0.0.1", port: 4173, proxy },
   };

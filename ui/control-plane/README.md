@@ -29,7 +29,7 @@ configuration, security and decisions.
 | Read status and link to services | Implemented. Validated against a live single-node toolkit Docker deployment (LiteLLM, Flowise, Langfuse, Langflow). MCP server probes validated against the running MCP servers |
 | Simulated mode (sample data, no network) | Implemented, kept as a fallback for design work and demos |
 | Container (`Dockerfile`, `compose.yaml`) | Implemented and validated. Published on `127.0.0.1` only |
-| Optional nginx edge | Minimal: plain HTTP reverse proxy, no TLS, no login. See [Not production-ready yet](#not-production-ready-yet) |
+| Optional nginx edge | Minimal: plain HTTP reverse proxy, no TLS; the login is the control plane's. See [Not production-ready yet](#not-production-ready-yet) |
 | Editing toolkit configuration and restarting it | Not implemented. Design agreed, see [Deferred work](#deferred-work) |
 | Login, access control | Not implemented |
 | Automated tests | None. Validation so far is manual, with a headless browser |
@@ -53,7 +53,7 @@ npm run dev                  # http://127.0.0.1:5174
 | `npm run lint` | oxlint |
 
 The dev and preview servers listen on loopback only, because they hold the gateway key
-and have no login. `npm run dev -- --host` exposes the dev server
+and serve plain HTTP. Both need `IMF_CP_PASSWORD` (see Security). `npm run dev -- --host` exposes the dev server
 deliberately; do that on a trusted network only.
 
 To run as a container, see [Container](#container).
@@ -345,7 +345,7 @@ is where TLS and a login will be added later.
 These are deferred on purpose, because the control plane is not exposed during
 development:
 
-- **No login.** Anyone who can reach the control plane sees everything it shows.
+- **One shared login, no roles or rate limit.** Anyone with the `admin` password sees everything it shows.
 - **The edge is HTTP only.** TLS is to be added in `deploy/nginx/edge.conf`.
 - **`vite preview` is a development-grade server.** It stays on loopback or behind the
   edge. If it is ever replaced, the replacement must keep every rule in
@@ -354,8 +354,12 @@ development:
 
 ## Security
 
-**The control plane has no login.** Keep it on loopback or a trusted network, or behind
-an authenticating edge. A login is required before any write capability is added.
+**One login: user `admin`, password `IMF_CP_PASSWORD`** (`./installation.sh` generates it into `.env`).
+`/config.json`, `/proxy/*` and `/k8s/*` answer 401 until `POST /api/login` sets an `HttpOnly`,
+`SameSite=Strict` session cookie, signed with a key held in memory; it lasts 8 hours, and a restart
+signs everyone out. `POST /api/logout` clears it. While `IMF_CP_PASSWORD` is empty, every sign-in is
+refused. There are no roles and no rate limit, and the cookie travels over plain HTTP: keep the
+control plane on loopback or a trusted network, or behind a TLS edge.
 
 | Asset | Protection |
 |---|---|
@@ -411,7 +415,7 @@ Langflow and pgAdmin are not part of the toolkit; Intel Media AI Framework deplo
 | Configuration is read at runtime from `/config.json` | `VITE_*` values are fixed at build time; one image must run in any environment |
 | One URL per service, blank means not deployed, no enable flags | The Intel Media AI Framework master setup script (or a person, until it exists) only has to slot in URLs; the toolkit decides what is deployed |
 | The platform profile is set explicitly | Guessing the deployment would produce wrong states |
-| The browser never holds a credential; the server holds keys and filters responses | The page has no login, so anything sent to the browser must be public |
+| The browser never holds a credential; the server holds keys and filters responses | The browser is not trusted with secrets, even after sign-in |
 | No Docker socket mount, ever | It would give root on the host to a web-facing service |
 | TCP services report `Unknown` under Docker, except PostgreSQL, read through LiteLLM's readiness (2026-10-22) | Honest over optimistic; TCP checks were not worth the added surface for V0. LiteLLM already reports its database connection |
 | Simulated mode is kept | A fallback for design work and demos without a platform |

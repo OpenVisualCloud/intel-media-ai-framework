@@ -75,8 +75,8 @@ A core design principle is **decoupling between MCP services**:
 | `video-curation-search` | 7 MCP tools for hybrid search, evidence retrieval, indexing, re-indexing, deletion, and text embeddings | `127.0.0.1:8000` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
 | `agentic-postgres` | PostgreSQL 16 + `pgvector` hosting `agentdb` (search index, persisted model output, and `curation` job schema) and `litellm` | `127.0.0.1:5432` | `agentic-net` |
 | `agentic-litellm` | OpenAI-compatible model gateway routing chat, embeddings, reranking, transcription, and vision requests; admin UI at `/ui` | `:4000` | `agentic-net` |
-| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and vision) | `:2080-2088` | `agentic-net` |
-| `agentic-florence2-base` | Default lightweight vision-language model server | `:2089` | `agentic-net` |
+| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and optional VLM) | `:2080-2089` | `agentic-net` |
+| `agentic-florence2-base` | Default lightweight vision-language model server | `:2099` | `agentic-net` |
 | `agentic-redis` | Redis Stack routing cache for LiteLLM | `:6379` | `agentic-net` |
 | Control Plane | Read-only platform status dashboard and service launcher | `127.0.0.1:8080` | Host network |
 | Langflow | Visual agent-flow builder and runtime calling LiteLLM and the MCP servers | `127.0.0.1:7860` | Host network |
@@ -149,11 +149,11 @@ All model inference flows through LiteLLM (`:4000`), which routes requests by mo
 
 | Category | Default model | Alternative | Backend |
 |---|---|---|---|
-| Reasoning | `Qwen/Qwen3.5-9B` | `Qwen/Qwen3-30B-A3B` | vLLM CPU (`:2080+`) |
-| Embedding | `BAAI/bge-m3` | `BAAI/bge-large-en-v1.5` | vLLM CPU (`:2080+`) |
-| Reranker | `BAAI/bge-reranker-v2-m3` | `BAAI/bge-reranker-base` | vLLM CPU (`:2080+`) |
-| Speech (ASR) | `openai/whisper-large-v3` | `openai/whisper-small` | vLLM CPU (`:2080+`) |
-| Vision (VLM) | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` | Florence-2 (`:2089`) / vLLM CPU |
+| Reasoning | `RedHatAI/Qwen3.5-9B-quantized.w8a8` | `Qwen/Qwen3-30B-A3B` (quality) | vLLM CPU (`:2080+`) |
+| Embedding | `BAAI/bge-m3` | none | vLLM CPU (`:2080+`) |
+| Reranker | `BAAI/bge-reranker-base` | `BAAI/bge-reranker-v2-m3` (quality) | vLLM CPU (`:2080+`) |
+| Speech (ASR) | `openai/whisper-small` | `openai/whisper-large-v3-turbo` (throughput), `openai/whisper-large-v3` (quality) | vLLM CPU (`:2080+`) |
+| Vision (VLM) | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` (quality) | Florence-2 (`:2099`) / vLLM CPU |
 
 `plugins/florence2/` wraps `florence-community/Florence-2-base` in a minimal FastAPI `/v1/chat/completions` server
 because Florence-2's task-prompt encoder-decoder architecture is not natively served by vLLM. When multiple models

@@ -35,7 +35,7 @@ USER node
 EXPOSE 8080
 # -Y off: BusyBox wget ignores no_proxy, so a proxy from ~/.docker/config.json would catch this loopback probe.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
-  CMD ["sh", "-c", "wget -Y off -q -O /dev/null \"http://127.0.0.1:${IMF_LISTEN_PORT:-8080}${VITE_APP_BASE_PATH%/}/config.json\" || exit 1"]
+  CMD ["sh", "-c", "wget -Y off -q -O /dev/null \"http://127.0.0.1:${IMF_LISTEN_PORT:-8080}${VITE_APP_BASE_PATH%/}/\" || exit 1"]
 
 # IMF_* values are read from the container environment at start-up.
 CMD ["sh", "-c", "exec node_modules/.bin/vite preview --host \"${IMF_LISTEN_HOST:-0.0.0.0}\" --port \"${IMF_LISTEN_PORT:-8080}\" --strictPort"]

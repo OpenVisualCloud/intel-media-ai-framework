@@ -6,6 +6,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from maif_tests.clients import http
+from maif_tests.config import CONTROL_PLANE_ENV, REPO_ROOT, read_env_file
 
 # The services ./installation.sh always deploys. Langflow and the demo UI are checked by the agent scenarios.
 CORE_SERVICES = ("media-processing", "media-curation", "video-curation-search", "control-plane")
@@ -27,7 +28,10 @@ def test_service_healthy(stack, service: str) -> None:
 @pytest.mark.parametrize("proxy", CONTROL_PLANE_PROXIES)
 def test_control_plane_proxies_mcp_health(stack, proxy: str) -> None:
     control_plane = stack.require("control-plane")
+    password = read_env_file(REPO_ROOT / CONTROL_PLANE_ENV).get("IMF_CP_PASSWORD", "")
     with http(control_plane.url, 5.0) as client:
+        login = client.post("/api/login", json={"username": "admin", "password": password})
+        assert login.status_code == 200, f"control-plane login answered HTTP {login.status_code}"
         response = client.get(f"/proxy/{proxy}/health")
     assert response.status_code == 200, f"control-plane /proxy/{proxy}/health answered HTTP {response.status_code}"
 

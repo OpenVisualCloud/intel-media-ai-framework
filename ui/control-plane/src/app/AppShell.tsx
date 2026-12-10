@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
-import { getDataSourceLabel, getPlatformProfileLabel, runtimeConfig } from "../config/runtimeConfig";
+import { LogOut, RefreshCw } from "lucide-react";
+import { ROUTER_BASENAME, getDataSourceLabel, getPlatformProfileLabel, runtimeConfig } from "../config/runtimeConfig";
 import { navigationItems } from "./navigation";
 
 function RefreshButton() {
@@ -20,6 +20,24 @@ function RefreshButton() {
   );
 }
 
+function SignOutButton() {
+  const signOut = async () => {
+    await fetch(`${ROUTER_BASENAME.replace(/\/$/, "")}/api/logout`, { method: "POST" });
+    window.location.reload();
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={signOut}
+      className="flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium text-[var(--color-ink-muted)] ring-1 ring-inset ring-[var(--color-line)] transition-colors hover:bg-slate-50 hover:text-[var(--color-ink)]"
+    >
+      <LogOut size={12} aria-hidden="true" />
+      Sign out
+    </button>
+  );
+}
+
 function Header() {
   const isLive = runtimeConfig.app.dataSourceMode === "live";
 
@@ -29,7 +47,7 @@ function Header() {
         <span className="text-base font-semibold tracking-tight text-[var(--color-ink)]">
           {runtimeConfig.app.productName}
         </span>
-        <span className="text-xs text-[var(--color-ink-muted)]">Intel® Media AI Framework</span>
+        <span className="text-xs text-[var(--color-ink-muted)]">Intel Media AI Framework</span>
       </div>
       <div className="flex items-center gap-2 text-xs">
         {isLive ? <RefreshButton /> : null}
@@ -50,6 +68,7 @@ function Header() {
           <span className="sr-only">Data source: </span>
           {getDataSourceLabel()}
         </span>
+        <SignOutButton />
       </div>
     </header>
   );

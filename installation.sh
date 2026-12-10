@@ -6,14 +6,39 @@ set -euo pipefail
 # --- Pins and placeholders ---------------------------------------------------
 TK_URL=https://github.com/intel/enterprise-agent-toolkit.git
 TK_REF=aca53c2
-# One or more models per category (5 to 10 in all); the first option is the default, and the first picked
-# in a category is the one the MCP servers use. vLLM models serve on 2080+ in this order; Florence (not vLLM) on 2089.
+# One or more models per category (5 to 10 in all); the first option (throughput-oriented) is the default, and the
+# first picked in a category is the one the MCP servers use. vLLM models serve on 2080-2089 in this order;
+# Florence (not vLLM) on 2099.
 CATS=(Reasoning Embedding Reranker ASR VLM)
-OPTS=("Qwen/Qwen3.5-9B Qwen/Qwen3-30B-A3B"
-      "BAAI/bge-m3 BAAI/bge-large-en-v1.5"
-      "BAAI/bge-reranker-v2-m3 BAAI/bge-reranker-base"
-      "openai/whisper-large-v3 openai/whisper-small"
+OPTS=("RedHatAI/Qwen3.5-9B-quantized.w8a8 Qwen/Qwen3-30B-A3B"
+      "BAAI/bge-m3"
+      "BAAI/bge-reranker-base BAAI/bge-reranker-v2-m3"
+      "openai/whisper-small openai/whisper-large-v3-turbo openai/whisper-large-v3"
       "microsoft/Florence-2-base Qwen/Qwen3-VL-30B-A3B-Instruct")
+# Shown next to each option in the menus.
+declare -A TIER=(
+  [Qwen/Qwen3-30B-A3B]="quality"
+  [RedHatAI/Qwen3.5-9B-quantized.w8a8]="throughput"
+  [BAAI/bge-m3]="throughput and quality"
+  [BAAI/bge-reranker-base]="throughput"
+  [BAAI/bge-reranker-v2-m3]="quality"
+  [openai/whisper-small]="throughput"
+  [openai/whisper-large-v3-turbo]="throughput: 2-3x faster than large-v3"
+  [openai/whisper-large-v3]="quality"
+  [microsoft/Florence-2-base]="throughput"
+  [Qwen/Qwen3-VL-30B-A3B-Instruct]="quality")
+# GB, measured on a 251 GB host and rounded up. MEM_BASE: peak memory without the KV cache (step 4 adds each model's
+# VLLM_CPU_KVCACHE_SPACE from model-configs.yaml). DISK: one download of the weights.
+declare -A MEM_BASE=(
+  [Qwen/Qwen3-30B-A3B]=64 [RedHatAI/Qwen3.5-9B-quantized.w8a8]=27 [BAAI/bge-m3]=7 [BAAI/bge-reranker-base]=5
+  [BAAI/bge-reranker-v2-m3]=6 [openai/whisper-small]=4 [openai/whisper-large-v3-turbo]=6 [openai/whisper-large-v3]=9
+  [microsoft/Florence-2-base]=21 [Qwen/Qwen3-VL-30B-A3B-Instruct]=64)
+declare -A DISK=(
+  [Qwen/Qwen3-30B-A3B]=62 [RedHatAI/Qwen3.5-9B-quantized.w8a8]=15 [BAAI/bge-m3]=3 [BAAI/bge-reranker-base]=2
+  [BAAI/bge-reranker-v2-m3]=3 [openai/whisper-small]=1 [openai/whisper-large-v3-turbo]=2 [openai/whisper-large-v3]=10
+  [microsoft/Florence-2-base]=1 [Qwen/Qwen3-VL-30B-A3B-Instruct]=63)
+# The rest of the stack (idle) and its images, and the memory recommended on top for workloads.
+STACK_MEM=4 STACK_DISK=25 RUNWAY_MEM=32
 YQ_VERSION=v4.44.1
 # SHA-256 of yq_linux_amd64 at YQ_VERSION, from the release's `checksums` file (field 19, SHA-256 in checksums_hashes_order).
 YQ_SHA256=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
@@ -32,7 +57,7 @@ export PATH=$HOME/.local/bin:$PATH
 say()  { printf '\033[0;36m[Intel Media AI Framework]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[0;32m[Intel Media AI Framework] ✔\033[0m %s\n' "$*"; }
 WARNS=()   # repeated in the summary; warnings from subshells are not collected
-warn() { printf '\033[1;33m[Intel Media AI Framework] ⚠\033[0m %s\n' "$*"; WARNS+=("$*"); }
+warn() { printf '\033[1;33m[Intel Media AI Framework] ⚠ %s\033[0m\n' "$*"; WARNS+=("$*"); }
 die()  { printf '\033[0;31m[Intel Media AI Framework] ✘\033[0m %s\n' "$*" >&2; exit 1; }
 step() { printf '\n\033[1;34m== %s ==\033[0m\n' "$*"; }
 ask()  { local a; read -r -p "$1 " a || true; [[ $a =~ ^[Yy] ]]; }
@@ -61,6 +86,42 @@ vllm_name() {
     s=$(echo "${1//\//-}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g')
   echo "agentic-vllm-$s"
 }
+# GB the running engines use (agentic-vllm-*, Florence-2).
+engines_mem() {
+  docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | awk '/^agentic-(vllm-|florence2)/ {
+    v = $2 + 0; if ($2 ~ /MiB/) v /= 1024; else if ($2 ~ /KiB/) v /= 1048576; s += v } END { printf "%.0f", s }'
+}
+# Prints what the picked models need against what this host has ($1 GB memory, $2 GB disk); warns, never stops.
+# A model whose cache volume exists needs no disk.
+# shortcut: the images always count STACK_DISK, even when pulled already; check each image if that false-warns.
+resource_check() {
+  local m v kv mem disk vol note need_mem=$STACK_MEM need_disk=$STACK_DISK row='  %-40s %9s %8s %8s%s\n'
+  printf '\033[1;34m  %-40s %9s %8s %8s\033[0m\n' Model "KV cache" Memory Disk
+  for m in "${picks[@]}"; do
+    kv=$(yq ".models[\"$m\"].environment.VLLM_CPU_KVCACHE_SPACE // 0" "$TK/docker/model-configs.yaml")
+    mem=$((MEM_BASE[$m] + kv)) disk=${DISK[$m]} note=
+    if [[ $m == microsoft/Florence-2-base ]]; then vol=docker_florence2-model-cache
+    else v=$(vllm_name "$m"); vol=docker_vllm-model-cache-${v#agentic-vllm-}; fi
+    if docker volume inspect "$vol" >/dev/null 2>&1; then disk=0 note=" (downloaded)"; fi
+    # shellcheck disable=SC2059  # $row is the format
+    printf "$row" "$m" "$( ((kv)) && echo "$kv GB" || echo -)" "$mem GB" "$disk GB" "$note"
+    need_mem=$((need_mem + mem)) need_disk=$((need_disk + disk))
+  done
+  printf '  %s\n' "$(printf '%.0s-' {1..69})"
+  # shellcheck disable=SC2059
+  printf "$row" "Rest of the stack and its images" "" "$STACK_MEM GB" "$STACK_DISK GB" "" \
+    "Total for the models and the stack" "" "$need_mem GB" "$need_disk GB" "" \
+    "Workload Runway (recommended)" "" "$RUNWAY_MEM GB" - "" \
+    "Total recommended" "" "$((need_mem + RUNWAY_MEM)) GB" "$need_disk GB" "" \
+    "Available on this host" "" "$1 GB" "${2:-?} GB" ""
+  if (($1 < need_mem)); then
+    warn "Not enough memory to start the picked models: they need $need_mem GB without the Workload Runway; $1 GB available. Free up memory or pick fewer models, or IMF will fail to start."
+  elif (($1 < need_mem + RUNWAY_MEM)); then
+    warn "Models fit, but recommend about $RUNWAY_MEM GB more memory for workloads: $need_mem GB + $RUNWAY_MEM GB Workload Runway = $((need_mem + RUNWAY_MEM)) GB; $1 GB available. Workloads may run out of memory."
+  fi
+  [[ -z $2 ]] || (($2 >= need_disk)) ||
+    warn "Not enough disk for the picked models: they need $need_disk GB; $2 GB free for Docker. Free up disk or pick fewer models, or the downloads will fail."
+}
 cfg_written() { [[ -f $TK/docker/config.cfg ]] && ! git -C "$TK" diff --quiet -- docker/config.cfg; }
 tk_compose() {
   # Compose prefers shell variables over .env; the toolkit's .env NO_PROXY also lists the vLLM containers.
@@ -80,6 +141,7 @@ choose() {
     for ((i = 0; i < n; i++)); do
       box='[ ]'; ((on[i])) && box='[x]'
       if ((i == cur)); then printf '\033[2K  \033[0;36m❯ %s %s\033[0m' "$box" "${opts[i]}"; else printf '\033[2K    %s %s' "$box" "${opts[i]}"; fi
+      printf ' \033[2m[%s]\033[0m' "${TIER[${opts[i]}]}"
       ((i)) && echo || echo " (default)"
     done >/dev/tty
     IFS= read -rsn1 key </dev/tty
@@ -288,9 +350,6 @@ if [[ -z $have_uv || $(printf '%s\n' "$UV_VERSION" "$have_uv" | sort -V | head -
 fi
 
 mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
-((mem_gb >= 200)) || warn "Only ${mem_gb} GB RAM; the stack is sized for about 250 GB."
-disk_gb=$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" 2>/dev/null | tail -1 | tr -dc 0-9) || true
-((${disk_gb:-999} >= 150)) || warn "Only ${disk_gb} GB free for Docker; images and models need about 150 GB."
 for u in https://huggingface.co https://registry-1.docker.io/v2/; do
   curl -4 -sS -o /dev/null --max-time 15 "$u" || die "Cannot reach $u over IPv4 (proxy? delete $TK/docker/config.cfg and re-run to answer again)."
 done
@@ -326,12 +385,23 @@ elif cfg_written && [[ $REPICK == no ]]; then
   set_picks "$(saved_models)" "config.cfg imf_models="
   ok "keeping the saved models (re-pick: $0 --models)"
 elif [[ -t 0 && -t 1 ]]; then
-  ! cfg_written || set_picks "$(saved_models)" "config.cfg imf_models="   # the menus start from the saved picks
+  if cfg_written; then   # the menus start from the saved picks; models no longer offered are dropped
+    keep=()
+    for m in $(saved_models | tr , ' '); do
+      [[ " ${OPTS[*]} " != *" $m "* ]] || keep+=("$m")
+    done
+    set_picks "$(IFS=,; echo "${keep[*]}")" "config.cfg imf_models="
+  fi
+  echo
+  echo "Throughput-oriented models prioritize processing speed and system capacity, processing more work per unit time."
+  echo "Quality-oriented models prioritize output accuracy and quality, potentially at the cost of lower throughput or higher latency."
+  echo
+  echo "*Throughput-oriented options are checked by default. Check more than one to serve several."
   while :; do
-    for i in 1 2 3 4 0; do choose "${CATS[i]}" "${OPTS[i]}" "${sel[i]}"; sel[i]=$pick; done
+    for i in 1 2 3 4 0; do echo; choose "${CATS[i]}" "${OPTS[i]}" "${sel[i]}"; sel[i]=$pick; done
     echo; for i in 1 2 3 4 0; do printf '  %-10s %s\n' "${CATS[i]}" "${sel[i]}"; done
-    read -r -p "Proceed with these models? (Y/n) " a || true
-    [[ $a =~ ^[Nn] ]] || break
+    echo; read -r -p "Proceed with these models? (Y/n) " a || true
+    [[ $a =~ ^[Nn] ]] || { echo; break; }
   done
 else
   ok "no terminal: default models (set IMF_MODELS=a,b,... to choose)"
@@ -343,8 +413,6 @@ ALL_MODELS=$(IFS=,; echo "${picks[*]}")
 MODELS=$(printf '%s\n' "${picks[@]}" | grep -vx microsoft/Florence-2-base | paste -sd,)
 FLORENCE=no; [[ " ${sel[4]} " == *" microsoft/Florence-2-base "* ]] && FLORENCE=yes
 if [[ $MODELS == *30B* ]]; then
-  [[ $MODELS == *Qwen3-30B* && $MODELS == *Qwen3-VL-30B* ]] &&
-    warn "Both 30B models picked: they need about 200 GB RAM between them."
   say "A 30B model is about 60 GB to download; the wait for models is raised to 12 h."
   [[ -n $WAIT_SET ]] || WAIT_SECS=43200
 fi
@@ -412,6 +480,11 @@ if vlm_cpus=$(sed -n 's/^VLM //p' <<<"$binding") && [[ -n $vlm_cpus ]]; then
 else
   sed -i '/FLORENCE_CPUS: "@IMF_CPUS_VLM@"/d' "$TK/docker/docker-compose.florence2.yml"
 fi
+# Before any download: the engines running now are replaced, so their memory counts as available.
+say "memory and disk for the picked models (a warning only; the install goes on):"
+mem_free=$(($(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo) + $(engines_mem)))
+disk_free=$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" 2>/dev/null | tail -1 | tr -dc 0-9) || true
+resource_check "$mem_free" "$disk_free"
 
 if ! cfg_written; then
   install -m 600 /dev/null "$TK/docker/config.cfg"
@@ -455,8 +528,8 @@ for i in "${!vllm[@]}"; do
     continue
   docker rm -f "$n" >/dev/null && say "removed $n to recreate it (port, cache or CPUs changed)"
 done
-if docker inspect agentic-florence2-base >/dev/null 2>&1 && ! port_is agentic-florence2-base 2089; then
-  docker rm -f agentic-florence2-base >/dev/null && say "removed agentic-florence2-base to recreate it on port 2089"
+if docker inspect agentic-florence2-base >/dev/null 2>&1 && ! port_is agentic-florence2-base 2099; then
+  docker rm -f agentic-florence2-base >/dev/null && say "removed agentic-florence2-base to recreate it on port 2099"
 fi
 # Caches were named by list position before the toolkit patch named them by model.
 old_caches=$(docker volume ls -q | grep -E '^docker_vllm-model-cache-[0-9]+$' | paste -sd' ' || true)
@@ -571,6 +644,14 @@ for m in ${sel[0]}; do
     http://localhost:4000/v1/chat/completions | grep -q '"choices"' || die "chat call to $m failed"
   ok "chat: $m answers"
 done
+wav=$(mktemp --suffix=.wav)   # 1 s of silence: checks the endpoint, not the transcript
+python3 -c 'import sys, wave; w = wave.open(sys.argv[1], "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(bytes(32000)); w.close()' "$wav"
+for m in ${sel[3]}; do
+  curl -fsS --max-time 300 -H "Authorization: Bearer $KEY" -F "model=$m" -F "file=@$wav" \
+    http://localhost:4000/v1/audio/transcriptions | grep -q '"text"' || { rm -f "$wav"; die "transcription call to $m failed"; }
+  ok "transcription: $m answers"
+done
+rm -f "$wav"
 
 # --- 9. MCP probe ------------------------------------------------------------------
 step "9/13 MCP probe"
@@ -712,7 +793,8 @@ added=()
 for kv in IMF_PLATFORM_PROFILE=docker IMF_DATA_SOURCE_MODE=live IMF_LITELLM_URL=http://localhost:4000 \
   "IMF_LITELLM_API_KEY=$KEY" "IMF_MCP_SEARCH_URL=http://localhost:$SEARCH_PORT" \
   "IMF_MCP_MEDIA_URL=http://localhost:$MEDIA_PORT" "IMF_MCP_CURATION_URL=http://localhost:$CURATION_PORT" \
-  "IMF_LANGFLOW_URL=$lf_url" "IMF_PGADMIN_URL=$pga_url" IMF_LANGFUSE_URL=; do
+  "IMF_LANGFLOW_URL=$lf_url" "IMF_PGADMIN_URL=$pga_url" IMF_LANGFUSE_URL= \
+  "IMF_CP_PASSWORD=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; do
   k=${kv%%=*}
   if ! grep -q "^$k=" "$CP/.env"; then
     echo "$kv" >>"$CP/.env"; added+=("$k")
@@ -724,7 +806,7 @@ if [[ $fresh == yes ]]; then ok "control-plane .env written"
 elif ((${#added[@]})); then ok "control-plane .env: added ${added[*]}"
 else ok "control-plane .env up to date; existing values kept"; fi
 (cd "$CP" && docker compose -f compose.yaml -f compose.host-network.yaml up -d --build --quiet-pull)
-wait_http http://127.0.0.1:8080/config.json
+wait_http http://127.0.0.1:8080/
 
 # --- 12. Demo UI -----------------------------------------------------------------------
 step "12/13 Demo UI"
@@ -778,7 +860,7 @@ fi
 # --- 13. Summary -----------------------------------------------------------------------
 step "13/13 Done"
 cat <<EOF
-  Control plane   http://127.0.0.1:8080
+  Control plane   http://127.0.0.1:8080      (user admin, password: IMF_CP_PASSWORD in $CP/.env)
 $( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173" )
   LiteLLM         http://localhost:4000      (UI: /ui)
   MCP search      http://127.0.0.1:$SEARCH_PORT/mcp
@@ -787,14 +869,13 @@ $( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173" )
 $( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860" )
 $( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (no login; server agentic-postgres pre-registered)" )
 $(p=2080; for i in 0 1 2 3 4; do for m in ${sel[i]}; do
-  if [[ $m == microsoft/Florence-2-base ]]; then q=2089; else q=$((p++)); fi
+  if [[ $m == microsoft/Florence-2-base ]]; then q=2099; else q=$((p++)); fi
   printf '  %-15s %s (port %s)\n' "${CATS[i]}" "$m" "$q"; done; done)
 
   Keys (not printed): LiteLLM master key in $TK/docker/.env (LITELLM_MASTER_KEY),
   copied to $MCP/.env and $CP/.env. HF token in $TK/docker/config.cfg.
 EOF
-mem=$(docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | awk '/^agentic-(vllm-|florence2)/ {
-  v = $2 + 0; if ($2 ~ /MiB/) v /= 1024; else if ($2 ~ /KiB/) v /= 1048576; s += v } END { printf "%.0f", s }')
+mem=$(engines_mem)
 weights=$(docker system df -v --format '{{json .Volumes}}' | python3 -c 'import json, sys
 units = {"kB": 1e-6, "MB": 1e-3, "GB": 1, "TB": 1e3}
 print(round(sum(float(v["Size"].rstrip("kMGTB")) * units.get(v["Size"][-2:], 1e-9)

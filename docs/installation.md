@@ -10,9 +10,12 @@ when it asks, and it prints every address at the end.
 
 ## Prerequisites
 
-- **Host:** Ubuntu with `sudo`, and an Intel Xeon CPU with AMX. The default models are sized for
-  about 250 GB RAM and 150 GB of free disk where Docker stores its data. The script warns when the
-  host has less. Larger models need more.
+- **Host:** Ubuntu with `sudo`, and an Intel Xeon CPU with AMX. The default models need about
+  88 GB RAM (120 GB with the recommended 32 GB Workload Runway) and 47 GB of free disk where Docker
+  stores its data. After the models are picked, step 4 prints a table of the memory and disk each one
+  needs against what the host has, and warns when the host has less; the install goes on anyway.
+  Memory is each model's measured need plus its KV cache (`VLLM_CPU_KVCACHE_SPACE`); a model already
+  downloaded needs no disk.
 - **Docker:** Docker Engine with Compose v2 **2.24.4 or newer**, and your user in the `docker`
   group. If Docker is missing, the script offers to install it, then asks you to log out and back
   in (or run `newgrp docker`) and run it again.
@@ -43,8 +46,18 @@ On the first run the script asks for:
 - the proxy;
 - a Hugging Face token (Enter skips);
 - the models, one checkbox menu per category: ↑/↓ to move, Space to check, Enter when done. Each
-  category needs at least one model, so 5 to 10 models in all. The first option is the default. When
-  a category has two, the MCP servers use the first one.
+  category needs at least one model, so 5 to 10 models in all. Each option is tagged throughput
+  (processing speed and capacity: more work per unit time) or quality (output accuracy, possibly
+  at lower throughput or higher latency); the first option, throughput, is the default.
+  When a category has more than one picked, the MCP servers use the first one.
+
+| Category | Throughput-oriented | Quality-oriented |
+|---|---|---|
+| Reasoning | `RedHatAI/Qwen3.5-9B-quantized.w8a8` | `Qwen/Qwen3-30B-A3B` |
+| Embedding | `BAAI/bge-m3` | `BAAI/bge-m3` |
+| Reranker | `BAAI/bge-reranker-base` | `BAAI/bge-reranker-v2-m3` |
+| ASR | `openai/whisper-small`, `openai/whisper-large-v3-turbo` (2-3x faster than large-v3) | `openai/whisper-large-v3` |
+| VLM | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` |
 
 Without a terminal it takes the default models. To pick models without the menu, set
 `IMF_MODELS=<model>,<model>` for the categories you want to change.
@@ -150,8 +163,8 @@ The script prints the CPUs of each engine, for example on the whole host above:
   in the set: with `IMF_CPUS=0-95,128-223` on the host above, `VLM 64-95,128-175`.
 - **The CPUs no engine gets are left to the rest of the stack:** the second threads of the other nodes (128-191 on
   the whole host above), and the CPUs outside the set.
-- **Two models picked in one category share its CPUs:** both reasoning models, both embedders, or Florence-2 and
-  Qwen3-VL.
+- **Two models picked in one category share its CPUs:** both reasoning models, several ASR models, or
+  Florence-2 and Qwen3-VL.
 - **Florence-2 captions on one worker process per 4 of its CPUs,** at most one per 2 GB of its 32 GB memory limit,
   so at most 15 (`plugins/florence2/pool.py`). The script gives it its CPUs as `FLORENCE_CPUS`.
 - **When the set cannot be split,** because the reasoning model's node has fewer than 16 second threads in it (no
@@ -162,7 +175,7 @@ The script prints the CPUs of each engine, for example on the whole host above:
 
 The setting places the model engines only, which do nearly all the work. The MCP servers, Langflow, the databases
 and the UIs use little CPU and may run on any CPU: rootless Docker ignores CPU limits on containers. The setting
-does not limit memory: plan about 40 GB for the reasoning model and up to 32 GB for Florence-2.
+does not limit memory: step 4's table shows what each model needs.
 
 ## What to expect
 
@@ -177,7 +190,8 @@ does not limit memory: plan about 40 GB for the reasoning model and up to 32 GB 
   add keys it lacks and never change existing values. After editing it, apply the change with
   `docker compose -f compose.yaml -f compose.host-network.yaml up -d` in `ui/control-plane/`.
 - **When it finishes:** it prints a summary of every address, the picked models, memory and disk
-  use, and any warnings. Open the control plane at `http://127.0.0.1:8080`.
+  use, and any warnings. Open the control plane at `http://127.0.0.1:8080` and sign in as `admin`
+  with the password `IMF_CP_PASSWORD` from `ui/control-plane/.env` (generated on the first run).
 - **Healthy state:**
   - `docker ps --format 'table {{.Names}}\t{{.Status}}'` shows every service as `(healthy)`.
   - `mcp-servers-video-curation-search-schema-1` is a one-shot job, so `Exited (0)` is expected.

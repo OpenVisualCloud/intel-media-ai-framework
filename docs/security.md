@@ -28,6 +28,8 @@ on a shared host, a shared network or with real data, work through every section
 
 ## 1. Choose and prepare the host
 
+The MCP servers, Langflow and pgAdmin have **no login**; the control plane has one shared login (`admin`,
+`IMF_CP_PASSWORD` in `ui/control-plane/.env`) over plain HTTP. They trust every connection that
 The MCP servers, the control plane, and Langflow (by default) have **no login**. They trust every connection that
 reaches them on `127.0.0.1`. On the host, the only thing that separates an attacker from your data is who can run
 a process there. The threat model therefore treats every local caller of those services as trusted; this section is
@@ -154,8 +156,8 @@ ssh -L 7860:127.0.0.1:7860 <host>     # Langflow
 - Avoid forwarding the MCP ports (8000, 8765, 8766) to your workstation unless a local client needs them. The
   servers' `Host` and `Origin` checks stop a malicious web page from reaching them through DNS rebinding, but a
   forwarded port is still open to every local process on your workstation.
-- The control plane runs Vite's development-grade preview server (`vite preview`) over HTTP with no login. Keep it
-  bound to `127.0.0.1`.
+- The control plane runs Vite's development-grade preview server (`vite preview`) over HTTP. Its only login is
+  the control plane's own. Keep it bound to `127.0.0.1`.
 - If several people need browser access without SSH, place an **authenticating reverse proxy with TLS** (for
   example, an OIDC or SSO proxy) in front of the control plane and Langflow, on a separate host or bound to the
   internal network only, and keep both services on loopback.
@@ -355,9 +357,9 @@ them up together with the secret files, and **encrypt the backups**.
 The installer downloads container images and model weights from public sources.
 
 - **Review the models you pick.** Two models run with `trust-remote-code`, which executes Python code from the
-  model's Hugging Face repository inside the vLLM container: **`Qwen/Qwen3.5-9B`** (the default reasoning model)
-  and **`Qwen/Qwen3-VL-30B-A3B-Instruct`**. If your policy does not allow remote code, pick the alternatives in
-  the installer's menu (`./installation.sh --models`).
+  model's Hugging Face repository inside the vLLM container: **`RedHatAI/Qwen3.5-9B-quantized.w8a8`** (the default
+  reasoning model) and **`Qwen/Qwen3-VL-30B-A3B-Instruct`**. If your policy does not allow remote code, pick the
+  alternatives in the installer's menu (`./installation.sh --models`).
 - **Use internal mirrors** where your organisation has them: a registry mirror for container images, and an
   approved mirror or pre-downloaded cache for model weights. Most images (including Langflow) are referenced by
   version tag and model weights by name, so a mirror is the way to make sure a re-install gets exactly what you

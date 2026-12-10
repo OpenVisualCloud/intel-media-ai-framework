@@ -109,15 +109,17 @@ index 2d299a7..7d8e44b 100755
      done
  }
 diff --git a/docker/model-configs.yaml b/docker/model-configs.yaml
-index 578798c..33ec492 100644
+index 578798c..6fb917e 100644
 --- a/docker/model-configs.yaml
 +++ b/docker/model-configs.yaml
-@@ -467,6 +467,53 @@ models:
+@@ -467,6 +467,55 @@ models:
      resources:
        memory: "128g"
        shm_size: "16g"
-+  # Intel Media AI Framework: copied from a previously working deployment. Vision-capable: also serves caption_image.
-+  "Qwen/Qwen3.5-9B":
++  # Intel Media AI Framework: copied from a previously working Qwen/Qwen3.5-9B deployment; this checkpoint is its
++  # int8 weight-and-activation build (its MTP layer ships with it). Vision-capable: also serves caption_image.
++  "RedHatAI/Qwen3.5-9B-quantized.w8a8":
++    served_name: "qwen3-5-9b-w8a8"
 +    environment:
 +      # Intel Media AI Framework: installation.sh puts in the CPUs it derives from the host (plugins/engine-cpus.sh), or drops the line.
 +      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_LLM@"
@@ -166,42 +168,16 @@ index 578798c..33ec492 100644
    "Qwen/Qwen3-Coder-30B-A3B-Instruct-Specdec":
      served_name: "qwen3-coder-30b-a3b-instruct-specdec"
      environment:
-@@ -595,10 +642,34 @@ models:
-     resources:
-       memory: "128g"
-       shm_size: "4g"
-+  # Intel Media AI Framework: 1024-dim embedding for the MCP search server (replaces bge-base).
-+  "BAAI/bge-large-en-v1.5":
-+    served_name: "bge-large-en-v1-5"
-+    litellm_mode: "embedding"
-+    environment:
-+      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_EMB@"  # Intel Media AI Framework (installation.sh)
-+      XDG_CACHE_HOME: "/tmp/.cache"
-+      TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
-+      HF_HUB_DISABLE_XET: "1"
-+      VLLM_NO_USAGE_STATS: "1"
-+      DO_NOT_TRACK: "1"
-+      USER: "vllm"
-+      LOGNAME: "vllm"
-+    command_args:
-+      - "--dtype"
-+      - "bfloat16"
-+      # Intel Media AI Framework: vLLM's CPU memory pre-check sizes off this flag, not actual usage; keep it
-+      # low so startup doesn't fail when larger models already hold most host RAM.
-+      - "--gpu-memory-utilization"
-+      - "0.2"
-+    resources:
-+      memory: "8g"
-+      shm_size: "4g"
-   "BAAI/bge-reranker-base":
+@@ -599,7 +648,7 @@ models:
      served_name: "bge-reranker-base"
      litellm_mode: "rerank"
      environment:
+-      XDG_CACHE_HOME: "/tmp/.cache"
 +      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_RR@"  # Intel Media AI Framework (installation.sh)
-       XDG_CACHE_HOME: "/tmp/.cache"
        TORCHINDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
        HF_HUB_DISABLE_XET: "1"
-@@ -609,13 +680,18 @@ models:
+       VLLM_NO_USAGE_STATS: "1"
+@@ -609,13 +658,18 @@ models:
      command_args:
        - "--dtype"
        - "bfloat16"
@@ -221,11 +197,20 @@ index 578798c..33ec492 100644
        VLLM_CPU_KVCACHE_SPACE: "10"
        VLLM_RPC_TIMEOUT: "100000"
        VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
-@@ -637,6 +713,152 @@ models:
+@@ -625,8 +679,6 @@ models:
+       HF_HUB_DISABLE_XET: "1"
+       TORCHDYNAMO_DISABLE: "1"
+       TORCH_INDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
+-      XDG_CACHE_HOME: "/tmp/.cache"
+-      HF_HOME: "/tmp/huggingface"
+       VLLM_NO_USAGE_STATS: "1"
+       DO_NOT_TRACK: "1"
+       USER: "vllm"
+@@ -637,6 +689,177 @@ models:
      resources:
        memory: "128g"
        shm_size: "8g"
-+  # Intel Media AI Framework: as bge-large-en-v1.5 (1024 dims), but weights cached in the volume, not /tmp.
++  # Intel Media AI Framework: 1024-dim embedding for the MCP search server; weights cached in the volume, not /tmp.
 +  "BAAI/bge-m3":
 +    served_name: "bge-m3"
 +    litellm_mode: "embedding"
@@ -290,8 +275,33 @@ index 578798c..33ec492 100644
 +    resources:
 +      memory: "64g"
 +      shm_size: "8g"
++  # Intel Media AI Framework: as whisper-large-v3, with 4 decoder layers instead of 32: 2-3x faster.
++  "openai/whisper-large-v3-turbo":
++    served_name: "whisper-large-v3-turbo"
++    litellm_mode: "audio_transcription"
++    environment:
++      VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_ASR@"  # Intel Media AI Framework (installation.sh)
++      VLLM_CPU_KVCACHE_SPACE: "10"
++      VLLM_RPC_TIMEOUT: "100000"
++      VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
++      VLLM_ENGINE_ITERATION_TIMEOUT_S: "120"
++      VLLM_CPU_NUM_OF_RESERVED_CPU: "0"
++      VLLM_CPU_SGL_KERNEL: "1"
++      HF_HUB_DISABLE_XET: "1"
++      TORCHDYNAMO_DISABLE: "1"
++      TORCH_INDUCTOR_CACHE_DIR: "/tmp/torchinductor_cache"
++      VLLM_NO_USAGE_STATS: "1"
++      DO_NOT_TRACK: "1"
++      USER: "vllm"
++    command_args:
++      - "--dtype"
++      - "float32"
++      - "--enforce-eager"
++    resources:
++      memory: "64g"
++      shm_size: "8g"
 +  # Intel Media AI Framework: Qwen3-30B-A3B-Instruct-2507's settings, with the model's own chat template and the hermes tool parser.
-+  # Qwen3-30B-A3B thinks by default: vLLM's qwen3 reasoning parser and thinking off by default, as for Qwen3.5-9B, keep
++  # Qwen3-30B-A3B thinks by default: vLLM's qwen3 reasoning parser and thinking off by default, as for Qwen3.5-9B w8a8, keep
 +  # its reasoning out of the answer; a request can still ask for thinking.
 +  "Qwen/Qwen3-30B-A3B":
 +    served_name: "qwen3-30b-a3b"
@@ -374,3 +384,35 @@ index 578798c..33ec492 100644
  # Default fallback configuration for unknown models
  default:
    served_name: "auto-generated" # Will be auto-generated from model ID
+diff --git a/docker/deploy.sh b/docker/deploy.sh
+index a1111c4..6b2d09c 100755
+--- a/docker/deploy.sh
++++ b/docker/deploy.sh
+@@ -737,15 +737,12 @@ print_deployment_config() {
+         echo "  Model $((i+1)): ${model}"
+         echo "    Served Name     : ${served_name}"
+         echo "    Port            : ${port}"
+-        echo "    Memory Limit    : ${memory}"
+-        echo "    KV Cache Space  : ${kvcache}"
+         echo ""
+ 
+         port=$((port + 1))
+     done
+ 
+     echo "  Total Models        : ${model_count}"
+-    echo "  Total Memory        : ~${total_memory}GB"
+     echo ""
+ 
+     # Components
+@@ -847,10 +844,7 @@ fi
+ # ---------------------------------------------------------------------------
+ print_deployment_config
+ 
+-# ---------------------------------------------------------------------------
+-# Check system resources
+-# ---------------------------------------------------------------------------
+-check_system_resources
++# Intel Media AI Framework: no check_system_resources (80 GB per model); installation.sh checks memory and disk per model.
+ 
+ # ---------------------------------------------------------------------------
+ # Confirmation prompt (unless --skip-confirmation)

@@ -62,7 +62,7 @@ IMF_DETERMINISTIC=yes expect "IMF_DETERMINISTIC=yes: refused" \
   "exit 1: [Intel Media AI Framework] ✘ IMF_DETERMINISTIC=yes: use 1 (on) or 0 (off)" saved_flag IMF_DETERMINISTIC
 
 # Step 4 on a first run: config.cfg is the toolkit's template, then save_cfg.
-MODELS=Qwen/Qwen3.5-9B,BAAI/bge-m3,BAAI/bge-reranker-v2-m3,openai/whisper-large-v3,Qwen/Qwen3-VL-30B-A3B-Instruct
+MODELS=RedHatAI/Qwen3.5-9B-quantized.w8a8,BAAI/bge-m3,BAAI/bge-reranker-v2-m3,openai/whisper-large-v3,Qwen/Qwen3-VL-30B-A3B-Instruct
 ALL_MODELS=$MODELS,microsoft/Florence-2-base no_proxy=localhost,agentic-litellm
 DETERMINISTIC=0 CALL_LOG=0
 save_cfg
@@ -79,7 +79,7 @@ save_cfg
 expect "IMF_CALL_LOG=1 is kept for a later plain run" 1 saved_flag IMF_CALL_LOG
 expect "IMF_DETERMINISTIC=1 is kept for a later plain run" 1 saved_flag IMF_DETERMINISTIC
 expect "on: the chat, Whisper and vision engines decode at temperature 0" \
-  'vllm-qwen-qwen3-5-9b {"temperature": 0}
+  'vllm-qwen3-5-9b-w8a8 {"temperature": 0}
 vllm-whisper-large-v3 {"temperature": 0}
 vllm-qwen3-vl-30b-a3b-instruct {"temperature": 0}' overrides
 expect "on: saved once, not appended again" 1 grep -c '^imf_deterministic=' "$cfg"
@@ -133,6 +133,21 @@ CURATION_CALL_LOG=1" grep 'CURATION_CALL_LOG=' "$env"
 kv_set "$env" CURATION_CALL_LOG 0
 expect "call log off: the same line, switched off" "# CURATION_CALL_LOG=1
 CURATION_CALL_LOG=0" grep 'CURATION_CALL_LOG=' "$env"
+
+# Step 4: the memory and disk table. No Docker here, so no model is downloaded yet.
+# shellcheck disable=SC2329  # resource_check calls it
+docker() { return 1; }
+picks=(Qwen/Qwen3-30B-A3B BAAI/bge-m3)
+yq -i '.models["Qwen/Qwen3-30B-A3B"].environment.VLLM_CPU_KVCACHE_SPACE = "20"' "$TK/docker/model-configs.yaml"
+rc_row() { resource_check 500 500 | sed -n "s|^  $1 *||p" | tr -s ' '; }
+expect "memory: the base plus the KV cache in model-configs.yaml" "20 GB 84 GB 62 GB" rc_row Qwen/Qwen3-30B-A3B
+# Needs 95 GB of memory (4 + 84 + 7), 127 GB with the Workload Runway, and 90 GB of disk (25 + 62 + 3).
+rc_warns() { resource_check "$1" "$2" | sed -n 's/.*⚠ \(Not enough memory\|Models fit\|Not enough disk\).*/\1/p'; }
+expect "enough of both: no warning" "" rc_warns 127 90
+expect "models fit, short of the Workload Runway" "Models fit" rc_warns 126 90
+expect "short of memory and disk: both warnings" "Not enough memory
+Not enough disk" rc_warns 94 89
+unset -f docker
 
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))
