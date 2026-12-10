@@ -1,7 +1,24 @@
 # Contributing
 
-Sign off every commit with `git commit -s`. The sign-off certifies the
-[Developer Certificate of Origin](https://developercertificate.org/).
+## Commits and sign-off
+
+Sign off every commit with `git commit -s` to certify the
+[Developer Certificate of Origin](https://developercertificate.org/). The `Signed-off-by:` trailer must match the
+commit's exact author name and email (`%an <%ae>`); another person's sign-off or a mismatched email fails the sign-off
+check. Follow Conventional Commits for commit messages (for example `feat(<scope>): ...`, `fix(<scope>): ...`,
+`docs: ...`, `test: ...`, `ci: ...`, `chore: ...`).
+
+`.github/scripts/check-sign-off.sh <base> <head>` (also run by `make -C mcp-servers/media-processing check-sign-off`)
+verifies every commit in `<base>..<head>` (requires `git >= 2.36` for `--remerge-diff`). Clean merge commits are
+skipped, while merge commits that resolve conflicts or introduce changes must be signed off by their author. To fix
+unsigned commits:
+
+- Latest commit (regular or merge): `git commit --amend -s`
+- Linear range authored solely by you with no merges: `git rebase --signoff <base>` (do not rebase over merges)
+- Earlier merge commit: redo with `git merge --signoff` (not `git merge -s`, which selects a merge strategy)
+
+Do not bypass pre-commit hooks with `--no-verify`, and never commit local or generated state (`.tools/`, `.coverity/`,
+`.env`, `enterprise-agent-toolkit/`, `.wheels/`, `.models/`, `.venv/`, or `node_modules/`).
 
 ## Lint and security checks
 
@@ -27,27 +44,37 @@ Run them from the repository root without committing:
 ./check.sh --test      # mcp-server host tests in parallel; Docker integration tests serially; needs Docker
                        # also the tests/ harness's offline self-tests, and that every uv.lock,
                        # uv-generated requirements*.txt and package-lock.json matches its source
+./check.sh --coverity  # Coverity CLI static analysis using root coverity.yaml (report in .coverity/report)
 ```
+
+Pass `TEST_WORKERS=0 ./check.sh --test` to run host suites serially.
 
 The first run installs everything under `.tools/` (git-ignored) and `~/.cache/pre-commit`. That covers uv,
 Python 3.12, the linters, trivy, per-project lint and TypeScript environments, and the git hook, so later
 `git commit`s and editors run the same checks directly from `.tools/` without installing or locking on their
 own. After pulling dependency updates, run `./check.sh` or `./check.sh --install-only` to refresh `.tools/`.
-It needs only bash, git, curl or wget and network access, and it honours the proxy variables.
+It needs only bash, git, curl or wget and network access, and it honours the proxy variables (set
+`CHECK_DOWNLOAD_TIMEOUT` in seconds, default `300`, on slow links).
 
 Only the files a change touches are checked: existing code is brought up to these rules as it is edited.
-trivy scans the whole repository, but only when a lock, requirements, Dockerfile or Compose file
-changes. Accept a trivy finding by adding its ID, with a reason, to
-`.github/linters/.trivyignore`.
+Never drop IPAS-required rules from `.github/linters/bandit.config`. trivy scans the whole repository, but only
+when a lock, requirements, Dockerfile or Compose file changes. Accept a trivy finding by adding its ID, with a
+reason and when to revisit it, to `.github/linters/.trivyignore`.
+
+Tool pin parity (`check_hook_pins` in `.github/linters/lib/tools.sh`) verifies that the `ruff`, `shellcheck-py`
+and `hadolint` versions in `.pre-commit-config.yaml` match `.github/linters/requirements-tools.in` and
+`HADOLINT_VERSION` in `.github/linters/lib/tools.sh`. Any mismatch is a warning locally and a hard error in CI.
 
 VS Code picks up the same tools and configuration from `.vscode/settings.json`. It formats Python (ruff),
 TypeScript (prettier) and Markdown (markdownlint) on save, and reports ruff, pylint, Pylance (pyright),
 oxlint, markdownlint, shellcheck and hadolint findings as you type. Run `./check.sh --install-only` once and
 install the recommended extensions (`.vscode/extensions.json`). bandit and trivy run only in the hooks.
 
-Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for the projects' `uv.lock` files
-(the three MCP servers, `plugins/florence2` and `tests`), the web UIs' `package-lock.json` files (`ui/demo`
-and `ui/control-plane`), the repository's one uv pin
+Never edit generated `requirements*.txt` files by hand: edit `pyproject.toml` (or the `.in` file under
+`.github/linters/`) and regenerate with the repository's pinned `uv` (`.tools/bin/uv`) as described at the top
+of each generated file. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for the projects'
+`uv.lock` files (the three MCP servers, `plugins/florence2` and `tests`), the web UIs' `package-lock.json` files
+(`ui/demo` and `ui/control-plane`), the repository's one uv pin
 (`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), the linters' requirements and Node.js
 tools, the pre-commit hook revisions and the GitHub Actions. It does not regenerate the projects' exported
 `requirements*.txt` files: regenerate them on the update's branch as described at the top of that file.
@@ -73,6 +100,8 @@ It needs `uv` (see the server README), and Docker for the image. The sign-off
 check compares your branch with `origin/main`; set `SIGN_OFF_BASE` to compare with another ref.
 The integration and fault layers run separately, `make test-integration` and `make test-fault`,
 and need the pinned image (`make image`) and a verified model cache (`make prepare-models`).
+Pass `CONTAINER_PYTEST_WORKERS=0` to run containerised tests serially when debugging a hang, or run a single
+test with `make test-one TEST=<pytest-node-id>`.
 
 ## End-to-end scenarios
 
@@ -101,5 +130,5 @@ A failing test names each new bug with its input. See [`mcp-servers/fuzzing/READ
 
 ## License
 
-Apache-2.0, in [`LICENSE`](LICENSE). Third-party terms for the server are in
+Apache-2.0, in [`LICENSE`](../LICENSE). Third-party terms for the server are in
 `mcp-servers/media-processing/THIRD-PARTY-PROGRAMS`.
