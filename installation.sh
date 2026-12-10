@@ -63,6 +63,8 @@ TK=$ROOT/enterprise-agent-toolkit
 TK_PATCH=$ROOT/plugins/enterprise-agentic-toolkit.patch
 MCP=$ROOT/mcp-servers
 CP=$ROOT/ui/control-plane
+# Model weights, downloaded on the host and bind-mounted into the vLLM cache volumes (step 5).
+HF_CACHE_ROOT=${IMF_HF_CACHE:-$HOME/.cache/imf-models}
 export PATH=$HOME/.local/bin:$PATH
 
 say()  { printf '\033[0;36m[Intel Media AI Framework]\033[0m %s\n' "$*"; }
@@ -72,6 +74,17 @@ warn() { printf '\033[1;33m[Intel Media AI Framework] ⚠ %s\033[0m\n' "$*"; WAR
 die()  { printf '\033[0;31m[Intel Media AI Framework] ✘\033[0m %s\n' "$*" >&2; exit 1; }
 step() { printf '\n\033[1;34m== %s ==\033[0m\n' "$*"; }
 ask()  { local a; read -r -p "$1 " a || true; [[ $a =~ ^[Yy] ]]; }
+# $1 .env file, $2 key: adds a random password unless the key has one; prints the value. Kept across runs,
+# since Langflow and pgAdmin store the first one in their volumes.
+ui_password() {
+  local v; v=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1 || true)   # no file yet: no value
+  if [[ -z $v ]]; then
+    v=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    [[ -f $1 ]] || install -m 600 /dev/null "$1"
+    sed -i "/^$2=/d" "$1" && echo "$2=$v" >>"$1"
+  fi
+  echo "$v"
+}
 
 wait_healthy() {
   local deadline=$((SECONDS + WAIT_SECS)) n
@@ -268,17 +281,20 @@ DATA_VOLUMES="docker_postgres-data docker_redis-data docker_flowise-data docker_
 MODEL_VOLUMES='^docker_(vllm-models|vllm-model-cache-.+|florence2-model-cache)$'
 # $1 yes: the model caches go too. $2 yes: no question asked.
 uninstall() {
-  local purge=$1 yes=$2 v containers=() networks=() volumes=()
+  local purge=$1 yes=$2 v containers=() networks=() volumes=() dirs=()
   command -v docker >/dev/null || die "Docker is not installed: there is nothing to uninstall"
   mapfile -t containers < <(docker ps -a --format '{{.Names}}' | grep -E "$UNINSTALL_CONTAINERS" | sort)
   for v in $UNINSTALL_NETWORKS; do docker network inspect "$v" >/dev/null 2>&1 && networks+=("$v"); done
   for v in $DATA_VOLUMES; do docker volume inspect "$v" >/dev/null 2>&1 && volumes+=("$v"); done
   [[ $purge != yes ]] || mapfile -t -O "${#volumes[@]}" volumes < <(docker volume ls -q | grep -E "$MODEL_VOLUMES" | sort)
-  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} == 0)); then ok "nothing to uninstall"; return; fi
+  # The cache volumes only point at the host download; the weights themselves are here.
+  [[ $purge != yes || ! -d $HF_CACHE_ROOT ]] || dirs=("$HF_CACHE_ROOT")
+  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} + ${#dirs[@]} == 0)); then ok "nothing to uninstall"; return; fi
   say "This removes:"
   ((${#containers[@]})) && printf '  container  %s\n' "${containers[@]}"
   ((${#networks[@]})) && printf '  network    %s\n' "${networks[@]}"
   ((${#volumes[@]})) && printf '  volume     %s\n' "${volumes[@]}"
+  ((${#dirs[@]})) && printf '  folder     %s\n' "${dirs[@]}"
   [[ $purge == yes ]] || say "The model caches stay (a reinstall does not download the models again); --purge removes them too."
   [[ $yes == yes ]] || ask "Delete all of this? The databases, Langflow flows and pgAdmin settings cannot be recovered. [y/N]" ||
     die "Uninstall cancelled; nothing removed. (Without a terminal, add --yes.)"
@@ -286,17 +302,21 @@ uninstall() {
   ((${#containers[@]} == 0)) || docker rm -f -v "${containers[@]}" >/dev/null
   ((${#networks[@]} == 0)) || docker network rm "${networks[@]}" >/dev/null
   ((${#volumes[@]} == 0)) || docker volume rm "${volumes[@]}" >/dev/null
-  ok "removed ${#containers[@]} containers, ${#networks[@]} networks and ${#volumes[@]} volumes"
+  # vLLM may write root-owned files into the bind mount.
+  ((${#dirs[@]} == 0)) || rm -rf "${dirs[@]}" 2>/dev/null || sudo rm -rf "${dirs[@]}"
+  ok "removed ${#containers[@]} containers, ${#networks[@]} networks, ${#volumes[@]} volumes and ${#dirs[@]} folders"
   say "Kept: the images (docker image prune -a frees them) and the settings and secrets in this checkout (vault.yml, config.cfg, .env files), which a reinstall reuses."
 }
 # Sourced by plugins/tests/test-installer-options.sh: the functions only.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 
-USAGE="Usage: $0 [--models | --uninstall [--purge] [--yes]]
+USAGE="Usage: $0 [--models | --uninstall [--purge] [--yes] | --help]
+  (none)       install, or update an install: asks only what is not saved yet
   --models     choose the models again
   --uninstall  remove every container, network and data volume of the install; the model caches stay
   --purge      with --uninstall: the model caches go too
-  --yes        with --uninstall: do not ask first"
+  --yes        with --uninstall: do not ask first
+  -h, --help   show this help"
 REPICK=no UNINSTALL=no PURGE=no YES=no
 for a in "$@"; do
   case $a in
@@ -304,6 +324,20 @@ for a in "$@"; do
     --uninstall) UNINSTALL=yes ;;
     --purge) PURGE=yes ;;
     --yes) YES=yes ;;
+    -h | --help)
+      cat <<EOF
+$USAGE
+
+Environment (see docs/installation.md):
+  IMF_MODELS=a,b      the models to deploy, without the menu
+  IMF_CPUS=0-63       the CPUs for the engines (saved); auto: vLLM's own placement; empty: clear
+  IMF_HF_CACHE=DIR    where the models download on the host (default ~/.cache/imf-models)
+  IMF_DETERMINISTIC=1 decode at temperature 0 (saved; 0 clears)
+  IMF_CALL_LOG=1      media-curation logs one JSON line per upstream call (saved; 0 clears)
+  WAIT_SECS=5400      how long to wait for the engines to come up
+EOF
+      exit 0
+      ;;
     *) die "$USAGE" ;;
   esac
 done
@@ -465,7 +499,7 @@ if [[ -f $CP/.env ]]; then
   ok "control-plane .env exists; Langflow: $LANGFLOW, pgAdmin: $PGADMIN"
 else
   LANGFLOW=no; ask "Install Langflow? (y/N)" && LANGFLOW=yes
-  PGADMIN=no; ask "Install pgAdmin (no login, superuser access to every database; 127.0.0.1 only)? (y/N)" && PGADMIN=yes
+  PGADMIN=no; ask "Install pgAdmin (superuser access to every database; 127.0.0.1 only)? (y/N)" && PGADMIN=yes
 fi
 
 sel=(); for o in "${OPTS[@]}"; do sel+=("${o%% *}"); done
@@ -581,6 +615,42 @@ mem_free=$(($(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo) + $(en
 disk_free=$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" 2>/dev/null | tail -1 | tr -dc 0-9) || true
 resource_check "$mem_free" "$disk_free"
 
+# Download on the host (faster than inside the containers); step 5 binds each model's cache volume to its directory.
+dl_token=$HF_TOKEN; cfg_written && dl_token=$(cfgval hugging_face_token)
+# Total size from the Hub, speed from a 10 s single-connection sample (hf_transfer is usually faster).
+HF_TOKEN=$dl_token IMF_DL_MODELS=$MODELS uv run -q --no-project --with 'huggingface_hub<1' python - <<'PY' || warn "could not estimate the download time"
+import os, time
+from huggingface_hub import HfApi, hf_hub_url
+from huggingface_hub.utils import build_hf_headers, get_session
+total, big = 0, (0, None, None)
+for m in os.environ["IMF_DL_MODELS"].split(","):
+    for s in HfApi().model_info(m, files_metadata=True).siblings:
+        total += s.size or 0
+        big = max(big, (s.size or 0, m, s.rfilename))
+r = get_session().get(hf_hub_url(big[1], big[2]), headers={**build_hf_headers(), "Range": "bytes=0-1073741823"},
+                      stream=True, timeout=30)
+r.raise_for_status()
+n, t0 = 0, time.monotonic()
+for chunk in r.iter_content(1 << 20):
+    n += len(chunk)
+    if time.monotonic() - t0 > 10:
+        break
+r.close()
+speed = n / max(time.monotonic() - t0, 1e-3)
+eta = total / speed
+print(f"  models total {total / 1e9:.1f} GB at about {speed / 1e6:.1f} MB/s: "
+      f"about {int(eta // 3600)} h {int(eta % 3600 // 60)} min if nothing is cached yet")
+PY
+for m in ${MODELS//,/ }; do
+  dir=$HF_CACHE_ROOT/${m//\//--}
+  mkdir -p "$dir"
+  say "downloading $m to $dir"
+  HF_HOME=$dir HF_TOKEN=$dl_token HF_HUB_ENABLE_HF_TRANSFER=1 \
+    uv tool run --from 'huggingface_hub[cli,hf_transfer]<1' huggingface-cli download "$m" >/dev/null ||
+    die "download of $m failed"
+done
+unset dl_token
+
 if ! cfg_written; then
   install -m 600 /dev/null "$TK/docker/config.cfg"
   cat > "$TK/docker/config.cfg" <<EOF
@@ -632,6 +702,12 @@ old_caches=$(docker volume ls -q | grep -E '^docker_vllm-model-cache-[0-9]+$' | 
 for n in agentic-langfuse-web agentic-langfuse-worker agentic-clickhouse agentic-minio; do
   docker inspect "$n" >/dev/null 2>&1 || continue
   docker rm -f "$n" >/dev/null && say "removed $n (observability is off; volumes kept)"
+done
+# Bind the vLLM model caches to the host downloads; an existing cache volume is kept as it is.
+for i in "${!vllm[@]}"; do
+  vol=docker_vllm-model-cache-${vllm[i]#agentic-vllm-}
+  docker volume inspect "$vol" >/dev/null 2>&1 ||
+    docker volume create --driver local --opt type=none --opt o=bind --opt device="$HF_CACHE_ROOT/${models[i]//\//--}" "$vol" >/dev/null
 done
 (cd "$TK/docker" && bash deploy.sh --skip-confirmation)
 # deploy.sh uses --no-recreate, which keeps an engine started with older flags (after a switch of branch, or of
@@ -793,12 +869,13 @@ ok "LiteLLM proxies the 3 MCP servers"
 # --- 10. Langflow --------------------------------------------------------------------
 step "10/13 Langflow and pgAdmin"
 if [[ $LANGFLOW == yes ]]; then
+  LF_PW=$(ui_password "$ROOT/ui/langflow/.env" LANGFLOW_SUPERUSER_PASSWORD)
   docker compose -f "$ROOT/ui/langflow/compose.yaml" up -d
   wait_healthy imf-langflow
   # Defaults: the MCP servers and gateway variables are set every run; the flow is imported once (users may edit it).
   LF_MCP="mcp-search=http://127.0.0.1:$SEARCH_PORT/mcp mcp-media=http://127.0.0.1:$MEDIA_PORT/mcp media-curation=http://127.0.0.1:$CURATION_PORT/mcp" \
-  LF_KEY=$KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json python3 - <<'PY'
-import gzip, json, os, urllib.error, urllib.request
+  LF_PW=$LF_PW LF_KEY=$KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json python3 - <<'PY'
+import gzip, json, os, urllib.error, urllib.parse, urllib.request
 PROJECT = "Intel Media AI Framework"
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 token = None
@@ -818,7 +895,10 @@ def call(method, path, body=None):
 def say(msg):
     print("[Intel Media AI Framework] Langflow: " + msg)
 
-token = call("GET", "/api/v1/auto_login")["access_token"]
+req = urllib.request.Request("http://127.0.0.1:7860/api/v1/login", method="POST", data=urllib.parse.urlencode(
+    {"username": "admin", "password": os.environ["LF_PW"]}).encode())
+with http.open(req, timeout=60) as r:
+    token = json.load(r)["access_token"]
 
 have = {s["name"] for s in call("GET", "/api/v2/mcp/servers")}
 for name, url in (kv.split("=", 1) for kv in os.environ["LF_MCP"].split()):
@@ -873,10 +953,13 @@ else
   ok "Langflow skipped"
 fi
 if [[ $PGADMIN == yes ]]; then
+  ui_password "$ROOT/ui/pgadmin/.env" PGADMIN_PASSWORD >/dev/null
   docker compose -f "$ROOT/ui/pgadmin/compose.yaml" up -d
   # Saved login for servers.json, kept in pgAdmin's volume (not on the host); rewritten each run from vault.yml.
+  # Server mode resolves PassFile inside the user's storage directory (email with @ as _).
   printf '127.0.0.1:5432:*:postgres:%s\n' "$(vaultval postgres_admin_password)" |
-    docker exec -i -u 0 imf-pgadmin sh -c 'umask 077 && cat > /var/lib/pgadmin/pgpass && chown 5050 /var/lib/pgadmin/pgpass'
+    docker exec -i -u 0 imf-pgadmin sh -c 'd=/var/lib/pgadmin/storage/admin_example.com && mkdir -p $d &&
+      umask 077 && cat > $d/pgpass && chown -R 5050 /var/lib/pgadmin/storage'
   wait_healthy imf-pgadmin
 else
   ok "pgAdmin skipped"
@@ -916,10 +999,10 @@ if [[ $LANGFLOW == yes ]]; then
   # The installer owns the keys below and rewrites them each run (the flow can be re-imported, a
   # Langflow reset voids the API key); any other key in .env is the user's.
   [[ -f $DEMO/.env ]] || install -m 600 "$DEMO/.env.example" "$DEMO/.env"
-  ids=$(LF_KEY=$(sed -n 's/^LANGFLOW_API_KEY=//p' "$DEMO/.env" | tail -1) \
+  ids=$(LF_PW=$LF_PW LF_KEY=$(sed -n 's/^LANGFLOW_API_KEY=//p' "$DEMO/.env" | tail -1) \
     LF_FLOW=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json") \
     python3 - <<'PY'
-import gzip, json, os, urllib.error, urllib.request
+import gzip, json, os, urllib.error, urllib.parse, urllib.request
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def call(method, path, body=None, **headers):
     req = urllib.request.Request("http://127.0.0.1:7860" + path, method=method, headers=headers,
@@ -929,7 +1012,10 @@ def call(method, path, body=None, **headers):
         raw = r.read()
     raw = gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw
     return json.loads(raw) if raw else None
-auth = {"Authorization": "Bearer " + call("GET", "/api/v1/auto_login")["access_token"]}
+req = urllib.request.Request("http://127.0.0.1:7860/api/v1/login", method="POST", data=urllib.parse.urlencode(
+    {"username": "admin", "password": os.environ["LF_PW"]}).encode())
+with http.open(req, timeout=60) as r:
+    auth = {"Authorization": "Bearer " + json.load(r)["access_token"]}
 pid = next(p["id"] for p in call("GET", "/api/v1/projects/", **auth) if p["name"] == "Intel Media AI Framework")
 flow = next(f["id"] for f in call("GET", "/api/v1/flows/?get_all=true&header_flows=true", **auth)
             if f["name"] == os.environ["LF_FLOW"] and f.get("folder_id") == pid)
@@ -951,8 +1037,9 @@ PY
     k=${kv%%=*}
     if grep -q "^$k=" "$DEMO/.env"; then sed -i "s|^$k=.*|$kv|" "$DEMO/.env"; else echo "$kv" >>"$DEMO/.env"; fi
   done
+  ui_password "$DEMO/.env" IMF_DEMO_PASSWORD >/dev/null
   (cd "$DEMO" && MEDIA_WORKSPACE_HOST_PATH=$ws docker compose up -d --build --quiet-pull)
-  wait_http http://127.0.0.1:5173/
+  wait_http http://127.0.0.1:5173/login
   ok "demo UI: flow ${ids% *}, workspace $ws"
 else
   ok "Demo UI skipped (needs Langflow)"
@@ -962,13 +1049,13 @@ fi
 step "13/13 Done"
 cat <<EOF
   Control plane   http://127.0.0.1:8080      (user admin, password: IMF_CP_PASSWORD in $CP/.env)
-$( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173" )
+$( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173      (user admin, password: IMF_DEMO_PASSWORD in $DEMO/.env)" )
   LiteLLM         http://localhost:4000      (UI: /ui)
   MCP search      http://127.0.0.1:$SEARCH_PORT/mcp
   MCP media       http://127.0.0.1:$MEDIA_PORT/mcp
   MCP curation    http://127.0.0.1:$CURATION_PORT/mcp
-$( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860" )
-$( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (no login; server agentic-postgres pre-registered)" )
+$( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860      (user admin, password: LANGFLOW_SUPERUSER_PASSWORD in $ROOT/ui/langflow/.env)" )
+$( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (user admin@example.com, password: PGADMIN_PASSWORD in $ROOT/ui/pgadmin/.env; server agentic-postgres pre-registered)" )
 $(p=2080; for i in 0 1 2 3 4; do for m in ${sel[i]}; do
   if [[ $m == microsoft/Florence-2-base ]]; then q=2099; else q=$((p++)); fi
   printf '  %-15s %s (port %s)\n' "${CATS[i]}" "$m" "$q"; done; done)

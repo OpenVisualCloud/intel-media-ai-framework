@@ -59,7 +59,7 @@ host.
 | Florence-2 server | Lightweight vision-language model | `127.0.0.1:2089` | **None** |
 | Redis | LiteLLM cache | **all interfaces**, port 6379 | Password |
 | Control plane | Web dashboard with platform status (served by Vite's dev-grade preview server); reads LiteLLM and MCP health | `127.0.0.1:8080` (host network) | **None** |
-| Langflow | Visual agent-flow builder and runtime calling MCP servers and LiteLLM; stores LiteLLM key in `langflow-data` | `127.0.0.1:7860` (host network) | **None** (auto-login by default) |
+| Langflow | Visual agent-flow builder and runtime calling MCP servers and LiteLLM; stores LiteLLM key in `langflow-data` | `127.0.0.1:7860` (host network) | Password (`admin`) |
 | Demo UI | Chat front end (served by Vite's dev-grade preview server) that runs the default Langflow flow with a server-side Langflow API key, and shows indexed frames, search hits, execution traces and LiteLLM's model list by reading PostgreSQL (read-only session), LiteLLM and the workspace (read-only mount) directly | `127.0.0.1:5173` (host network) | **None** |
 | Installer | `installation.sh` and `mcp-servers/up.sh`: fetch and patch the Enterprise Agent Toolkit, generate secrets, build and start every container | n/a (runs as you, uses `sudo`) | n/a |
 
@@ -170,8 +170,8 @@ threat model, and the corresponding system persona in a Media AI Framework deplo
 
 Why some adversaries are out of scope:
 
-- **`ADV1` as a caller of loopback services.** The MCP servers, the control plane, the Demo UI and Langflow (by
-  default) have no login and trust every connection on the host's loopback interface. Host and Origin checks stop
+- **`ADV1` as a caller of loopback services.** The MCP servers have no login and trust every
+  connection on the host's loopback interface; the UIs have one shared password each. Host and Origin checks stop
   browsers, not local processes, which can send any `Host` header and no `Origin`. Keeping untrusted processes off
   the host is the environment's job ([assumption 1](#14-environment-assumptions)). `ADV1` stays in scope for what the
   software can protect without a login: secret and data files, secrets in process arguments (`AV8`), and the
@@ -199,7 +199,7 @@ which is untrusted for files, process listings and ports. The last column shows 
 | TD1 | Shared network | Other machines on the LAN or VPC, and web pages loaded in browsers | Untrusted | Software (Host and Origin checks) and **Environment** (firewall, segmentation) |
 | TD2 | Operator | Whoever runs `installation.sh`, with `sudo` and `docker` group membership, the operator browser, and the processes running under the operator's account | Fully trusted (root-equivalent) | **Environment** (single-tenant host, account control) |
 | TD3 | External AI agent / MCP client | Agent runtimes you bring, such as IDE assistants and agent SDK applications, that call the MCP servers directly; `installation.sh` deploys none (the Langflow agent belongs to TD4) | Semi-trusted: may call tools, but its intent can be hijacked | **Environment** (agent configuration) |
-| TD4 | Management UIs | Control plane, Langflow, and Demo UI (host network namespace, loopback); Langflow also executes agent flows, which the Demo UI starts with a Langflow API key | Privileged, no login by default (Langflow auto-login) | Software (read-only proxy, SSRF allowlist, server-side keys, read-only database session) and **Environment** (loopback, SSH tunnels, Langflow login) |
+| TD4 | Management UIs | Control plane, Langflow, and Demo UI (host network namespace, loopback); Langflow also executes agent flows, which the Demo UI starts with a Langflow API key | Privileged; each has one shared login over plain HTTP | Software (read-only proxy, SSRF allowlist, server-side keys, read-only database session) and **Environment** (loopback, SSH tunnels) |
 | TD5 | MCP services (`mcp-net` + `agentic-net`) | `media-processing` (including native media parsers), `media-curation`, `video-curation-search` (all three share `mcp-servers/.env` and join `agentic-net`) | Trusted code; validates inputs from TD3 and TD4 | Software |
 | TD6 | Model serving (`agentic-net`) | LiteLLM, vLLM, Florence-2, Redis | Trusted code running third-party weights; its output is untrusted text | Software and **Environment** (firewall) |
 | TD7 | Data at rest | PostgreSQL (including persisted `AS6` model output), workspace, OpenVINO model cache, model weight volumes, `.env` files (including `ui/demo/.env`), toolkit vault, and `langflow-data` | Most sensitive | Software (file modes, DB roles) and **Environment** (host access, encryption, backups) |
@@ -253,7 +253,7 @@ control is how **you** configure the agent.
 | AS7 | Workspace (`inputs/`, `artifacts/`) | TD7 | Host directory mounted into media-processing | Path-traversal and symlink refusal (`inputs/` and `artifacts/`), exclusive artifact writes, host directory permissions (`0750`, not readable by other local UIDs), and disk-usage limits |
 | AS8 | Installation-time downloads: toolkit, container images (including Langflow), model weights, packages, installer scripts | TD0 | Every install and re-install | Toolkit commit-pin check, hash-locked wheel/package and `yq` SHA-256 verification, model SHA-256 verification (`verify-models`), and Trivy scans |
 | AS9 | Secrets on disk and in container environments (shared `mcp-servers/.env`, toolkit `.env`/`vault.yml`/`init.sql`, `ui/control-plane/.env`) | TD7 | Configuration files on disk | Mode `0600` on all secret files (including `postgres/init.sql` and `imf-proxy.conf`), with no world-readable window during install; no secrets in logs, errors, browser output, or process arguments (`/proc/<pid>/cmdline`); scoped LiteLLM virtual keys |
-| AS10 | Langflow web UI and flow runtime (`imf-langflow`) | TD4 | `127.0.0.1:7860` (host network, auto-login by default) | Loopback binding; login enabled (`LANGFLOW_AUTO_LOGIN=false`); `LANGFLOW_SSRF_ALLOWED_HOSTS` restriction; scoped LiteLLM key; restricted agent flow tool sets |
+| AS10 | Langflow web UI and flow runtime (`imf-langflow`) | TD4 | `127.0.0.1:7860` (host network, password login) | Loopback binding; login (`LANGFLOW_AUTO_LOGIN=false`); `LANGFLOW_SSRF_ALLOWED_HOSTS` restriction; scoped LiteLLM key; restricted agent flow tool sets |
 | AS11 | Demo UI (`imf-demo-ui`) and its server routes: proxy to the default flow's run, definition and traces in Langflow; frames from PostgreSQL; input video and frame images from the workspace; LiteLLM model list | TD4 | `127.0.0.1:5173` (host network, no login) | Loopback binding and Vite `Host` check; Langflow and LiteLLM keys and the PostgreSQL password kept server-side (absent from browser code); proxy limited to the configured flow; read-only PostgreSQL session; frame-name validation (no traversal) and read-only workspace mount; container hardening (non-root, read-only rootfs, no capabilities) |
 
 ## 11. Attack vectors and threats
@@ -373,9 +373,9 @@ control in [security.md](security.md).
 | The toolkit publishes vLLM (no authentication), LiteLLM and Redis on all interfaces | Anyone on the network can use the models directly, bypassing LiteLLM's key, logging and quotas | Host or network firewall |
 | The LiteLLM master key is used by every component (including Langflow and the Demo UI) | One leaked copy gives full gateway control | Restricted virtual keys; protect secret files and backups |
 | Model and OCR output is not marked as untrusted | Prompt injection through media content (captions, transcripts, OCR) | Agent tool restrictions and human approval |
-| Control plane and Demo UI serve HTTP with `vite preview` (dev-grade server) and no login | Not hardened for direct network exposure | Keep on loopback with SSH tunnels, or place behind an authenticating TLS reverse proxy |
-| Langflow ships with `LANGFLOW_AUTO_LOGIN=true` on `network_mode: host` and allows arbitrary Python components | Anyone who reaches port 7860 can run arbitrary Python with access to every loopback service and stored LiteLLM key | Keep on loopback and enable Langflow login ([security.md §5](security.md#5-langflow)) |
-| The Demo UI injects a Langflow API key into every flow run it proxies | Anyone who reaches port 5173 can run the default flow, and the MCP tools its agent holds, without logging in to Langflow, even when Langflow login is enabled | Keep on loopback with SSH tunnels; restrict the default flow's tools |
+| Control plane and Demo UI serve HTTP with `vite preview` (dev-grade server) with one shared login, no roles or rate limit | Not hardened for direct network exposure | Keep on loopback with SSH tunnels, or place behind an authenticating TLS reverse proxy |
+| Langflow runs on `network_mode: host` and allows arbitrary Python components | Anyone who signs in on port 7860 can run arbitrary Python with access to every loopback service and stored LiteLLM key | Keep on loopback; keep the Langflow password secret ([security.md §5](security.md#5-langflow)) |
+| The Demo UI injects a Langflow API key into every flow run it proxies | Anyone who signs in to the Demo UI on port 5173 can run the default flow, and the MCP tools its agent holds, without a Langflow login | Keep on loopback with SSH tunnels; restrict the default flow's tools |
 | Traffic between components is plain HTTP | Readable by anyone who can capture traffic on the Docker network | Single trusted host; TLS at your reverse proxy if exposed |
 | Nothing is deleted automatically | Traces, audits, job rows and artifacts accumulate | Retention policy and scheduled clean-up |
 | Most container images (including Langflow) use version tags, and models are not pinned to a revision | A changed upstream image or model is picked up on the next install | Internal mirror; review before re-installing |
@@ -400,8 +400,7 @@ how.
    `trust-remote-code` are accepted deliberately.
 8. **Secret files are protected**: the host disk and backups are encrypted, and the files are never copied into
    version control or shared locations.
-9. **Langflow** stays bound to loopback and runs with login enabled ([security.md §5](security.md#5-langflow)) if
-   anyone other than the host administrators can reach it, and the **Demo UI**, which has no login, is reached only
-   by the host administrators.
+9. **Langflow** and the **Demo UI** stay bound to loopback, and their passwords
+   ([security.md §5](security.md#5-langflow)) are known only to the host administrators.
 10. **A retention policy is defined** for search traces, audit records, job rows and artifacts, and the clean-up is
     scheduled.

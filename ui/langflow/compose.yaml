@@ -11,8 +11,11 @@ services:
       LANGFLOW_PORT: "7860"
       LANGFLOW_CONFIG_DIR: /app/langflow
       LANGFLOW_SAVE_DB_IN_CONFIG_DIR: "true"
-      # shortcut: no login, safe only while bound to 127.0.0.1; set LANGFLOW_SUPERUSER(_PASSWORD) + false if exposed.
-      LANGFLOW_AUTO_LOGIN: "true"
+      # Sign-in: admin / LANGFLOW_SUPERUSER_PASSWORD from .env (installation.sh writes it).
+      LANGFLOW_AUTO_LOGIN: "false"
+      LANGFLOW_SUPERUSER: admin
+      LANGFLOW_SUPERUSER_PASSWORD: ${LANGFLOW_SUPERUSER_PASSWORD:?set LANGFLOW_SUPERUSER_PASSWORD in ui/langflow/.env}
+      LANGFLOW_NEW_USER_IS_ACTIVE: "false"
       DO_NOT_TRACK: "true"
       # Langflow rewrites localhost provider URLs to host.docker.internal (else the LAN gateway) and SSRF-blocks private IPs.
       LANGFLOW_SSRF_ALLOWED_HOSTS: "localhost,127.0.0.1,host.docker.internal"

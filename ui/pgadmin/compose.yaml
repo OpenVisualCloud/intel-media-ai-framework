@@ -1,5 +1,5 @@
 # Intel Media AI Framework: pgAdmin for the toolkit's Postgres. Host network, 127.0.0.1 only, like Langflow.
-# The postgres superuser pgpass lives in the pgadmin-data volume; installation.sh writes it from the toolkit vault.yml.
+# Login required (server mode). The postgres superuser pgpass lives in the pgadmin-data volume; installation.sh writes it from the toolkit vault.yml.
 name: imf-pgadmin
 services:
   pgadmin:
@@ -9,14 +9,12 @@ services:
     environment:
       PGADMIN_LISTEN_ADDRESS: 127.0.0.1
       PGADMIN_LISTEN_PORT: "5050"
-      # shortcut: no login (desktop mode) and a saved superuser password, safe only while bound to 127.0.0.1;
-      # set True plus PGADMIN_DEFAULT_EMAIL/PASSWORD if exposed.
-      PGADMIN_CONFIG_SERVER_MODE: "False"
+      # Sign-in: admin@example.com / PGADMIN_PASSWORD from .env (installation.sh writes it).
+      PGADMIN_CONFIG_SERVER_MODE: "True"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
       PGADMIN_CONFIG_UPGRADE_CHECK_ENABLED: "False"
-      # Required by the entrypoint even in desktop mode; this is pgAdmin's built-in desktop user. Never used to log in.
-      PGADMIN_DEFAULT_EMAIL: pgadmin4@pgadmin.org
-      PGADMIN_DEFAULT_PASSWORD: unused-in-desktop-mode
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD in ui/pgadmin/.env}
     volumes:
       - pgadmin-data:/var/lib/pgadmin
       - ./servers.json:/pgadmin4/servers.json:ro

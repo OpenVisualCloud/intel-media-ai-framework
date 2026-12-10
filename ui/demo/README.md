@@ -22,7 +22,7 @@ docker compose up -d --build  # http://127.0.0.1:5173
 After editing `.env`, apply it with `docker compose up -d`.
 
 The container uses the host network: it reaches Langflow, LiteLLM and Postgres
-on the host's loopback, and listens on `127.0.0.1` only (it has no login). Reach
+on the host's loopback, and listens on `127.0.0.1` only. Sign in as `admin` with `IMF_DEMO_PASSWORD` from `.env`. Reach
 it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
 media-processing workspace read-only at `/workspace`
 (`MEDIA_WORKSPACE_HOST_PATH`, default `../../mcp-servers/media-processing/.workspace`).
@@ -41,7 +41,7 @@ nothing in it reaches browser code. See `.env.example`.
 
 | Key | Used for |
 | --- | --- |
-| `LANGFLOW_URL`, `LANGFLOW_FLOW_ID`, `LANGFLOW_API_KEY` | the chat: the flow to run, and the `x-api-key` the proxy injects |
+| `LANGFLOW_URL`, `LANGFLOW_FLOW_ID`, `LANGFLOW_API_KEY` | the chat: the default flow to run (the header's **Flow** field picks another), and the `x-api-key` the proxy injects |
 | `LITELLM_URL`, `LITELLM_API_KEY` | the Models table |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | the Frames and Curation JSON panels (read-only session) |
 | `DEMO_TENANT` | the tenant the MCP servers index under (`MEDIA_MCP_TENANT_ID`) |

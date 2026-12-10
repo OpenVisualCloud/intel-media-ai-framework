@@ -1,6 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type ProxyOptions } from "vite";
+import { demoAuthPlugin } from "./vite-demo-auth.ts";
 import { demoServerPlugin } from "./vite-demo-server.ts";
 
 // https://vite.dev/config/
@@ -10,7 +11,15 @@ export default defineConfig(({ mode }) => {
   const target = env.LANGFLOW_URL || "http://127.0.0.1:7860";
   const flowId = env.LANGFLOW_FLOW_ID ?? "";
 
-  // The API key and flow ID are injected here so they never reach browser code.
+  // The browser may pick another flow with ?flow=<ID or endpoint name>; the pattern keeps it to one path segment.
+  const routeFlow = (path: string) => {
+    const url = new URL(path, "http://proxy");
+    const picked = url.searchParams.get("flow") ?? "";
+    url.searchParams.delete("flow");
+    return { flow: /^[\w-]{1,100}$/.test(picked) ? picked : flowId, query: url.search };
+  };
+
+  // The API key is injected here so it never reaches browser code.
   const langflow = (rewrite: (path: string) => string): ProxyOptions => ({
     target,
     changeOrigin: true,
@@ -20,6 +29,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
+      // First, so every route below needs a session.
+      demoAuthPlugin(env.IMF_DEMO_PASSWORD),
       react(),
       tailwindcss(),
       demoServerPlugin({
@@ -40,10 +51,10 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         // Read-only flow definition, used to label component outputs.
-        "/langflow/flow": langflow(() => `/api/v1/flows/${flowId}`),
+        "/langflow/flow": langflow((path) => `/api/v1/flows/${routeFlow(path).flow}`),
         "/langflow/run": langflow((path) => {
-          const query = path.includes("?") ? path.slice(path.indexOf("?")) : "";
-          return `/api/v1/run/${flowId}${query === "?" ? "" : query}`;
+          const { flow, query } = routeFlow(path);
+          return `/api/v1/run/${flow}${query}`;
         }),
         // Read-only execution traces: both the list and one trace's span tree.
         "/langflow/traces": langflow((path) => path.replace("/langflow/traces", "/api/v1/monitor/traces")),

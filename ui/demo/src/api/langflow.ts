@@ -1,4 +1,5 @@
 import { splitThinkingContent } from "../thinking";
+import { withFlow } from "./flow";
 import { collectOutputs, getOutputLabels } from "./outputs";
 import { extractSearchResults, type SearchExtraction } from "./search";
 import { readNdjson } from "./stream";
@@ -24,13 +25,14 @@ export type RunFlowResult = {
 
 /**
  * The dev server proxies this path to
- * POST {LANGFLOW_URL}/api/v1/run/{LANGFLOW_FLOW_ID} and injects the API key,
+ * POST {LANGFLOW_URL}/api/v1/run/{flow} and injects the API key, where {flow}
+ * is the one picked in the header or else LANGFLOW_FLOW_ID,
  * so no credentials are present in browser code. See vite.config.ts.
  */
 const RUN_ENDPOINT = "/langflow/run";
 
 export async function runLangFlow(input: RunFlowInput, signal?: AbortSignal): Promise<RunFlowResult> {
-  const response = await fetch(RUN_ENDPOINT, {
+  const response = await fetch(withFlow(RUN_ENDPOINT), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     signal,
@@ -165,7 +167,7 @@ export async function runLangFlowStream(
   // Warm the label cache while the flow runs.
   void getOutputLabels();
 
-  const response = await fetch(`${RUN_ENDPOINT}?stream=true`, {
+  const response = await fetch(withFlow(`${RUN_ENDPOINT}?stream=true`), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

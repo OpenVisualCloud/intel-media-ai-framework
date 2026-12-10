@@ -196,11 +196,26 @@ expect "--uninstall: the install's containers, networks and data volumes; nothin
   "docker rm -f -v agentic-postgres agentic-vllm-bge-m3 imf-langflow mcp-servers-media-processing-1
 docker network rm docker_agentic-net
 docker volume rm docker_postgres-data imf-pgadmin_pgadmin-data" cat "$calls"
+# Under the installer's shell options: a missing .env gets a password, and a second call keeps it.
+# A fresh bash: set -e is ignored inside expect's "|| ...", which would hide the exit.
+ui_password_twice() {
+  bash -c 'source "$1"; ui_password "$2" K >/dev/null; a=$(cat "$2"); ui_password "$2" K >/dev/null
+    [[ $(cat "$2") == "$a" && $a == K=?* ]] && echo same' test "$here/../../installation.sh" "$1"
+}
+
+expect "ui_password creates a missing .env and keeps its password" "same" ui_password_twice "$scratch/ui.env"
+help_ok() { bash "$here/../../installation.sh" --help | sed -n 1p; }
+expect "--help prints the usage and exits 0" "Usage: $here/../../installation.sh [--models | --uninstall [--purge] [--yes] | --help]" help_ok
+HF_CACHE_ROOT=$scratch/imf-models
+mkdir -p "$HF_CACHE_ROOT/BAAI--bge-m3"
+uninstall no yes >/dev/null
+expect "--uninstall: the host model downloads stay" "yes" sh -c "[ -d '$HF_CACHE_ROOT' ] && echo yes"
 : >"$calls"
 uninstall yes yes >/dev/null
 expect "--uninstall --purge: the model caches too" \
   "docker volume rm docker_postgres-data imf-pgadmin_pgadmin-data docker_florence2-model-cache docker_vllm-model-cache-bge-m3 docker_vllm-models" \
   grep 'volume rm' "$calls"
+expect "--uninstall --purge: the host model downloads too" "gone" sh -c "[ -e '$HF_CACHE_ROOT' ] || echo gone"
 uninstall_unattended() { uninstall no no >/dev/null </dev/null; }
 uninstall_answered_y() { uninstall no no >/dev/null <<<y && grep 'volume rm' "$calls"; }
 : >"$calls"

@@ -220,13 +220,25 @@ class AgentTurn:
 class DemoUi:
     """The demo UI server: the user's path to the agent (``POST /langflow/run``, ``GET /video/info``)."""
 
-    def __init__(self, url: str, timeout_s: float = TURN_TIMEOUT_S) -> None:
+    def __init__(self, url: str, timeout_s: float = TURN_TIMEOUT_S, password: str | None = None) -> None:
         self.url = url
         self.timeout_s = timeout_s
+        self.password = password
+        self._cookie: str | None = None
+
+    def _headers(self, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+        """``extra`` plus the session cookie, signing in as admin on first use when a password is set."""
+        if self.password and self._cookie is None:
+            with http(self.url, 15.0) as client:
+                response = client.post("/login", data={"username": "admin", "password": self.password})
+            if response.status_code != 303:
+                raise RuntimeError(f"Demo UI login failed: HTTP {response.status_code}; check IMF_DEMO_PASSWORD")
+            self._cookie = response.headers["set-cookie"].split(";", 1)[0]
+        return {**(extra or {}), **({"Cookie": self._cookie} if self._cookie else {})}
 
     def video_info(self) -> dict[str, Any]:
         """``{name, sizeBytes, url}`` of the newest workspace input the UI shows."""
-        with http(self.url, 15.0) as client:
+        with http(self.url, 15.0, self._headers()) as client:
             return dict(client.get("/video/info").raise_for_status().json())
 
     def run(self, query: str, session_id: str) -> AgentTurn:
@@ -234,7 +246,7 @@ class DemoUi:
         body = {"output_type": "debug", "input_type": "chat", "input_value": query, "session_id": session_id}
         error: str | None = None
         result: Mapping[str, Any] = {}
-        with http(self.url, self.timeout_s, {"Accept": "text/event-stream"}) as client:
+        with http(self.url, self.timeout_s, self._headers({"Accept": "text/event-stream"})) as client:
             with client.stream("POST", "/langflow/run", params={"stream": "true"}, json=body) as response:
                 response.raise_for_status()
                 for event in map(_event, response.iter_lines()):

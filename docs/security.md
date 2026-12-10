@@ -28,13 +28,14 @@ on a shared host, a shared network or with real data, work through every section
 
 ## 1. Choose and prepare the host
 
-The MCP servers, Langflow and pgAdmin have **no login**; the control plane has one shared login (`admin`,
-`IMF_CP_PASSWORD` in `ui/control-plane/.env`) over plain HTTP. They trust every connection that
-The MCP servers, the control plane, and Langflow (by default) have **no login**. They trust every connection that
-reaches them on `127.0.0.1`. On the host, the only thing that separates an attacker from your data is who can run
-a process there. The threat model therefore treats every local caller of those services as trusted; this section is
-what makes that true. Processes under other UIDs are still kept away from secret files, process arguments and
-loopback ports where the stack can do so (`AV8` and `AV9` in the [threat model](threat_model.md)).
+The MCP servers have **no login**. The UIs each have one shared login over plain HTTP, with a password `installation.sh`
+generates: control plane (`admin`, `IMF_CP_PASSWORD` in `ui/control-plane/.env`), demo UI (`admin`, `IMF_DEMO_PASSWORD`
+in `ui/demo/.env`), Langflow (`admin`, `LANGFLOW_SUPERUSER_PASSWORD` in `ui/langflow/.env`) and pgAdmin
+(`admin@example.com`, `PGADMIN_PASSWORD` in `ui/pgadmin/.env`). The MCP servers trust every connection that reaches them
+on `127.0.0.1`. On the host, the only thing that separates an attacker from your data is who can run a process there.
+The threat model therefore treats every local caller of those services as trusted; this section is what makes that true.
+Processes under other UIDs are still kept away from secret files, process arguments and loopback ports where the stack
+can do so (`AV8` and `AV9` in the [threat model](threat_model.md)).
 
 - **Use a dedicated, single-tenant host.** Do not install the stack on a machine where untrusted users have
   shell accounts, or where untrusted workloads run, including other containers.
@@ -91,7 +92,7 @@ After installation, the stack listens on these ports:
 | 5432 | PostgreSQL | `127.0.0.1` | Password | None |
 | 8000, 8765, 8766 | MCP servers | `127.0.0.1` | **None** | Keep on loopback |
 | 8080 | Control plane | `127.0.0.1` | **None** | Keep on loopback |
-| 7860 | Langflow | `127.0.0.1` | **None** by default | Keep on loopback; enable login ([section 5](#5-langflow)) |
+| 7860 | Langflow | `127.0.0.1` | Password | Keep on loopback ([section 5](#5-langflow)) |
 
 Check the listeners on your host:
 
@@ -256,16 +257,15 @@ Things to know:
 
 ## 5. Langflow
 
-In its default configuration, **Langflow** (`127.0.0.1:7860`, `network_mode: host`) logs everyone in automatically
-(`LANGFLOW_AUTO_LOGIN: "true"`), holds a LiteLLM API key, and lets users run **arbitrary Python code** with access
+**Langflow** (`127.0.0.1:7860`, `network_mode: host`) has one login (`admin`, `LANGFLOW_SUPERUSER_PASSWORD` in
+`ui/langflow/.env`), holds a LiteLLM API key, and lets anyone who signs in run **arbitrary Python code** with access
 to every service on the host's loopback interface.
 
 To harden Langflow beyond single-user loopback evaluation:
 
-- **Enable Langflow's login.** In `ui/langflow/compose.yaml`, set `LANGFLOW_AUTO_LOGIN: "false"` and add
-  `LANGFLOW_SUPERUSER: ${LANGFLOW_SUPERUSER}` and `LANGFLOW_SUPERUSER_PASSWORD: ${LANGFLOW_SUPERUSER_PASSWORD}`.
-  Put the two values in `ui/langflow/.env` (mode `0600`; ignored by git), then run
-  `docker compose -f ui/langflow/compose.yaml up -d`.
+- **Langflow and pgAdmin logins are on.** Their passwords are set only when their data volumes are first
+  created; to change one later, change it in the UI as well as in `.env`. For pgAdmin, consider
+  `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "True"` and a read-only database role instead of `postgres`.
 - **Keep `LANGFLOW_SSRF_ALLOWED_HOSTS` restricted** to `localhost,127.0.0.1,host.docker.internal` (the default) so
   flows cannot target arbitrary internal network addresses.
 - **Replace the LiteLLM master key** configured in Langflow's provider settings with a scoped virtual key

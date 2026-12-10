@@ -17,7 +17,7 @@ WORKDIR /app
 # The preview server needs its dependencies (vite, the config's plugins, pg).
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY package.json vite.config.ts vite-demo-server.ts tsconfig.json tsconfig.node.json ./
+COPY package.json vite.config.ts vite-demo-auth.ts vite-demo-server.ts tsconfig.json tsconfig.node.json ./
 # Vite bundles vite.config.ts into this directory at start-up.
 RUN mkdir -p node_modules/.vite-temp && chown node:node node_modules/.vite-temp
 
@@ -26,6 +26,6 @@ ENV WORKSPACE_DIR=/workspace
 EXPOSE 5173
 # -Y off: BusyBox wget ignores no_proxy, so a proxy from ~/.docker/config.json would catch this loopback probe.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s \
-  CMD ["sh", "-c", "wget -Y off -q -O /dev/null \"http://127.0.0.1:${DEMO_LISTEN_PORT:-5173}/\" || exit 1"]
+  CMD ["sh", "-c", "wget -Y off -q -O /dev/null \"http://127.0.0.1:${DEMO_LISTEN_PORT:-5173}/login\" || exit 1"]
 
 CMD ["sh", "-c", "exec node_modules/.bin/vite preview --host \"${DEMO_LISTEN_HOST:-127.0.0.1}\" --port \"${DEMO_LISTEN_PORT:-5173}\" --strictPort"]

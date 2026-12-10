@@ -229,4 +229,4 @@ def langflow_fixture(stack: Stack) -> Langflow:
 
 @pytest.fixture(scope="session", name="agent")
 def agent_fixture(stack: Stack) -> DemoUi:
-    return DemoUi(stack.require("demo-ui").url)
+    return DemoUi(stack.require("demo-ui").url, password=stack.config.demo_password)

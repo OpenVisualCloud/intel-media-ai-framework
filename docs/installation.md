@@ -41,6 +41,8 @@ git checkout <branch>    # only to test a branch that is not merged yet
 ./installation.sh
 ```
 
+`./installation.sh --help` lists the options and environment variables.
+
 On the first run the script asks for:
 
 - the proxy;
@@ -271,7 +273,8 @@ It removes the install from whichever checkout made it. Docker resources are mat
   (`imf-pgadmin_pgadmin-data`) and the toolkit's unused `docker_flowise-data`, `docker_clickhouse-data` and
   `docker_minio-data`. **None of this can be recovered.**
 - **Model caches, only with `--purge`:** `docker_vllm-model-cache-*`, `docker_vllm-models` and
-  `docker_florence2-model-cache`. Without `--purge` they stay, so a reinstall does not download the models again.
+  `docker_florence2-model-cache`, and the host folder the models download to (`$IMF_HF_CACHE`, default
+  `~/.cache/imf-models`). Without `--purge` they stay, so a reinstall does not download the models again.
 
 It keeps:
 

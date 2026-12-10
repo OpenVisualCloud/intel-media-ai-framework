@@ -5,7 +5,7 @@
 # Configuration comes from .env (copy .env.example). installation.sh does both.
 #
 # Host network: the demo reaches Langflow, LiteLLM and Postgres on the host's
-# loopback, and listens on 127.0.0.1 only, since it has no login.
+# loopback, and listens on 127.0.0.1 only (sign-in: admin / IMF_DEMO_PASSWORD).
 name: imf-demo-ui
 
 services:

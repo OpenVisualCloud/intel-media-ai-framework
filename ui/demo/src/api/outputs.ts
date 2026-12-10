@@ -1,4 +1,5 @@
 import type { AgentStep } from "../types/demo";
+import { getFlowId, withFlow } from "./flow";
 
 /**
  * Labels for every component output declared by the flow.
@@ -17,15 +18,16 @@ export type OutputLabels = {
 
 const FLOW_ENDPOINT = "/langflow/flow";
 
-let cache: Promise<OutputLabels> | null = null;
+let cache: { flowId: string; labels: Promise<OutputLabels> } | null = null;
 
 export function getOutputLabels(): Promise<OutputLabels> {
-  cache ??= fetchOutputLabels().catch(() => emptyLabels());
-  return cache;
+  const flowId = getFlowId();
+  if (cache?.flowId !== flowId) cache = { flowId, labels: fetchOutputLabels().catch(() => emptyLabels()) };
+  return cache.labels;
 }
 
 async function fetchOutputLabels(): Promise<OutputLabels> {
-  const response = await fetch(FLOW_ENDPOINT);
+  const response = await fetch(withFlow(FLOW_ENDPOINT));
   if (!response.ok) return emptyLabels();
   return parseFlowLabels(await response.json());
 }

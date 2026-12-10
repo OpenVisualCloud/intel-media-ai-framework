@@ -55,7 +55,7 @@ SERVICES: Mapping[str, _Spec] = {
     "control-plane": _Spec(CONTROL_PLANE_ENV, "IMF_CP_PORT", 8080, "/"),
     # Langflow runs on the host network at a fixed port; ui/demo/.env records its full URL instead.
     "langflow": _Spec(DEMO_ENV, "", 7860, "/health"),
-    "demo-ui": _Spec(DEMO_ENV, "DEMO_PORT", 5173, "/video/info"),
+    "demo-ui": _Spec(DEMO_ENV, "DEMO_PORT", 5173, "/login"),
 }
 
 
@@ -88,6 +88,7 @@ class StackConfig:
     services: Mapping[str, Service]
     workspace_inputs: Path
     langflow_api_key: str | None
+    demo_password: str | None
     agent_tenant: str
     secrets: tuple[str, ...]
 
@@ -131,6 +132,7 @@ class StackConfig:
             services=services,
             workspace_inputs=workspace_root / "inputs",
             langflow_api_key=env.get("MAIF_LANGFLOW_API_KEY") or files[DEMO_ENV].get("LANGFLOW_API_KEY") or None,
+            demo_password=files[DEMO_ENV].get("IMF_DEMO_PASSWORD") or None,
             agent_tenant=files[DEMO_ENV].get("DEMO_TENANT") or "local",
             secrets=secrets,
         )
