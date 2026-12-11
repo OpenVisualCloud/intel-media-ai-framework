@@ -58,9 +58,6 @@
 <text x="170" y="285" class="nt" text-anchor="middle">Container registries</text>
 <rect x="38" y="310" width="264" height="44" rx="6" class="comp"/>
 <text x="170" y="339" class="nt" text-anchor="middle">GitHub</text>
-<rect x="20" y="402" width="300" height="64" rx="26" class="actor"/>
-<text x="170" y="429" class="nt" text-anchor="middle">ADV6 Malicious</text>
-<text x="170" y="453" class="nt" text-anchor="middle">Employee</text>
 <rect x="20" y="490" width="300" height="86" rx="26" class="actor"/>
 <text x="170" y="517" class="nt" text-anchor="middle">ADV5 Network</text>
 <text x="170" y="540" class="nt" text-anchor="middle">Adversary</text>
@@ -250,7 +247,6 @@
 <text x="1525" y="555" class="fl" text-anchor="middle">embed / rerank</text>
 <text x="1275" y="824" class="fl" text-anchor="middle">OpenAI HTTP</text>
 <text x="1602" y="807" class="fl" text-anchor="middle">OpenAI HTTP</text>
-<path d="M170,402 L170,374" class="atk" marker-end="url(#ar)"/>
 <path d="M456,216 L324,216" class="atk" marker-end="url(#ar)"/>
 <path d="M320,533 L356,533 L356,296 L1620,296 L1620,242" class="atk" marker-end="url(#ar)"/>
 <path d="M1180,296 L1180,242" class="atk" marker-end="url(#ar)"/>
@@ -263,7 +259,6 @@
 <path d="M840,496 L840,642 L768,642 L768,940 L748,940" class="atk" marker-end="url(#ar)"/>
 <path d="M1060,238 L1060,378 L1292,378 L1292,394" class="atk" marker-end="url(#ar)"/>
 <path d="M302,960 L452,960" class="atk" marker-end="url(#ar)"/>
-<text x="186" y="394" class="al" text-anchor="start">compromise</text>
 <text x="388" y="204" class="al" text-anchor="middle">AV7</text>
 <text x="596" y="286" class="al" text-anchor="middle">AV1 DNS rebinding</text>
 <text x="1710" y="286" class="al" text-anchor="middle">AV1, AV5</text>

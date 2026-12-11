@@ -812,7 +812,6 @@ THREAT_EXT_SHAPES: tuple[Shape, ...] = (
     Shape(Box(38, 202, 264, 44), ("Hugging Face",), "comp"),
     Shape(Box(38, 256, 264, 44), ("Container registries",), "comp"),
     Shape(Box(38, 310, 264, 44), ("GitHub",), "comp"),
-    Shape(Box(20, 402, 300, 64), ("ADV6 Malicious", "Employee"), "actor", (), 0.0, 2, 24.0),
     Shape(Box(20, 490, 300, 86), ("ADV5 Network", "Adversary", "TD1 browser / LAN"), "actor", (), 0.0, 2, 23.0),
     Shape(Box(38, 668, 264, 68), ("Video & audio", "files"), "comp", (), 0.0, 2, 24.0),
     Shape(Box(20, 788, 300, 72), ("ADV2 / ADV3", "Media & ML"), "actor", (), 0.0, 2, 24.0),
@@ -821,8 +820,6 @@ THREAT_EXT_SHAPES: tuple[Shape, ...] = (
 
 # Attack paths strictly in Initiator -> Destination direction (Red, dashed .atk)
 THREAT_ATTACKS: tuple[FlowSpec, ...] = (
-    # ADV6 -> TD0 (compromises upstream supplier)
-    FlowSpec(((170, 402), (170, 374)), "atk", True),
     # Installer -> TD0 (AV7: installer initiates download from compromised upstream)
     FlowSpec(((THREAT_OX + 36, HOST_Y + 196), (324, HOST_Y + 196)), "atk", True),
     # ADV5 (malicious web page / DNS rebinding) -> Langflow, Demo UI, Control Plane & MCP Services (AV1, AV5)
@@ -843,7 +840,6 @@ THREAT_ATTACKS: tuple[FlowSpec, ...] = (
 )
 
 THREAT_ATTACK_LABELS: tuple[Label, ...] = (
-    Label(Pt(186, 394), "compromise", "al", "start"),
     Label(Pt(388, HOST_Y + 184), "AV7", "al"),
     Label(Pt(596, HOST_Y + 266), "AV1 DNS rebinding", "al"),
     Label(Pt(THREAT_OX + 1290, HOST_Y + 266), "AV1, AV5", "al"),
