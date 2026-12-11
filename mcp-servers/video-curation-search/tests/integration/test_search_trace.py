@@ -14,12 +14,11 @@ from contextlib import asynccontextmanager
 
 import psycopg
 import pytest
-
 import vectors
 from media_payloads import caption_of, frame, frame_bundle, source
-from search import config
+
+from search import config, search_server
 from search import search as search_module
-from search import search_server
 
 
 def _digest(label: str) -> str:
@@ -32,13 +31,13 @@ def handlers(conn, monkeypatch):
     async def on_test_connection(timeout=None):
         yield conn
 
-    async def fake_embed(text, is_query=False):
+    async def fake_embed(text, profile, is_query=False):
         return vectors.constant()
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
-    async def passthrough(query_text, candidates, trace=None):
+    async def passthrough(query_text, candidates, trace=None, model=None):
         return candidates
 
     monkeypatch.setattr(search_server.db, "acquire", on_test_connection)
@@ -54,7 +53,9 @@ _FRAME_NS = 33_366_667
 def _frame(source_id: str, frame_id: str, seconds: int, caption: str):
     sampled = frame(frame_id, seconds * 1_000_000_000, duration_ns=_FRAME_NS)
     return frame_bundle(
-        sampled, caption_of(sampled["artifact"], caption), source_block=source(source_id),
+        sampled,
+        caption_of(sampled["artifact"], caption),
+        source_block=source(source_id),
     )
 
 
@@ -78,11 +79,16 @@ async def test_the_trace_names_each_returned_moment_as_search_returned_it(conn, 
     public_id, internal_id = _digest("trace pairs public"), _digest("trace pairs internal")
     await _index(handlers, tenant, _frame(public_id, "frm_tp_car", 0, "A red car"))
     await _index(
-        handlers, tenant, _frame(internal_id, "frm_tp_bus", 0, "A red bus"), classification="internal",
+        handlers,
+        tenant,
+        _frame(internal_id, "frm_tp_bus", 0, "A red bus"),
+        classification="internal",
     )
 
     result = await handlers.search(
-        query="red car", tenant=tenant, allowed_classifications=["public", "internal"],
+        query="red car",
+        tenant=tenant,
+        allowed_classifications=["public", "internal"],
     )
 
     (trace,) = await _traces(conn, tenant)
@@ -97,8 +103,10 @@ async def test_the_trace_names_each_returned_moment_as_search_returned_it(conn, 
         assert entry["rerank_score"] is None
         assert entry["duplicate_count"] == 1
     assert trace["policy_decisions"] == {
-        "tenant": tenant, "allowed_classifications": ["public", "internal"],
-        "admitted_by": "caller", "reranker_outcome": None,
+        "tenant": tenant,
+        "allowed_classifications": ["public", "internal"],
+        "admitted_by": "caller",
+        "reranker_outcome": None,
     }
     assert trace["models"]["embedding"]["vector_namespace"] == config.vector_namespace()
     assert trace["models"]["reranker"]["model"] == config.RERANK_MODEL
@@ -107,7 +115,8 @@ async def test_the_trace_names_each_returned_moment_as_search_returned_it(conn, 
 async def test_the_trace_counts_what_each_leg_and_phase_produced(conn, handlers):
     tenant, source_id = "trace-counts", _digest("trace counts")
     await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         _frame(source_id, "frm_tc_car", 0, "A red car"),
         _frame(source_id, "frm_tc_bike", 1, "A blue bicycle"),
         _frame(source_id, "frm_tc_bus", 2, "A red bus"),
@@ -118,19 +127,32 @@ async def test_the_trace_counts_what_each_leg_and_phase_produced(conn, handlers)
 
     hybrid, dense = (trace["candidate_counts"] for trace in await _traces(conn, tenant))
     assert hybrid == {
-        "pool_size": 30, "per_leg_requested": 150, "dense": 3, "sparse": 2, "fused": 3,
-        "after_collapse": 3, "returned": 2, "effective_ef_search": 150,
+        "pool_size": 30,
+        "per_leg_requested": 150,
+        "dense": 3,
+        "sparse": 2,
+        "fused": 3,
+        "after_collapse": 3,
+        "returned": 2,
+        "effective_ef_search": 150,
     }
     assert dense == {
-        "pool_size": 30, "per_leg_requested": 30, "dense": 3, "sparse": None, "fused": None,
-        "after_collapse": 3, "returned": 2, "effective_ef_search": 40,
+        "pool_size": 30,
+        "per_leg_requested": 30,
+        "dense": 3,
+        "sparse": None,
+        "fused": None,
+        "after_collapse": 3,
+        "returned": 2,
+        "effective_ef_search": 40,
     }
 
 
 async def test_collapsed_frames_are_counted_on_their_representative(conn, handlers):
     tenant, source_id = "trace-collapse", _digest("trace collapse")
     await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         _frame(source_id, "frm_tl_0", 0, "A red car parked"),
         _frame(source_id, "frm_tl_1", 1, "A red car parked"),
         _frame(source_id, "frm_tl_5", 5, "A blue bicycle"),
@@ -145,7 +167,8 @@ async def test_collapsed_frames_are_counted_on_their_representative(conn, handle
 
 
 async def test_an_asset_search_that_found_nothing_records_whether_another_tenant_holds_it(
-    conn, handlers,
+    conn,
+    handlers,
 ):
     """The caller only ever sees an empty list; the note stays in the trace."""
     owner, other = "trace-owner", "trace-other"
@@ -160,7 +183,9 @@ async def test_an_asset_search_that_found_nothing_records_whether_another_tenant
     assert (elsewhere.chunks, nowhere.chunks, unnarrowed.chunks) == ([], [], [])
     assert len(found.chunks) == 1
     assert [trace["exists_in_other_tenant"] for trace in await _traces(conn, other)] == [
-        True, False, None,
+        True,
+        False,
+        None,
     ]
     assert [trace["exists_in_other_tenant"] for trace in await _traces(conn, owner)] == [None]
 
@@ -176,7 +201,10 @@ async def test_a_jobs_traces_are_found_within_its_tenant_only(conn, handlers):
 
 
 _VALID_TRACE = {
-    "normalized_spec": "{}", "candidate_counts": "{}", "results": "[]", "models": "{}",
+    "normalized_spec": "{}",
+    "candidate_counts": "{}",
+    "results": "[]",
+    "models": "{}",
     "policy_decisions": "{}",
 }
 
@@ -198,8 +226,11 @@ async def test_a_well_formed_trace_row_is_accepted(conn):
 @pytest.mark.parametrize(
     ("column", "value"),
     [
-        ("normalized_spec", "[]"), ("candidate_counts", "[]"), ("results", "{}"),
-        ("models", "[]"), ("policy_decisions", "[]"),
+        ("normalized_spec", "[]"),
+        ("candidate_counts", "[]"),
+        ("results", "{}"),
+        ("models", "[]"),
+        ("policy_decisions", "[]"),
     ],
 )
 async def test_a_trace_column_outside_its_shape_is_refused(conn, column, value):

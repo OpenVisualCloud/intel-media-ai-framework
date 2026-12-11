@@ -20,13 +20,14 @@ import json
 
 import httpx
 import pytest
-
 import vectors
-from search import config, embeddings, search_server
-from search.trace import RecordNotWritten
 from fakes import FakeConnection, FakeGateway, fake_acquire, handler
 
-CREATE_EMBEDDING = handler(search_server.create_text_embedding)
+from search import config, embeddings, search_server
+from search.profiles import default_embedding_profile
+from search.trace import RecordNotWritten
+
+create_embedding_tool = handler(search_server.create_text_embedding)
 
 VECTOR = vectors.constant()
 
@@ -34,6 +35,7 @@ VECTOR = vectors.constant()
 @pytest.fixture(autouse=True)
 def audits(monkeypatch):
     """Record the audit each call writes, on a fake connection; set `error` to refuse it."""
+
     class Recorded(list):
         error = None
 
@@ -71,7 +73,7 @@ def test_the_vector_travels_with_the_model_that_produced_it(gateway):
     rather than something a caller has to remember."""
     gateway()
 
-    result = asyncio.run(CREATE_EMBEDDING(text="a framed painting on a wall", include_vector=True))
+    result = asyncio.run(create_embedding_tool(text="a framed painting on a wall", include_vector=True))
 
     assert result.embedding == VECTOR
     assert result.model == config.EMBEDDING_MODEL
@@ -84,7 +86,7 @@ def test_the_report_arrives_without_the_numbers_unless_they_were_asked_for(gatew
     off them, so they are opt-in: the default answer is the same diagnosis at a fraction of its size."""
     gateway()
 
-    result = asyncio.run(CREATE_EMBEDDING(text="a framed painting on a wall"))
+    result = asyncio.run(create_embedding_tool(text="a framed painting on a wall"))
 
     assert result.embedding is None
     assert result.dim == len(VECTOR)
@@ -98,16 +100,17 @@ def test_the_dimension_is_reported_the_same_way_whether_the_vector_travels_or_no
     count it."""
     gateway()
 
-    omitted = asyncio.run(CREATE_EMBEDDING(text="a framed painting"))
-    included = asyncio.run(CREATE_EMBEDDING(text="a framed painting", include_vector=True))
+    omitted = asyncio.run(create_embedding_tool(text="a framed painting"))
+    included = asyncio.run(create_embedding_tool(text="a framed painting", include_vector=True))
 
+    assert included.embedding is not None
     assert omitted.dim == included.dim == len(included.embedding)
 
 
 def test_a_normal_length_text_is_sent_whole_and_not_reported_as_truncated(gateway):
     fake = gateway()
 
-    result = asyncio.run(CREATE_EMBEDDING(text="a short piece of text"))
+    result = asyncio.run(create_embedding_tool(text="a short piece of text"))
 
     assert result.truncated is False
     assert len(fake.requests) == 1
@@ -116,18 +119,27 @@ def test_a_normal_length_text_is_sent_whole_and_not_reported_as_truncated(gatewa
 def test_an_oversized_text_is_shortened_to_the_gateways_own_real_limit_and_reported_as_truncated(monkeypatch):
     """The limit is discovered from the gateway's own rejection, not guessed up front - the second,
     successful attempt is what actually reached the model, and it is shorter than the first."""
-    fake = FakeGateway(responses=[
-        (400, {"error": {"message": (
-            "This model's maximum context length is 512 tokens. However, you requested 0 output "
-            "tokens and your prompt contains at least 700 input tokens, for a total of at least "
-            "700 tokens."
-        )}}),
-        (200, {"data": [{"index": 0, "embedding": VECTOR}]}),
-    ])
+    fake = FakeGateway(
+        responses=[
+            (
+                400,
+                {
+                    "error": {
+                        "message": (
+                            "This model's maximum context length is 512 tokens. However, you requested 0 output "
+                            "tokens and your prompt contains at least 700 input tokens, for a total of at least "
+                            "700 tokens."
+                        )
+                    }
+                },
+            ),
+            (200, {"data": [{"index": 0, "embedding": VECTOR}]}),
+        ]
+    )
     monkeypatch.setattr(embeddings.httpx, "AsyncClient", fake)
     long_text = " ".join(f"word{i}" for i in range(700))
 
-    result = asyncio.run(CREATE_EMBEDDING(text=long_text))
+    result = asyncio.run(create_embedding_tool(text=long_text))
 
     assert result.truncated is True
     assert len(fake.requests) == 2
@@ -140,14 +152,16 @@ def test_an_oversized_text_is_shortened_to_the_gateways_own_real_limit_and_repor
 def test_an_unrecognized_rejection_falls_back_to_the_static_word_limit(monkeypatch):
     """A 400 whose body doesn't match the known pattern (a different gateway/backend's own wording)
     still degrades to something embeddable instead of an unbounded retry or an opaque failure."""
-    fake = FakeGateway(responses=[
-        (400, {"error": {"message": "input too long"}}),
-        (200, {"data": [{"index": 0, "embedding": VECTOR}]}),
-    ])
+    fake = FakeGateway(
+        responses=[
+            (400, {"error": {"message": "input too long"}}),
+            (200, {"data": [{"index": 0, "embedding": VECTOR}]}),
+        ]
+    )
     monkeypatch.setattr(embeddings.httpx, "AsyncClient", fake)
     long_text = " ".join(f"word{i}" for i in range(400))
 
-    result = asyncio.run(CREATE_EMBEDDING(text=long_text))
+    result = asyncio.run(create_embedding_tool(text=long_text))
 
     assert result.truncated is True
     assert len(fake.requests[1]["json"]["input"].split()) == 350
@@ -158,7 +172,7 @@ def test_the_embedding_request_names_the_model_and_carries_the_key(gateway, monk
     monkeypatch.setattr(config, "LITELLM_BASE_URL", "http://gateway.example/")
     monkeypatch.setattr(config, "LITELLM_API_KEY", "sk-test")
 
-    asyncio.run(embeddings.generate_embedding("a framed painting"))
+    asyncio.run(embeddings.generate_embedding("a framed painting", default_embedding_profile()))
 
     request = fake.request
     # The trailing slash on the configured base URL must not produce a double slash in the path.
@@ -171,12 +185,10 @@ def test_the_embedding_request_names_the_model_and_carries_the_key(gateway, monk
 def test_an_unreachable_embedding_service_raises_rather_than_returning_nothing(monkeypatch):
     """The one failure this server does not degrade: an empty result would be indistinguishable from
     "nothing matched", so search's contract promises an error instead."""
-    monkeypatch.setattr(
-        embeddings.httpx, "AsyncClient", FakeGateway(error=httpx.ConnectError("no route to host"))
-    )
+    monkeypatch.setattr(embeddings.httpx, "AsyncClient", FakeGateway(error=httpx.ConnectError("no route to host")))
 
     with pytest.raises(httpx.HTTPError):
-        asyncio.run(embeddings.generate_embedding("a framed painting"))
+        asyncio.run(embeddings.generate_embedding("a framed painting", default_embedding_profile()))
 
 
 def test_query_embeddings_carry_bge_prefix_for_bge_models(gateway, monkeypatch):
@@ -184,7 +196,7 @@ def test_query_embeddings_carry_bge_prefix_for_bge_models(gateway, monkeypatch):
     fake = gateway()
     monkeypatch.setattr(config, "EMBEDDING_MODEL", "BAAI/bge-base-en-v1.5")
 
-    asyncio.run(embeddings.generate_embedding("a painting", is_query=True))
+    asyncio.run(embeddings.generate_embedding("a painting", default_embedding_profile(), is_query=True))
 
     assert fake.request["json"]["input"].startswith("Represent this sentence for searching relevant passages: ")
     assert "a painting" in fake.request["json"]["input"]
@@ -195,7 +207,7 @@ def test_query_embeddings_omit_prefix_for_non_bge_models(gateway, monkeypatch):
     fake = gateway()
     monkeypatch.setattr(config, "EMBEDDING_MODEL", "openai/text-embedding-3-small")
 
-    asyncio.run(embeddings.generate_embedding("a painting", is_query=True))
+    asyncio.run(embeddings.generate_embedding("a painting", default_embedding_profile(), is_query=True))
 
     assert fake.request["json"]["input"] == "a painting"
 
@@ -205,7 +217,7 @@ def test_passage_embeddings_never_carry_prefix(gateway, monkeypatch):
     fake = gateway()
     monkeypatch.setattr(config, "EMBEDDING_MODEL", "BAAI/bge-base-en-v1.5")
 
-    asyncio.run(embeddings.generate_embedding("a painting", is_query=False))
+    asyncio.run(embeddings.generate_embedding("a painting", default_embedding_profile(), is_query=False))
 
     assert fake.request["json"]["input"] == "a painting"
 
@@ -217,7 +229,7 @@ def test_a_new_model_family_gets_its_prefix_from_the_table_alone(gateway, monkey
     monkeypatch.setattr(config, "EMBEDDING_MODEL", "intfloat/e5-large-v2")
     monkeypatch.setattr(config, "EMBEDDING_QUERY_PREFIXES", {"intfloat/e5-": "query: "})
 
-    asyncio.run(embeddings.generate_embedding("a painting", is_query=True))
+    asyncio.run(embeddings.generate_embedding("a painting", default_embedding_profile(), is_query=True))
 
     assert fake.request["json"]["input"] == "query: a painting"
 
@@ -226,24 +238,31 @@ def test_every_call_is_audited_as_a_model_call_with_a_digest_of_its_text(gateway
     gateway()
     text = "a framed painting on a wall"
 
-    result = asyncio.run(CREATE_EMBEDDING(text=text, job_id="job-embed", tenant="acme"))
+    result = asyncio.run(create_embedding_tool(text=text, job_id="job-embed", tenant="acme"))
 
     (audit,) = audits
     assert audit == {
-        "tool": "create_text_embedding", "tenant": "acme", "job_id": "job-embed", "source_id": None,
+        "tool": "create_text_embedding",
+        "tenant": "acme",
+        "job_id": "job-embed",
+        "source_id": None,
         "request": {
-            "text_sha256": hashlib.sha256(text.encode()).hexdigest(), "text_length": len(text),
-            "include_vector": False, "model": config.EMBEDDING_MODEL, "dim": result.dim,
+            "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
+            "text_length": len(text),
+            "include_vector": False,
+            "model": config.EMBEDDING_MODEL,
+            "dim": result.dim,
             "truncated": False,
         },
-        "exposed": [], "found": True,
+        "exposed": [],
+        "found": True,
     }
 
 
 def test_the_audit_never_keeps_the_text_itself(gateway, audits):
     gateway()
 
-    asyncio.run(CREATE_EMBEDDING(text="the quarterly figures nobody may see"))
+    asyncio.run(create_embedding_tool(text="the quarterly figures nobody may see"))
 
     assert "quarterly" not in json.dumps(audits[0])
 
@@ -252,7 +271,7 @@ def test_an_omitted_tenant_is_audited_under_the_deployment_default(gateway, audi
     gateway()
     monkeypatch.setattr(config, "DEFAULT_TENANT", "deployment-tenant")
 
-    asyncio.run(CREATE_EMBEDDING(text="a framed painting"))
+    asyncio.run(create_embedding_tool(text="a framed painting"))
 
     assert (audits[0]["tenant"], audits[0]["job_id"]) == ("deployment-tenant", None)
 
@@ -262,15 +281,17 @@ def test_an_embedding_whose_audit_cannot_be_written_is_withheld(gateway, audits)
     audits.refuse(RuntimeError("database refused the row"))
 
     with pytest.raises(RecordNotWritten, match="create_text_embedding could not record its audit"):
-        asyncio.run(CREATE_EMBEDDING(text="a framed painting", include_vector=True))
+        asyncio.run(create_embedding_tool(text="a framed painting", include_vector=True))
 
 
 def test_a_model_call_that_failed_leaves_no_audit(monkeypatch, audits):
     monkeypatch.setattr(
-        embeddings.httpx, "AsyncClient", FakeGateway(error=httpx.ConnectError("gateway down")),
+        embeddings.httpx,
+        "AsyncClient",
+        FakeGateway(error=httpx.ConnectError("gateway down")),
     )
 
     with pytest.raises(Exception):
-        asyncio.run(CREATE_EMBEDDING(text="a framed painting"))
+        asyncio.run(create_embedding_tool(text="a framed painting"))
 
     assert audits == []

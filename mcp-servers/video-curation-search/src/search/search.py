@@ -22,7 +22,7 @@ import re
 
 from psycopg.types.range import Range
 
-from . import config
+from .profiles import RerankModel
 from .rerank import rerank
 
 # websearch_to_tsquery combines unquoted terms with AND, so contracts.py's own advertised query
@@ -40,6 +40,7 @@ _WORD_RE = re.compile(r"[A-Za-z0-9']+")
 def _or_tsquery_text(query_text: str) -> str:
     words = _WORD_RE.findall(query_text)
     return " | ".join(words)
+
 
 # Classification filtering fails closed: every leg requires the list of classifications it may
 # return, and the handler resolves an omitted one to DEFAULT_ALLOWED_CLASSIFICATIONS before it gets
@@ -190,6 +191,9 @@ GROUP BY asked.source_id, tc.source_type_counts
 ORDER BY asked.source_id;
 """
 
+# Every moment the tenant holds, whatever its state: zero is what lets its embedding model change.
+_TENANT_MOMENTS_SQL = "SELECT count(*) AS moments FROM fusion_chunk WHERE tenant = %(tenant)s;"
+
 # The assets a job wrote moments of, one past the bound so the caller can be told the list was cut.
 _JOB_ASSETS_SQL = """
 SELECT DISTINCT source_id
@@ -216,11 +220,6 @@ SELECT count(*) AS calls,
 FROM indexing_record
 WHERE tenant = %(tenant)s AND job_id = %(job_id)s;
 """
-
-
-def _current_vector_namespace() -> str:
-    """The namespace a vector must carry for either retrieval leg to match it."""
-    return config.vector_namespace()
 
 
 async def _run(conn, sql: str, params: dict) -> list[dict]:
@@ -250,20 +249,33 @@ async def _raise_ef_search_for_unfiltered_ann_scan(conn, top_n: int) -> int:
     return ef_search
 
 
-async def vector_search(
-    conn, embedding: list[float], tenant: str, top_n: int = 10, content_id: str | None = None, *,
+async def vector_search(  # pylint: disable=too-many-arguments
+    conn,
+    embedding: list[float],
+    tenant: str,
+    top_n: int = 10,
+    content_id: str | None = None,
+    *,
     allowed_classifications: list[str],
-    from_ns: int | None = None, to_ns: int | None = None, source_type: str | None = None,
+    vector_namespace: str,
+    from_ns: int | None = None,
+    to_ns: int | None = None,
+    source_type: str | None = None,
     trace: dict | None = None,
 ) -> list[dict]:
     """Takes the already-embedded query rather than the query text, so this function is SQL and
-    nothing else and the gateway round trip happens with no connection checked out."""
-    vector_namespace = _current_vector_namespace()
+    nothing else and the gateway round trip happens with no connection checked out. vector_namespace
+    is the tenant's, the one the query was embedded in."""
     params = {
-        "query_embedding": embedding, "tenant": tenant, "vector_namespace": vector_namespace,
-        "content_id": content_id, "top_n": top_n,
+        "query_embedding": embedding,
+        "tenant": tenant,
+        "vector_namespace": vector_namespace,
+        "content_id": content_id,
+        "top_n": top_n,
         "allowed_classifications": list(allowed_classifications),
-        "from_ns": from_ns, "to_ns": to_ns, "source_type": source_type,
+        "from_ns": from_ns,
+        "to_ns": to_ns,
+        "source_type": source_type,
     }
     if content_id is not None:
         # One asset is a few thousand rows at most: brute-force cosine over that is
@@ -281,29 +293,55 @@ async def vector_search(
     return rows
 
 
-async def sparse_search(
-    conn, query_text: str, tenant: str, top_n: int = 10, content_id: str | None = None, *,
+async def sparse_search(  # pylint: disable=too-many-arguments
+    conn,
+    query_text: str,
+    tenant: str,
+    top_n: int = 10,
+    content_id: str | None = None,
+    *,
     allowed_classifications: list[str],
-    from_ns: int | None = None, to_ns: int | None = None, source_type: str | None = None,
+    vector_namespace: str,
+    from_ns: int | None = None,
+    to_ns: int | None = None,
+    source_type: str | None = None,
     trace: dict | None = None,
 ) -> list[dict]:
-    vector_namespace = _current_vector_namespace()
-    rows = await _run(conn, _SPARSE_SQL, {
-        "query_text": query_text, "or_query_text": _or_tsquery_text(query_text),
-        "tenant": tenant, "vector_namespace": vector_namespace, "content_id": content_id, "top_n": top_n,
-        "allowed_classifications": list(allowed_classifications),
-        "from_ns": from_ns, "to_ns": to_ns, "source_type": source_type,
-    })
+    rows = await _run(
+        conn,
+        _SPARSE_SQL,
+        {
+            "query_text": query_text,
+            "or_query_text": _or_tsquery_text(query_text),
+            "tenant": tenant,
+            "vector_namespace": vector_namespace,
+            "content_id": content_id,
+            "top_n": top_n,
+            "allowed_classifications": list(allowed_classifications),
+            "from_ns": from_ns,
+            "to_ns": to_ns,
+            "source_type": source_type,
+        },
+    )
     if trace is not None:
         trace["sparse_leg_count"] = len(rows)
     return rows
 
 
-async def hybrid_search(
-    conn, query_text: str, embedding: list[float], tenant: str, top_n: int = 10,
-    content_id: str | None = None, rrf_k: int = 60, *,
+async def hybrid_search(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    conn,
+    query_text: str,
+    embedding: list[float],
+    tenant: str,
+    top_n: int = 10,
+    content_id: str | None = None,
+    rrf_k: int = 60,
+    *,
     allowed_classifications: list[str],
-    from_ns: int | None = None, to_ns: int | None = None, source_type: str | None = None,
+    vector_namespace: str,
+    from_ns: int | None = None,
+    to_ns: int | None = None,
+    source_type: str | None = None,
     trace: dict | None = None,
 ) -> list[dict]:
     """Reciprocal Rank Fusion of dense vector + sparse keyword search, so exact-match terms (names,
@@ -317,7 +355,11 @@ async def hybrid_search(
     candidate_pool = max(top_n * 5, 50)
     filters = {
         "allowed_classifications": allowed_classifications,
-        "from_ns": from_ns, "to_ns": to_ns, "source_type": source_type, "trace": trace,
+        "vector_namespace": vector_namespace,
+        "from_ns": from_ns,
+        "to_ns": to_ns,
+        "source_type": source_type,
+        "trace": trace,
     }
     dense = await vector_search(conn, embedding, tenant, candidate_pool, content_id, **filters)
     sparse = await sparse_search(conn, query_text, tenant, candidate_pool, content_id, **filters)
@@ -345,7 +387,12 @@ async def hybrid_search(
 
 
 async def get_index_state(
-    conn, tenant: str, content_ids: list[str], chunk_id: str | None = None,
+    conn,
+    tenant: str,
+    content_ids: list[str],
+    chunk_id: str | None = None,
+    *,
+    vector_namespace: str,
 ) -> list[dict]:
     """How much of each asset is indexed, one aggregate row per asset in content_id order: how many
     moments exist, how many of those search can return, which vector namespaces and pipeline
@@ -355,11 +402,20 @@ async def get_index_state(
     if not content_ids:
         return []
     return await _run(
-        conn, _INDEX_STATE_SQL, {
-            "content_ids": list(content_ids), "tenant": tenant, "chunk_id": chunk_id,
-            "vector_namespace": _current_vector_namespace(),
-        }
+        conn,
+        _INDEX_STATE_SQL,
+        {
+            "content_ids": list(content_ids),
+            "tenant": tenant,
+            "chunk_id": chunk_id,
+            "vector_namespace": vector_namespace,
+        },
     )
+
+
+async def tenant_moment_count(conn, tenant: str) -> int:
+    rows = await _run(conn, _TENANT_MOMENTS_SQL, {"tenant": tenant})
+    return rows[0]["moments"]
 
 
 async def job_assets(conn, tenant: str, job_id: str, limit: int) -> tuple[list[str], bool]:
@@ -426,6 +482,7 @@ def _collapse_near_duplicates(ranked: list[dict]) -> list[dict]:
         in_time_order = sorted(members, key=lambda pair: pair[1]["source_range"].lower)
 
         current: list[tuple[int, dict]] = []
+        run_upper = 0
         for rank, chunk in in_time_order:
             span = chunk["source_range"]
             if current:
@@ -465,7 +522,7 @@ def new_trace(top_n: int) -> dict:
     return {"pool_size": _rerank_pool_size(top_n)}
 
 
-async def retrieve_candidates(
+async def retrieve_candidates(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     conn,
     trace: dict,
     tenant: str,
@@ -475,6 +532,7 @@ async def retrieve_candidates(
     content_id: str | None = None,
     *,
     allowed_classifications: list[str],
+    vector_namespace: str,
     from_ns: int | None = None,
     to_ns: int | None = None,
     source_type: str | None = None,
@@ -491,27 +549,48 @@ async def retrieve_candidates(
     pool_size = trace["pool_size"]
     if strategy == "dense":
         return await vector_search(
-            conn, embedding, tenant, pool_size, content_id,
+            conn,
+            embedding,
+            tenant,
+            pool_size,
+            content_id,
             allowed_classifications=allowed_classifications,
-            from_ns=from_ns, to_ns=to_ns, source_type=source_type, trace=trace,
+            vector_namespace=vector_namespace,
+            from_ns=from_ns,
+            to_ns=to_ns,
+            source_type=source_type,
+            trace=trace,
         )
     if strategy == "hybrid":
         return await hybrid_search(
-            conn, query_text, embedding, tenant, pool_size, content_id,
+            conn,
+            query_text,
+            embedding,
+            tenant,
+            pool_size,
+            content_id,
             allowed_classifications=allowed_classifications,
-            from_ns=from_ns, to_ns=to_ns, source_type=source_type, trace=trace,
+            vector_namespace=vector_namespace,
+            from_ns=from_ns,
+            to_ns=to_ns,
+            source_type=source_type,
+            trace=trace,
         )
     raise ValueError(f"unknown search strategy: {strategy!r} (expected 'dense' or 'hybrid')")
 
 
 async def rank_candidates(
-    query_text: str, candidates: list[dict], top_n: int, trace: dict,
+    query_text: str,
+    candidates: list[dict],
+    top_n: int,
+    trace: dict,
+    reranker: RerankModel | None = None,
 ) -> list[dict]:
     """Ranking half of a query: rerank the retrieved pool, collapse the near-duplicates one
     continuous shot produces, and cut to the caller's top_n. Takes no connection, because the
     reranker call is the slowest step of a query and holding one across it is what makes a slow
     reranker everyone else's problem too."""
-    reranked = await rerank(query_text, candidates, trace=trace)
+    reranked = await rerank(query_text, candidates, trace=trace, model=reranker)
     collapsed = _collapse_near_duplicates(reranked)
     trace["after_collapse"] = len(collapsed)
     return collapsed[:top_n]

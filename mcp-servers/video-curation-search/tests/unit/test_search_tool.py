@@ -85,7 +85,7 @@ def served(monkeypatch):
         traces: list[dict] = []
         calls: list[dict] = []
 
-        async def fake_generate_embedding(text, is_query=False):
+        async def fake_generate_embedding(text, profile, is_query=False):
             ledger.record("embedding")
             return QUERY_VECTOR
 
@@ -97,7 +97,7 @@ def served(monkeypatch):
                 raise retrieval_error
             return list(chunks)
 
-        async def fake_rank_candidates(query_text, candidates, top_n, trace):
+        async def fake_rank_candidates(query_text, candidates, top_n, trace, reranker=None):
             ledger.record("ranking")
             if ranking_error is not None:
                 raise ranking_error
@@ -337,6 +337,7 @@ async def test_search_forwards_every_argument_to_retrieval(served):
             "from_ns": None,
             "to_ns": None,
             "source_type": None,
+            "vector_namespace": search_server.config.vector_namespace(),
         }
     ]
 
@@ -413,6 +414,7 @@ async def test_the_normalized_spec_holds_only_what_the_caller_asked_for(served):
         "from_ns": 1_000_000_000,
         "to_ns": 2_000_000_000,
         "source_type": "video_frame",
+        "model_id": None,
     }
 
 
@@ -627,14 +629,15 @@ async def test_neither_gateway_call_runs_with_a_connection_checked_out(served):
 
 
 async def test_a_search_checks_out_one_connection_at_a_time_and_never_nests(served):
-    """Two checkouts, sequential: one for retrieval's SQL, one for the trace write that can only
-    happen after ranking. Never two at once - a query that needs a second connection while holding
-    its first halves how many queries the pool can serve and deadlocks it at capacity."""
+    """Three checkouts, sequential: one for the tenant's embedding profile the query is embedded
+    with, one for retrieval's SQL, one for the trace write that can only happen after ranking. Never
+    two at once - a query that needs a second connection while holding its first halves how many
+    queries the pool can serve and deadlocks it at capacity."""
     ledger, _, _ = served([_retrieved("pts_1000000000")])
 
     await SEARCH(query="a painting")
 
-    assert ledger.checkouts == 2
+    assert ledger.checkouts == 3
     assert ledger.max_open == 1
     assert [phase for phase, _ in ledger.phases] == [
         "embedding",
@@ -688,12 +691,13 @@ async def test_a_dependencys_own_timeout_message_survives_the_budget(served, mon
 
 
 def _trace_checkout_fails(ledger, error: Exception):
-    """An acquire that serves retrieval's checkout and fails the one the trace step makes after it."""
+    """An acquire that serves the profile and retrieval checkouts and fails the one the trace step
+    makes after them."""
     serve = ledger.acquire(FakeConnection())
 
     @asynccontextmanager
     async def acquire(timeout=None):
-        if ledger.checkouts >= 1:
+        if ledger.checkouts >= 2:
             raise error
         async with serve(timeout) as conn:
             yield conn

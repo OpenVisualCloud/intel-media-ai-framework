@@ -11,12 +11,16 @@ because only a real database shows that the sibling was actually written rather 
 from contextlib import asynccontextmanager
 
 import pytest
-
 import vectors
 from media_payloads import (
-    audio_artifact, captioned_frame_bundle, segment_bundle, source, transcript_segment,
+    audio_artifact,
+    captioned_frame_bundle,
+    segment_bundle,
+    source,
+    transcript_segment,
 )
-from search import search, search_server
+
+from search import config, search, search_server
 
 _SOURCE_ID = "sha256:" + "f1" * 32
 
@@ -27,7 +31,7 @@ def index_chunk(conn, monkeypatch):
     async def fake_acquire(timeout=None):
         yield conn
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
     monkeypatch.setattr(search_server.db, "acquire", fake_acquire)
@@ -35,7 +39,9 @@ def index_chunk(conn, monkeypatch):
 
     async def run(*bundles):
         return await search_server.index_chunk(
-            bundles=list(bundles), classification="public", tenant="default",
+            bundles=list(bundles),
+            classification="public",
+            tenant="default",
         )
 
     return run
@@ -49,7 +55,8 @@ def _segment(segment_id: str, audio_id: str, start_ns: int) -> dict:
     "defective",
     [
         segment_bundle(
-            _segment("segment-0", "aud_cited", 10_000_000_000), audio=audio_artifact("aud_attached"),
+            _segment("segment-0", "aud_cited", 10_000_000_000),
+            audio=audio_artifact("aud_attached"),
             source_block=source(_SOURCE_ID),
         ),
         {
@@ -60,10 +67,13 @@ def _segment(segment_id: str, audio_id: str, start_ns: int) -> dict:
     ids=["segment citing another audio artifact", "frame carrying a transcript"],
 )
 async def test_a_bundle_whose_audio_does_not_match_is_refused_and_its_sibling_indexes(
-    conn, index_chunk, defective,
+    conn,
+    index_chunk,
+    defective,
 ):
     sibling = segment_bundle(
-        _segment("segment-1", "aud_good", 20_000_000_000), source_block=source(_SOURCE_ID),
+        _segment("segment-1", "aud_good", 20_000_000_000),
+        source_block=source(_SOURCE_ID),
     )
 
     result = await index_chunk(defective, sibling)
@@ -73,7 +83,11 @@ async def test_a_bundle_whose_audio_does_not_match_is_refused_and_its_sibling_in
     assert "ForeignKeyViolation" not in defective_entry.reason
     assert sibling_entry.status == "indexed"
     (state,) = await search.get_index_state(
-        conn, "default", [_SOURCE_ID], chunk_id=sibling_entry.chunk_id,
+        conn,
+        "default",
+        [_SOURCE_ID],
+        chunk_id=sibling_entry.chunk_id,
+        vector_namespace=config.vector_namespace(),
     )
     assert (state["moment_count"], state["searchable"]) == (1, 1)
 

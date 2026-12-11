@@ -317,7 +317,7 @@ class FakeMedia:
                 "failed_count": failed,
                 "observations": observations,
             },
-            execution=CAPTION_EXECUTION,
+            execution={**CAPTION_EXECUTION, "model_profile": request.options.model_profile or "image-captioning"},
             error=error("VLM_TIMEOUT", True, "some images failed") if failed else None,
         )
 
@@ -379,7 +379,10 @@ class FakeMedia:
             audio_artifact=audio,
             data={"language": "en", "segment_count": len(segments), "segments": segments},
             artifacts=[],
-            execution=TRANSCRIPTION_EXECUTION,
+            execution={
+                **TRANSCRIPTION_EXECUTION,
+                "model_profile": request.options.model_profile or "speech-to-text",
+            },
             error=None,
         )
 

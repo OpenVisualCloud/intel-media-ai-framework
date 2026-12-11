@@ -198,9 +198,7 @@ def evidence_moment(row: dict, *, tenant: str, admitted_by: str) -> dict:
     # Resolved from the full list before it is filtered, so hiding the frame reference from
     # artifacts cannot take frame_uri with it.
     moment["frame_uri"] = next((ref["uri"] for ref in refs if ref["kind"] == "frame"), None)
-    moment["artifacts"] = [
-        ref for ref in refs if ref["kind"] not in _ARTIFACT_KINDS_REPORTED_ELSEWHERE
-    ]
+    moment["artifacts"] = [ref for ref in refs if ref["kind"] not in _ARTIFACT_KINDS_REPORTED_ELSEWHERE]
 
     observations = normalized.get("observations")
     if observations is not None:
@@ -247,13 +245,21 @@ def job_summary(row: dict, job_id: str) -> dict:
     }
 
 
-def index_state(
-    *, tenant: str, current_vector_namespace: str, job: dict | None, assets: list[dict],
+def index_state(  # pylint: disable=too-many-arguments
+    *,
+    tenant: str,
+    current_vector_namespace: str,
+    embedding_model: str,
+    tenant_moment_count: int,
+    job: dict | None,
+    assets: list[dict],
     assets_truncated: bool,
 ) -> dict:
     return {
         "tenant": tenant,
         "current_vector_namespace": current_vector_namespace,
+        "embedding_model": embedding_model,
+        "tenant_moment_count": tenant_moment_count,
         "job": job,
         "assets": assets,
         "assets_truncated": assets_truncated,
@@ -271,8 +277,7 @@ _DELETED_COUNT_NAMES = {
 }
 
 
-def deletion(outcome: dict, content_id: str, tenant: str, source_type: str | None,
-             job_id: str | None) -> dict:
+def deletion(outcome: dict, content_id: str, tenant: str, source_type: str | None, job_id: str | None) -> dict:
     """delete.delete_content's per-table counts, renamed out of storage vocabulary, plus the
     identifiers the call was asked about."""
     return {
@@ -281,7 +286,29 @@ def deletion(outcome: dict, content_id: str, tenant: str, source_type: str | Non
         "tenant": tenant,
         "source_type": source_type,
         "job_id": job_id,
-        "deleted": {
-            name: outcome["deleted"][table] for table, name in _DELETED_COUNT_NAMES.items()
-        },
+        "deleted": {name: outcome["deleted"][table] for table, name in _DELETED_COUNT_NAMES.items()},
+    }
+
+
+def clearing(outcome: dict, tenant: str, job_id: str | None, embedding_model: str) -> dict:
+    """delete.clear_tenant's per-table counts, renamed as for one asset's deletion."""
+    return {
+        "record_id": outcome["record_id"],
+        "tenant": tenant,
+        "job_id": job_id,
+        "deleted": {name: outcome["deleted"][table] for table, name in _DELETED_COUNT_NAMES.items()},
+        "reindex_superseded": outcome["reindex_superseded"],
+        "embedding_model": embedding_model,
+    }
+
+
+def embedding_selection(outcome: dict, tenant: str, job_id: str | None) -> dict:
+    return {
+        "tenant": tenant,
+        "model_id": outcome["model"],
+        "previous_model_id": outcome["previous_model"],
+        "changed": outcome["changed"],
+        "vector_namespace": outcome["vector_namespace"],
+        "record_id": outcome["record_id"],
+        "job_id": job_id if outcome["changed"] else None,
     }

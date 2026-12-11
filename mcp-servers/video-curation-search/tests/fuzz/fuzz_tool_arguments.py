@@ -48,6 +48,7 @@ with fuzzlib.instrument_imports():
         delete,
         embeddings,
         ingest,
+        profiles,
         reindex,
         rerank,
         retrieve,
@@ -70,6 +71,8 @@ TOOLS = [
     "delete_content",
     "create_text_embedding",
     "reindex",
+    "select_embedding_model",
+    "clear_index",
 ]
 SLOW_S = 2.0
 FAKE_DB_TOKEN = "PGSRVMSG"
@@ -96,7 +99,7 @@ def _collect_templates() -> set[str]:
             for item in value.values():
                 walk(item)
 
-    for module in (delete, ingest, reindex, retrieve, schema_writer, search_mod, trace):
+    for module in (delete, ingest, profiles, reindex, retrieve, schema_writer, search_mod, trace):
         for name, value in vars(module).items():
             if name.isupper() or name.startswith("_"):
                 walk(value)
@@ -117,6 +120,17 @@ _FILTERED = {
         (retrieve._RESOLVE_RANGE_SQL, "evidence"),
         (retrieve._OVERLAPPING_TRANSCRIPT_SQL, "evidence"),
     )
+}
+
+# Statements answered with the same rows whatever their parameters: columns, then rows.
+_FIXED_ANSWERS = {
+    " ".join(search_mod._JOB_SUMMARY_SQL.split()): (
+        ("calls", "bundles", "indexed", "skipped", "failed", "reason_codes", "first_call_at", "last_update_at"),
+        [(1, 2, 2, 0, 0, {}, None, None)],
+    ),
+    " ".join(search_mod._JOB_ASSETS_SQL.split()): (("source_id",), [("c" * 64,)]),
+    " ".join(search_mod._TENANT_MOMENTS_SQL.split()): (("moments",), [(0,)]),
+    " ".join(profiles._HAS_MOMENTS_SQL.split()): (("count",), [(0,)]),
 }
 
 # --------------------------------------------------------------------------- the database spy
@@ -348,13 +362,8 @@ class FakeCursor:
                 ),
                 [(c, 2, 2, 0, 0, ["ns"], [1], 0, 10**9, {"video_frame": 2}) for c in params["content_ids"]],
             )
-        elif sql == " ".join(search_mod._JOB_SUMMARY_SQL.split()):
-            self._set(
-                ("calls", "bundles", "indexed", "skipped", "failed", "reason_codes", "first_call_at", "last_update_at"),
-                [(1, 2, 2, 0, 0, {}, None, None)],
-            )
-        elif sql == " ".join(search_mod._JOB_ASSETS_SQL.split()):
-            self._set(("source_id",), [("c" * 64,)])
+        elif sql in _FIXED_ANSWERS:
+            self._set(*_FIXED_ANSWERS[sql])
         elif sql == " ".join(reindex._GET_RUN_SQL.split()):
             self._set(("run_id", "job_id", "status"), [(1, "j", "completed")])
             self._one = self._rows[0]

@@ -5,6 +5,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from . import limits
 from .plan import PRESETS, Plan
 
 Classification = Literal["public", "internal", "confidential", "restricted"]
@@ -86,6 +87,44 @@ PlanArg = Annotated[
             "What to derive: a preset name (" + ", ".join(PRESETS) + "; see list_curation_plans) "
             "or a plan object choosing frames, detect, caption and transcript steps."
         )
+    ),
+]
+VisionModelArg = Annotated[
+    str | None,
+    Field(
+        default=None,
+        pattern=limits.MODEL_PROFILE_NAME_PATTERN,
+        description=(
+            "Which captioning model, by the name media-processing gives it; its caption_image "
+            "description lists the names. Applied on top of the plan, and ignored when it has no caption "
+            "step. Omit for the plan's choice, or media-processing's default."
+        ),
+    ),
+]
+SpeechModelArg = Annotated[
+    str | None,
+    Field(
+        default=None,
+        pattern=limits.MODEL_PROFILE_NAME_PATTERN,
+        description=(
+            "Which speech model, by the name media-processing gives it; its transcribe_audio "
+            "description lists the names. Applied on top of the plan, and ignored when it has no "
+            "transcript step. Omit for the plan's choice, or media-processing's default."
+        ),
+    ),
+]
+EmbeddingModelArg = Annotated[
+    str | None,
+    Field(
+        default=None,
+        min_length=1,
+        max_length=limits.MAX_MODEL_ID_LENGTH,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description=(
+            "The embedding model you expect the tenant to use, as chosen with search's "
+            'select_embedding_model, such as "BAAI/bge-m3". If the tenant uses another, index_chunk '
+            "refuses the job's calls and the job stops at the first. Omit to index with the tenant's model."
+        ),
     ),
 ]
 TenantArg = Annotated[

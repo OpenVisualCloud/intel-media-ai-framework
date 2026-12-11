@@ -11,7 +11,8 @@ import media_mcp.pipelines.detect_objects as detect_pipeline
 import media_mcp.pipelines.sample_frames as sample_pipeline
 import media_mcp.pipelines.transcribe_audio as transcribe_pipeline
 from curation import limits
-from media_mcp.contracts import audio, caption, detections, frames, probe, transcript
+from curation.plan import CaptionPlan, Plan, TranscriptPlan
+from media_mcp.contracts import audio, caption, detections, frames, model_profile, probe, transcript
 from media_mcp.contracts.frames import SampleFramesRequest
 from media_mcp.pipelines.envelope import MAX_SOURCE_DURATION_NS
 from search import config as search_config
@@ -40,7 +41,12 @@ def _bound(model, field: str, kind: str):
         (limits.MAX_BUNDLES_PER_CALL, search_contracts.MAX_BUNDLES_PER_CALL),
         (limits.MAX_BUNDLE_BYTES, search_contracts.MAX_BUNDLE_BYTES),
         (limits.MAX_JOB_ID_LENGTH, search_contracts.MAX_JOB_ID_LENGTH),
+        (limits.MAX_MODEL_ID_LENGTH, search_contracts.MAX_MODEL_ID_LENGTH),
         (limits.CLASSIFICATIONS, search_contracts.CLASSIFICATIONS),
+        (limits.EMBEDDING_MODEL_MISMATCH, search_contracts.EMBEDDING_MODEL_MISMATCH),
+        (limits.MODEL_PROFILE_NAME_PATTERN, model_profile.MODEL_PROFILE_NAME_PATTERN),
+        (limits.CAPTION_IMAGE_MAX_DEADLINE_S, caption.MAX_CAPTION_TIMEOUT_SECONDS),
+        (limits.TRANSCRIBE_AUDIO_MAX_DEADLINE_S, transcript.MAX_TRANSCRIPTION_TIMEOUT_SECONDS),
     ],
 )
 def test_mirrored_constant_matches(mirrored, upstream):
@@ -61,17 +67,31 @@ def test_mirrored_deadline_is_the_upstream_cap(mirrored, model, field):
 
 
 @pytest.mark.parametrize(
-    ("budget", "model", "field"),
+    ("waited", "model"),
     [
-        (limits.CAPTION_IMAGE_TIMEOUT_S, caption.CaptionImageExecution, "timeout_seconds"),
-        (limits.TRANSCRIBE_AUDIO_TIMEOUT_S, transcript.TranscribeAudioExecution, "timeout_seconds"),
+        (limits.CAPTION_IMAGE_MAX_DEADLINE_S, caption.CaptionImageExecution),
+        (limits.TRANSCRIBE_AUDIO_MAX_DEADLINE_S, transcript.TranscribeAudioExecution),
     ],
 )
-def test_the_hosted_model_budgets_are_ones_media_processing_accepts(budget, model, field):
-    """caption_image and transcribe_audio compute their own deadline from the model's measured speed, and
-    their cap is only the most a caller may ask for. A budget curation sends is kept to (the deadline is the
-    shorter of the two), so it has to fall within the bounds rather than equal the cap."""
-    assert _bound(model, field, "ge") <= budget <= _bound(model, field, "le")
+def test_curation_waits_as_long_as_the_longest_deadline_media_processing_computes(waited, model):
+    """caption_image and transcribe_audio are sent no deadline and compute their own, which
+    media-processing's configuration refuses to let exceed the most a caller may ask for. So that
+    cap is the longest a job can be kept waiting, and the one curation waits for."""
+    assert waited == _bound(model, "timeout_seconds", "le")
+    assert model.model_fields["timeout_seconds"].default is None
+
+
+@pytest.mark.parametrize(
+    ("plan_step", "options"),
+    [(CaptionPlan, caption.CaptionImageOptions), (TranscriptPlan, transcript.TranscribeAudioOptions)],
+)
+def test_a_plan_s_model_name_is_one_media_processing_accepts(plan_step, options):
+    assert _bound(options, "model_profile", "pattern") == limits.MODEL_PROFILE_NAME_PATTERN
+    assert _bound(plan_step, "model_profile", "pattern") == limits.MODEL_PROFILE_NAME_PATTERN
+
+
+def test_a_plan_s_embedding_model_is_one_index_chunk_accepts():
+    assert _bound(Plan, "embedding_model", "max_length") == search_contracts.MAX_MODEL_ID_LENGTH
 
 
 def test_idempotency_key_limit_matches():

@@ -8,12 +8,13 @@ ones: a caption that changed, a detection that disappeared, or an event re-repor
 beside its successor.
 """
 
-from . import config
-from .embeddings import embedding_configuration
-from .fuse import require_within_duration
-from .lineage import normalize_sha256
+from typing import cast
 
+from . import config
 from . import schema_writer as sw
+from .fuse import BundleRejected, require_within_duration
+from .lineage import normalize_sha256
+from .profiles import EmbeddingProfile, hold_embedding_profile
 
 # fuse.py's caption "kind" -> text_observation.modality
 _MODALITY_BY_CAPTION_KIND = {
@@ -29,8 +30,7 @@ async def _insert_one_artifact(conn, ref: dict, tenant: str, source_id: str, kin
         return
     ref_range = ref.get("source_range") or {}
     source_range = (
-        (ref_range["start_ns"], ref_range["end_ns"])
-        if "start_ns" in ref_range and "end_ns" in ref_range else None
+        (ref_range["start_ns"], ref_range["end_ns"]) if "start_ns" in ref_range and "end_ns" in ref_range else None
     )
     # ArtifactRef carries no source_pts_ns field of its own upstream - only source_range - so the
     # instant this artifact covers is the start of its own range, which for a point-like artifact
@@ -38,8 +38,14 @@ async def _insert_one_artifact(conn, ref: dict, tenant: str, source_id: str, kin
     # begins.
     source_pts_ns = source_range[0] if source_range else None
     await sw.insert_artifact(
-        conn, tenant=tenant, artifact_id=artifact_id, source_id=source_id, kind=kind,
-        uri=ref["uri"], sha256=normalize_sha256(ref.get("sha256")), source_range=source_range,
+        conn,
+        tenant=tenant,
+        artifact_id=artifact_id,
+        source_id=source_id,
+        kind=kind,
+        uri=ref["uri"],
+        sha256=normalize_sha256(ref.get("sha256")),
+        source_range=source_range,
         source_pts_ns=source_pts_ns,
     )
 
@@ -60,7 +66,11 @@ def _find_artifact_id(descriptor: dict, kind: str) -> str | None:
 
 
 async def _persist_observations(
-    conn, descriptor: dict, tenant: str, source_id: str, chunk_pk: int,
+    conn,
+    descriptor: dict,
+    tenant: str,
+    source_id: str,
+    chunk_pk: int,
 ) -> int:
     d = descriptor["descriptor"]
     # A caption has no temporal extent of its own distinct from the chunk it describes - a region
@@ -75,12 +85,22 @@ async def _persist_observations(
         artifact_id = sw.artifact_id_of(evidence) if isinstance(evidence, dict) else None
         lineage = cap.get("lineage") or {}
         await sw.insert_text_observation(
-            conn, tenant=tenant, source_id=source_id, chunk_id=chunk_pk, modality=modality,
-            content=cap["description"], artifact_id=artifact_id, confidence=cap.get("confidence"),
-            region=cap.get("region"), source_range=chunk_span,
-            model=lineage.get("model"), model_revision=lineage.get("model_revision"),
-            model_profile=lineage.get("model_profile"), prompt_profile=lineage.get("prompt_profile"),
-            tool_contract=cap.get("tool_contract"), local_id=cap.get("observation_id"),
+            conn,
+            tenant=tenant,
+            source_id=source_id,
+            chunk_id=chunk_pk,
+            modality=modality,
+            content=cap["description"],
+            artifact_id=artifact_id,
+            confidence=cap.get("confidence"),
+            region=cap.get("region"),
+            source_range=chunk_span,
+            model=lineage.get("model"),
+            model_revision=lineage.get("model_revision"),
+            model_profile=lineage.get("model_profile"),
+            prompt_profile=lineage.get("prompt_profile"),
+            tool_contract=cap.get("tool_contract"),
+            local_id=cap.get("observation_id"),
         )
         written += 1
     return written
@@ -93,16 +113,17 @@ async def _persist_detections(conn, descriptor: dict, tenant: str, chunk_pk: int
         return 0
     meta = d.get("detect_objects_meta") or {}
     # The image the detector ran on: a frame moment's frame, or an event moment's thumbnail.
-    frame_artifact_id = (
-        _find_artifact_id(descriptor, "frame") or _find_artifact_id(descriptor, "thumbnail")
-    )
+    frame_artifact_id = _find_artifact_id(descriptor, "frame") or _find_artifact_id(descriptor, "thumbnail")
     written = 0
     for det in detections:
         label = det.get("label")
         if not label:
             continue
         await sw.insert_detection(
-            conn, tenant=tenant, chunk_id=chunk_pk, frame_artifact_id=frame_artifact_id,
+            conn,
+            tenant=tenant,
+            chunk_id=chunk_pk,
+            frame_artifact_id=frame_artifact_id,
             detection_id=det.get("detection_id"),
             label=label,
             crop_artifact_id=det.get("crop_artifact_id"),
@@ -116,23 +137,52 @@ async def _persist_detections(conn, descriptor: dict, tenant: str, chunk_pk: int
 
 
 async def _persist_video_event(
-    conn, descriptor: dict, tenant: str, source_id: str, chunk_pk: int,
+    conn,
+    descriptor: dict,
+    tenant: str,
+    source_id: str,
+    chunk_pk: int,
 ) -> int:
     d = descriptor["descriptor"]
     if "event_id" not in d:
         return 0
     await sw.insert_video_event(
-        conn, tenant=tenant, source_id=source_id, chunk_id=chunk_pk, event_type=d.get("event_type"),
-        event_taxonomy=d.get("event_taxonomy"), event_taxonomy_version=d.get("event_taxonomy_version"),
-        confidence=d.get("confidence"), source_pts_ns=d.get("source_pts_ns"),
+        conn,
+        tenant=tenant,
+        source_id=source_id,
+        chunk_id=chunk_pk,
+        event_type=d.get("event_type"),
+        event_taxonomy=d.get("event_taxonomy"),
+        event_taxonomy_version=d.get("event_taxonomy_version"),
+        confidence=d.get("confidence"),
+        source_pts_ns=d.get("source_pts_ns"),
         thumbnail_artifact_id=_find_artifact_id(descriptor, "thumbnail"),
     )
     return 1
 
 
-async def ingest_chunk(
-    conn, descriptor: dict, tenant: str, embedding: list[float], classification: str,
-    job_id: str | None = None, record_id=None, bundle: int | None = None,
+class EmbeddingModelChanged(BundleRejected):
+    """The tenant's embedding model changed after this moment's vector was built, so the vector
+    belongs to a namespace the tenant no longer searches."""
+
+    def __init__(self, built: str, current: str):
+        super().__init__(
+            f"this moment was embedded in {built!r}, but the tenant's embedding model changed to "
+            f"{current!r} during the call; send it again to embed it with the new model",
+            "embedding_model_changed",
+        )
+
+
+async def ingest_chunk(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    conn,
+    descriptor: dict,
+    tenant: str,
+    embedding: list[float],
+    classification: str,
+    profile: EmbeddingProfile,
+    job_id: str | None = None,
+    record_id=None,
+    bundle: int | None = None,
 ) -> int:
     """Persist one fuse.py descriptor: upsert source_asset and its artifacts, upsert the fusion_chunk
     row with its (already-computed) embedding, then replace the text_observation/detection/
@@ -148,7 +198,14 @@ async def ingest_chunk(
     fused_caption into as few gateway round trips as possible before writing any of them, so this
     function never awaits a network call itself; it is async only because every write beneath it
     goes through an AsyncConnection.
+
+    profile is the embedding profile that built embedding. The tenant's model is held for the
+    transaction before anything is written, and a moment whose profile is no longer the tenant's
+    raises EmbeddingModelChanged with nothing written.
     """
+    current_namespace = await hold_embedding_profile(conn, tenant)
+    if current_namespace != profile.namespace:
+        raise EmbeddingModelChanged(profile.namespace, current_namespace)
     source_id = descriptor["content_id"]
     d = descriptor["descriptor"]
     if "segment_id" in d:
@@ -163,24 +220,38 @@ async def ingest_chunk(
     # is checked against: a duration an earlier call recorded applies to a bundle that carries none.
     # Every metadata column is COALESCE'd on conflict, so a null here never clears a known duration.
     duration_ns = await sw.upsert_source_asset(
-        conn, source_id=source_id, tenant=tenant, uri=descriptor.get("source_uri"),
-        sha256=descriptor.get("source_sha256"), size_bytes=descriptor.get("source_size_bytes"),
-        duration_ns=descriptor.get("source_duration_ns"), classification=classification,
+        conn,
+        source_id=source_id,
+        tenant=tenant,
+        uri=descriptor.get("source_uri"),
+        sha256=descriptor.get("source_sha256"),
+        size_bytes=descriptor.get("source_size_bytes"),
+        duration_ns=descriptor.get("source_duration_ns"),
+        classification=classification,
     )
     require_within_duration(descriptor["end_ns"], duration_ns)
     await _persist_artifacts(conn, descriptor, tenant, source_id)
 
     chunk_pk = await sw.upsert_fusion_chunk(
-        conn, source_id=source_id, chunk_key=descriptor["chunk_id"], tenant=tenant,
-        classification=classification, source_type=source_type,
-        start_ns=descriptor["start_ns"], end_ns=descriptor["end_ns"],
-        fused_text=descriptor["fused_caption"], embedding=embedding,
-        embedding_configuration=embedding_configuration(),
+        conn,
+        source_id=source_id,
+        chunk_key=descriptor["chunk_id"],
+        tenant=tenant,
+        classification=classification,
+        source_type=source_type,
+        start_ns=descriptor["start_ns"],
+        end_ns=descriptor["end_ns"],
+        fused_text=descriptor["fused_caption"],
+        embedding=embedding,
+        embedding_configuration=profile.configuration(),
         artifact_refs=descriptor.get("artifact_refs") or [],
-        tool_contracts=descriptor["tool_contracts"], language=descriptor.get("language"),
-        discontinuity=descriptor["discontinuity"], job_id=job_id,
+        tool_contracts=descriptor["tool_contracts"],
+        language=descriptor.get("language"),
+        discontinuity=descriptor["discontinuity"],
+        job_id=job_id,
         reproducibility=descriptor["reproducibility"],
-        index_version=config.PIPELINE_VERSION, descriptor=d,
+        index_version=config.PIPELINE_VERSION,
+        descriptor=d,
     )
 
     await sw.delete_chunk_children(conn, chunk_pk)
@@ -188,9 +259,16 @@ async def ingest_chunk(
     await _persist_detections(conn, descriptor, tenant, chunk_pk)
     await _persist_video_event(conn, descriptor, tenant, source_id, chunk_pk)
     if record_id is not None:
-        await sw.record_outcome(conn, record_id, sw.bundle_outcome(
-            bundle, "indexed", content_id=source_id, chunk_id=descriptor["chunk_id"],
-        ))
+        await sw.record_outcome(
+            conn,
+            record_id,
+            sw.bundle_outcome(
+                cast(int, bundle),
+                "indexed",
+                content_id=source_id,
+                chunk_id=descriptor["chunk_id"],
+            ),
+        )
 
     await conn.commit()
     return chunk_pk

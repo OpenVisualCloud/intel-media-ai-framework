@@ -67,7 +67,7 @@ handler behind it. No tool streams progress to its caller, so nothing is lost by
 | A separate service for embeddings | It would hold no database and wrap the same gateway call this server needs, adding a network hop to every ingested moment and every query. The logic is instead [video-curation-search/src/search/embeddings.py](../src/search/embeddings.py), called in-process. |
 | REST routes mirroring the tools | Each capability has **one** entry point, a tool, instead of a tool, a REST handler and a shared wrapper. |
 | A server-side ingestion orchestrator | A fixed server-side cadence that calls the media-analysis server itself returns only a count. Leaving derivation to the agent lets it decide what to derive and see every intermediate result. |
-| Separate tools for reranking, time-range listing, candidate filtering, context composition, non-text embeddings and reindex status | Folded into the seven tools or left out - see [api-reference.md](api-reference.md#the-seven-tools). |
+| Separate tools for reranking, time-range listing, candidate filtering, context composition, non-text embeddings and reindex status | Folded into the nine tools or left out - see [api-reference.md](api-reference.md#the-nine-tools). |
 
 ## The two flows
 
@@ -255,6 +255,39 @@ nothing is deleted. A per-kind deletion keeps the asset row and its
 classification and removes only the artifact references nothing remaining
 cites. Reclassifying is a whole-asset deletion followed by indexing again.
 
+`clear_index` removes every asset of one tenant the same way, child tables first
+in one transaction, after taking the tenant's reindex lock and every asset row
+lock; it marks a running reindex run `superseded` after the moments are gone, the
+order a reindex write takes its own locks in, so the two cannot deadlock. Its
+`deletion_record` has `scope = 'tenant'` and no `source_id`. It requires the
+tenant twice and has no default.
+
+### Model choice
+
+Vectors are comparable only within one `vector_namespace` (`model@revision@dim`),
+and every retrieval leg filters on it, so a mismatch returns nothing rather than
+failing. The embedding model is therefore a property of a **tenant's index**, not
+of a call: `profiles.py` resolves it from `tenant_embedding_profile` (no row means
+`EMBEDDING_MODEL`) and every embedding call, from `index_chunk`, `search`,
+`create_text_embedding` and `reindex`, is made with that profile, which also
+decides the query prefix (`bge-m3` takes none). Only the model name is stored; the
+revision and dimension come from `EMBEDDING_MODELS` per call, so pinning a revision
+later is a `reindex`, as for the default model.
+
+`select_embedding_model` is accepted only while the tenant holds no moments and has
+no open reindex run. Its transaction takes a per-tenant advisory lock exclusively,
+then counts the moments; every `index_chunk` moment takes the same lock in shared
+mode in its own transaction, then reads the model again (a separate statement, so
+it sees a selection that committed while it waited) and fails as
+`embedding_model_changed` if the model that built its vector is no longer the
+tenant's. So a selection and a moment never both commit. An advisory lock rather
+than `FOR SHARE` on the profile row, because a tenant that never selected has no
+row to lock.
+
+The reranker is never stored. `search` takes it as `model_id` from `RERANK_MODELS`,
+records it in the trace's `models`, and reports the embedding model beside
+`reranker_model` in its result.
+
 ## Connection lifetime and request bounds
 
 One rule, and every load-related failure this server has had came from breaking
@@ -325,7 +358,7 @@ request is refused before it occupies the server at all.
 
 | Module | Responsibility |
 |---|---|
-| [search_server.py](../src/search/search_server.py) | The whole advertised surface: seven `@mcp.tool` handlers, the `/health` route, `INSTRUCTIONS`, the four `ToolAnnotations` risk tiers, and the application lifespan that opens the connection pool before the MCP session manager starts and closes it after it stops. |
+| [search_server.py](../src/search/search_server.py) | The whole advertised surface: nine `@mcp.tool` handlers, the `/health` route, `INSTRUCTIONS`, the five `ToolAnnotations` risk tiers, and the application lifespan that opens the connection pool before the MCP session manager starts and closes it after it stops. |
 | [contracts.py](../src/search/contracts.py) | Every argument description and result model, in one place, so the published schema names its fields and units instead of a bare `object`. Every result model is a closed allow-list (`extra="forbid"`). |
 | [wire.py](../src/search/wire.py) | The one storage-to-wire seam: type conversion (int8range → `start_ns`/`end_ns`, `Decimal` → float, datetime → ISO), the per-tool allow-list projections, and the values derived so a caller does not have to (`timecode`, `matched_by`, the artifact-reference trim, the frame hoist, box rounding, `coverage`, `modality`, the access-policy object). Every read tool projects through it, so what reaches a caller is decided in one place rather than field by field across three handlers. |
 | [search.py](../src/search/search.py) | The three SQL reads (dense, sparse, index state), RRF fusion, the rerank pool arithmetic, and the strategy dispatch. Split into a retrieval half that is SQL and nothing else, on a connection its caller owns, and a ranking half that calls the reranker and holds no connection. |
@@ -336,8 +369,9 @@ request is refused before it occupies the server at all.
 | [fuse.py](../src/search/fuse.py) | One validated bundle → one descriptor per moment: the moment key, the tool-contract and language checks, the duration check, and what becomes *searchable text*. |
 | [ingest.py](../src/search/ingest.py) | One descriptor → the normalized schema, with its vector and that vector's embedding configuration, in one transaction per moment that also counts the moment on the call's indexing record. |
 | [schema_writer.py](../src/search/schema_writer.py) | The upserts/inserts each table needs; the only module that writes DML for the write path. |
-| [delete.py](../src/search/delete.py) | `delete_content`'s single-transaction deletion: lock the asset, delete child-first with exact counts, write the audit record. |
-| [reindex.py](../src/search/reindex.py) | Synchronous, tenant-scoped re-embedding of every `fusion_chunk` row outside the current vector namespace, tracked as one run per tenant in `reindex_run`, with one `reindex_call` row per call carrying that call's job and counts. The pass owns its connections rather than borrowing one, because it is a sequence of short transactions with a gateway call between them. A row is rewritten only while it still holds the text that was embedded, so a moment replaced or deleted meanwhile is skipped. |
+| [delete.py](../src/search/delete.py) | `delete_content`'s and `clear_index`'s single-transaction deletions: lock the asset (or every asset of the tenant), delete child-first with exact counts, write the audit record. |
+| [profiles.py](../src/search/profiles.py) | Which models build and rank a tenant's vectors: the `EmbeddingProfile` every embedding call takes, its resolution from `tenant_embedding_profile`, the reranker allow-list check, and the locked selection that refuses a populated tenant. |
+| [reindex.py](../src/search/reindex.py) | Synchronous, tenant-scoped re-embedding of every `fusion_chunk` row outside the tenant's current vector namespace, tracked as one run per tenant in `reindex_run`, with one `reindex_call` row per call carrying that call's job and counts. The pass owns its connections rather than borrowing one, because it is a sequence of short transactions with a gateway call between them. A row is rewritten only while it still holds the text that was embedded, so a moment replaced or deleted meanwhile is skipped. |
 | [trace.py](../src/search/trace.py) | The records read tools and `create_text_embedding` leave: the `search_trace` row and the `read_audit` row, with the other-tenant check for a read that found nothing. Both raise on failure, so the handler withholds the result as `RecordNotWritten`. |
 | [config.py](../src/search/config.py) | `config.yaml`-then-env resolution; secrets from env only. See [configuration.md](configuration.md). |
 | [db.py](../src/search/db.py) | `SearchConnectionPool`, the one `AsyncConnectionPool` construction, opened and closed by the web application's lifespan (not the MCP server's, which every in-memory client also enters, and a closed pool cannot reopen), `register_vector_async` as its per-connection `configure` callback, and a check before every checkout: a connection a Postgres restart ended is logged and discarded, and its idle neighbours are swept with the pool's own `check()`, so no call is lent one. `acquire()` is the one seam every tool handler checks out a connection through, and the one place the checkout wait is bounded. `probe_connection()` is the readiness probe's own connection outside the pool. |
@@ -381,7 +415,9 @@ source_asset ─┬─ artifact ─── detection (boxes, never embedded)
 
 reindex_run    (re-embedding runs)      search_trace (every query)
 reindex_call   (every reindex call, with its own job and counts)
-indexing_record (every index_chunk call)   deletion_record (every delete_content call)
+indexing_record (every index_chunk call)   deletion_record (every delete_content and clear_index call)
+tenant_embedding_profile (a tenant's selected embedding model)
+embedding_selection_record (every change of it)
 read_audit     (every retrieve_evidence, get_index_state and create_text_embedding call)
 schema_baseline (the checksum of the schema.sql this database was created from)
 ```
@@ -444,7 +480,7 @@ Design decisions that a per-file review would not catch are asserted in tests:
 
 | Decision | Test |
 |---|---|
-| Exactly seven tools, `delete_content` the only destructive one; `rerank_results` and `list_chunks_in_time_range` stay folded in | `tests/contract/test_advertised_surface.py` |
+| Exactly nine tools, `delete_content` and `clear_index` the only destructive ones; `rerank_results` and `list_chunks_in_time_range` stay folded in | `tests/contract/test_advertised_surface.py` |
 | `openWorldHint` true iff the tool calls a model on the gateway (this was violated once, when `search` embedded through the gateway while advertising a closed world) | same |
 | MCP is the interface — no `/v1*` route may come back | same |
 | Every search reranks a pool wider than `top_n` and returns only `top_n` | `tests/unit/test_ranking.py` |

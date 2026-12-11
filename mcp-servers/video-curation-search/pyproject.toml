@@ -62,6 +62,9 @@ testpaths = ["tests"]
 # ../fuzzing holds the runner and helper the fuzz harnesses in tests/fuzz/ share with the other servers.
 pythonpath = ["src", "../media-processing/src", "../fuzzing"]
 anyio_mode = "auto"
+markers = [
+    "real_profile_reads: run the tenant embedding profile reads against the test's own connection",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/search"]

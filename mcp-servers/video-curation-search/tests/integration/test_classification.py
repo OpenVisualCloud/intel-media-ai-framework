@@ -14,15 +14,13 @@ from contextlib import asynccontextmanager
 
 import psycopg
 import pytest
-
 import vectors
 from media_payloads import caption_of, frame, frame_bundle, source
+
 from search import config, schema_writer, search_server
 from search import search as search_module
 
-_INSERT_SOURCE_SQL = (
-    "INSERT INTO source_asset (tenant, source_id, uri, classification) VALUES (%s, %s, %s, %s)"
-)
+_INSERT_SOURCE_SQL = "INSERT INTO source_asset (tenant, source_id, uri, classification) VALUES (%s, %s, %s, %s)"
 _INSERT_CHUNK_SQL = f"""
 INSERT INTO fusion_chunk (tenant, source_id, chunk_key, classification, source_type, time_span,
                           fused_text, embedding, vector_namespace, embed_model, embed_status,
@@ -42,16 +40,26 @@ def _digest(label: str) -> str:
 _MOMENT_SPACING_NS = 5_000_000_000
 
 
-async def _seed_asset(conn, tenant, source_id, classification, count, embedding_for, fused_text,
-                      source_type="video_frame"):
+async def _seed_asset(
+    conn, tenant, source_id, classification, count, embedding_for, fused_text, source_type="video_frame"
+):
     await conn.execute(_INSERT_SOURCE_SQL, (tenant, source_id, "workspace://c.mp4", classification))
     for i in range(count):
-        await conn.execute(_INSERT_CHUNK_SQL, {
-            "tenant": tenant, "source_id": source_id, "chunk_key": f"frame:{i}",
-            "classification": classification, "source_type": source_type,
-            "start_ns": i * _MOMENT_SPACING_NS, "fused_text": fused_text, "embedding": embedding_for(i),
-            "vector_namespace": vectors.namespace(), "embed_model": config.EMBEDDING_MODEL,
-        })
+        await conn.execute(
+            _INSERT_CHUNK_SQL,
+            {
+                "tenant": tenant,
+                "source_id": source_id,
+                "chunk_key": f"frame:{i}",
+                "classification": classification,
+                "source_type": source_type,
+                "start_ns": i * _MOMENT_SPACING_NS,
+                "fused_text": fused_text,
+                "embedding": embedding_for(i),
+                "vector_namespace": vectors.namespace(),
+                "embed_model": config.EMBEDDING_MODEL,
+            },
+        )
 
 
 @pytest.fixture
@@ -68,10 +76,10 @@ def handlers(conn, monkeypatch, traces):
     async def on_test_connection(timeout=None):
         yield conn
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
-    async def fake_rerank(query_text, candidates, trace=None):
+    async def fake_rerank(query_text, candidates, trace=None, model=None):
         return candidates
 
     async def capture_trace(**fields):
@@ -108,7 +116,8 @@ async def _stored(conn, tenant, source_id):
 # ---------------------------------------------------------------------------
 _UNCLASSIFIED_INSERTS = {
     "source_asset": (
-        "INSERT INTO source_asset (tenant, source_id) VALUES ('t', %s)", (_digest("null asset"),),
+        "INSERT INTO source_asset (tenant, source_id) VALUES ('t', %s)",
+        (_digest("null asset"),),
     ),
     "fusion_chunk": (
         "INSERT INTO fusion_chunk (tenant, source_id, chunk_key, source_type, time_span, fused_text) "
@@ -136,12 +145,21 @@ async def test_a_label_outside_the_upstream_vocabulary_is_refused(conn, table):
         if table == "source_asset":
             await conn.execute(_INSERT_SOURCE_SQL, ("t", source_id, None, "secret"))
         else:
-            await conn.execute(_INSERT_CHUNK_SQL, {
-                "tenant": "t", "source_id": source_id, "chunk_key": "k", "classification": "secret",
-                "source_type": "video_frame", "start_ns": 0, "fused_text": "x",
-                "embedding": vectors.constant(), "vector_namespace": vectors.namespace(),
-                "embed_model": config.EMBEDDING_MODEL,
-            })
+            await conn.execute(
+                _INSERT_CHUNK_SQL,
+                {
+                    "tenant": "t",
+                    "source_id": source_id,
+                    "chunk_key": "k",
+                    "classification": "secret",
+                    "source_type": "video_frame",
+                    "start_ns": 0,
+                    "fused_text": "x",
+                    "embedding": vectors.constant(),
+                    "vector_namespace": vectors.namespace(),
+                    "embed_model": config.EMBEDDING_MODEL,
+                },
+            )
 
 
 async def test_the_schema_allows_exactly_the_upstream_vocabulary(conn):
@@ -155,12 +173,21 @@ async def test_a_moment_classified_differently_from_its_asset_is_refused(conn):
     await conn.execute(_INSERT_SOURCE_SQL, ("t", source_id, None, "internal"))
 
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
-        await conn.execute(_INSERT_CHUNK_SQL, {
-            "tenant": "t", "source_id": source_id, "chunk_key": "k", "classification": "public",
-            "source_type": "video_frame", "start_ns": 0, "fused_text": "x",
-            "embedding": vectors.constant(), "vector_namespace": vectors.namespace(),
-            "embed_model": config.EMBEDDING_MODEL,
-        })
+        await conn.execute(
+            _INSERT_CHUNK_SQL,
+            {
+                "tenant": "t",
+                "source_id": source_id,
+                "chunk_key": "k",
+                "classification": "public",
+                "source_type": "video_frame",
+                "start_ns": 0,
+                "fused_text": "x",
+                "embedding": vectors.constant(),
+                "vector_namespace": vectors.namespace(),
+                "embed_model": config.EMBEDDING_MODEL,
+            },
+        )
 
 
 async def test_an_asset_label_cannot_be_changed_beneath_its_moments(conn):
@@ -181,7 +208,8 @@ async def test_a_bundle_disagreeing_with_the_stored_label_fails_and_changes_noth
     source_id = _digest("stored label wins")
     first = await handlers.index_chunk(
         bundles=[_frame_bundle(source_id, "frm_label_a", "A red car")],
-        classification="internal", tenant="label-t",
+        classification="internal",
+        tenant="label-t",
     )
     assert first.indexed == 1, first.results
 
@@ -190,7 +218,8 @@ async def test_a_bundle_disagreeing_with_the_stored_label_fails_and_changes_noth
             _frame_bundle(source_id, "frm_label_a", "A blue van"),
             _frame_bundle(source_id, "frm_label_b", "A green bus"),
         ],
-        classification="public", tenant="label-t",
+        classification="public",
+        tenant="label-t",
     )
 
     assert (result.indexed, result.failed) == (0, 2)
@@ -208,7 +237,8 @@ async def test_reindexing_with_the_same_label_replaces_the_moment(conn, handlers
     for caption in ("A red car", "A blue van"):
         result = await handlers.index_chunk(
             bundles=[_frame_bundle(source_id, "frm_replay", caption)],
-            classification="confidential", tenant="label-t",
+            classification="confidential",
+            tenant="label-t",
         )
         assert result.indexed == 1, result.results
 
@@ -222,7 +252,8 @@ async def test_the_first_index_of_an_asset_records_the_call_label_on_asset_and_m
     source_id = _digest("first index label")
     result = await handlers.index_chunk(
         bundles=[_frame_bundle(source_id, "frm_first_a"), _frame_bundle(source_id, "frm_first_b")],
-        classification="restricted", tenant="label-t",
+        classification="restricted",
+        tenant="label-t",
     )
 
     assert result.indexed == 2, result.results
@@ -235,12 +266,14 @@ async def test_a_mismatch_on_one_asset_does_not_fail_another_asset_in_the_same_c
     stored, fresh = _digest("mixed call stored"), _digest("mixed call fresh")
     await handlers.index_chunk(
         bundles=[_frame_bundle(stored, "frm_mixed_stored")],
-        classification="restricted", tenant="label-t",
+        classification="restricted",
+        tenant="label-t",
     )
 
     result = await handlers.index_chunk(
         bundles=[_frame_bundle(stored, "frm_mixed_stored"), _frame_bundle(fresh, "frm_mixed_fresh")],
-        classification="public", tenant="label-t",
+        classification="public",
+        tenant="label-t",
     )
 
     assert [entry.status for entry in result.results] == ["failed", "indexed"]
@@ -252,13 +285,16 @@ async def test_two_tenants_label_the_same_bytes_independently(conn, handlers):
     source_id = _digest("same bytes two labels")
     for tenant, label in (("label-a", "restricted"), ("label-b", "public")):
         result = await handlers.index_chunk(
-            bundles=[_frame_bundle(source_id, "frm_two_labels")], classification=label, tenant=tenant,
+            bundles=[_frame_bundle(source_id, "frm_two_labels")],
+            classification=label,
+            tenant=tenant,
         )
         assert result.indexed == 1, result.results
 
     replay = await handlers.index_chunk(
         bundles=[_frame_bundle(source_id, "frm_two_labels", "A blue van")],
-        classification="public", tenant="label-b",
+        classification="public",
+        tenant="label-b",
     )
 
     assert replay.indexed == 1, replay.results
@@ -272,7 +308,8 @@ async def test_a_bundle_carrying_its_own_classification_fails_alone(conn, handle
 
     result = await handlers.index_chunk(
         bundles=[overriding, _frame_bundle(source_id, "frm_override_b")],
-        classification="internal", tenant="label-t",
+        classification="internal",
+        tenant="label-t",
     )
 
     assert [entry.status for entry in result.results] == ["failed", "indexed"]
@@ -307,8 +344,13 @@ async def labelled_corpus(conn):
     for label in _LABELS:
         sources[label] = _digest(f"read corpus {label}")
         await _seed_asset(
-            conn, tenant, sources[label], label, sizes[label],
-            lambda _, label=label: vectors.near(query, rng, noise[label]), texts[label],
+            conn,
+            tenant,
+            sources[label],
+            label,
+            sizes[label],
+            lambda _, label=label: vectors.near(query, rng, noise[label]),
+            texts[label],
         )
     return {"tenant": tenant, "query": query, "sources": sources}
 
@@ -319,15 +361,21 @@ def _labels(rows) -> set[str]:
 
 @pytest.mark.parametrize("strategy", ["dense", "hybrid"])
 async def test_search_without_a_filter_returns_only_the_default_labels(
-    handlers, labelled_corpus, monkeypatch, strategy,
+    handlers,
+    labelled_corpus,
+    monkeypatch,
+    strategy,
 ):
-    async def embed_query(text, is_query=False):
+    async def embed_query(text, profile, is_query=False):
         return labelled_corpus["query"]
 
     monkeypatch.setattr(search_server, "generate_embedding", embed_query)
 
     result = await handlers.search(
-        query="referee whistle crowd", tenant=labelled_corpus["tenant"], top_n=10, strategy=strategy,
+        query="referee whistle crowd",
+        tenant=labelled_corpus["tenant"],
+        top_n=10,
+        strategy=strategy,
     )
 
     assert len(result.chunks) == 10
@@ -336,19 +384,28 @@ async def test_search_without_a_filter_returns_only_the_default_labels(
 
 @pytest.mark.parametrize("strategy", ["dense", "hybrid"])
 async def test_search_returns_confidential_and_restricted_only_when_listed(
-    handlers, labelled_corpus, monkeypatch, strategy,
+    handlers,
+    labelled_corpus,
+    monkeypatch,
+    strategy,
 ):
-    async def embed_query(text, is_query=False):
+    async def embed_query(text, profile, is_query=False):
         return labelled_corpus["query"]
 
     monkeypatch.setattr(search_server, "generate_embedding", embed_query)
 
     only_restricted = await handlers.search(
-        query="referee whistle", tenant=labelled_corpus["tenant"], top_n=10, strategy=strategy,
+        query="referee whistle",
+        tenant=labelled_corpus["tenant"],
+        top_n=10,
+        strategy=strategy,
         allowed_classifications=["restricted"],
     )
     both = await handlers.search(
-        query="referee whistle", tenant=labelled_corpus["tenant"], top_n=50, strategy=strategy,
+        query="referee whistle",
+        tenant=labelled_corpus["tenant"],
+        top_n=50,
+        strategy=strategy,
         allowed_classifications=["confidential", "restricted"],
     )
 
@@ -363,15 +420,31 @@ async def test_every_retrieval_leg_filters_before_it_fills_the_pool(conn, labell
     allowed = ["public", "internal"]
     if leg == "dense":
         rows = await search_module.vector_search(
-            conn, query, tenant, top_n=10, allowed_classifications=allowed,
+            conn,
+            query,
+            tenant,
+            top_n=10,
+            allowed_classifications=allowed,
+            vector_namespace=config.vector_namespace(),
         )
     elif leg == "sparse":
         rows = await search_module.sparse_search(
-            conn, "referee whistle crowd", tenant, top_n=10, allowed_classifications=allowed,
+            conn,
+            "referee whistle crowd",
+            tenant,
+            top_n=10,
+            allowed_classifications=allowed,
+            vector_namespace=config.vector_namespace(),
         )
     else:
         rows = await search_module.hybrid_search(
-            conn, "referee whistle crowd", query, tenant, top_n=10, allowed_classifications=allowed,
+            conn,
+            "referee whistle crowd",
+            query,
+            tenant,
+            top_n=10,
+            allowed_classifications=allowed,
+            vector_namespace=config.vector_namespace(),
         )
 
     assert len(rows) == 10
@@ -379,16 +452,21 @@ async def test_every_retrieval_leg_filters_before_it_fills_the_pool(conn, labell
 
 
 async def test_the_trace_records_the_filter_applied_and_who_chose_it(
-    handlers, traces, labelled_corpus, monkeypatch,
+    handlers,
+    traces,
+    labelled_corpus,
+    monkeypatch,
 ):
-    async def embed_query(text, is_query=False):
+    async def embed_query(text, profile, is_query=False):
         return labelled_corpus["query"]
 
     monkeypatch.setattr(search_server, "generate_embedding", embed_query)
 
     await handlers.search(query="crowd", tenant=labelled_corpus["tenant"])
     await handlers.search(
-        query="crowd", tenant=labelled_corpus["tenant"], allowed_classifications=["restricted"],
+        query="crowd",
+        tenant=labelled_corpus["tenant"],
+        allowed_classifications=["restricted"],
     )
 
     default, explicit = (trace["policy_decisions"] for trace in traces)
@@ -399,16 +477,22 @@ async def test_the_trace_records_the_filter_applied_and_who_chose_it(
 
 
 async def test_evidence_without_a_filter_hides_confidential_and_restricted_moments(
-    handlers, labelled_corpus,
+    handlers,
+    labelled_corpus,
 ):
     tenant, sources = labelled_corpus["tenant"], labelled_corpus["sources"]
 
     for label in _LABELS:
         by_key = await handlers.retrieve_evidence(
-            content_id=sources[label], chunk_id="frame:0", tenant=tenant,
+            content_id=sources[label],
+            chunk_id="frame:0",
+            tenant=tenant,
         )
         by_window = await handlers.retrieve_evidence(
-            content_id=sources[label], from_ns=0, to_ns=60_000_000_000, tenant=tenant,
+            content_id=sources[label],
+            from_ns=0,
+            to_ns=60_000_000_000,
+            tenant=tenant,
         )
         visible = label in ("public", "internal")
         assert bool(by_key) is visible, label
@@ -419,11 +503,16 @@ async def test_evidence_returns_a_listed_label_and_nothing_else(handlers, labell
     tenant, sources = labelled_corpus["tenant"], labelled_corpus["sources"]
 
     restricted = await handlers.retrieve_evidence(
-        content_id=sources["restricted"], chunk_id="frame:0", tenant=tenant,
+        content_id=sources["restricted"],
+        chunk_id="frame:0",
+        tenant=tenant,
         allowed_classifications=["restricted"],
     )
     public_under_restricted = await handlers.retrieve_evidence(
-        content_id=sources["public"], from_ns=0, to_ns=60_000_000_000, tenant=tenant,
+        content_id=sources["public"],
+        from_ns=0,
+        to_ns=60_000_000_000,
+        tenant=tenant,
         allowed_classifications=["restricted"],
     )
 
@@ -432,17 +521,23 @@ async def test_evidence_returns_a_listed_label_and_nothing_else(handlers, labell
 
 
 async def test_a_changed_server_default_applies_on_the_next_call(
-    handlers, labelled_corpus, monkeypatch,
+    handlers,
+    labelled_corpus,
+    monkeypatch,
 ):
     tenant, sources = labelled_corpus["tenant"], labelled_corpus["sources"]
 
     monkeypatch.setattr(config, "DEFAULT_ALLOWED_CLASSIFICATIONS", ("public",))
     internal_hidden = await handlers.retrieve_evidence(
-        content_id=sources["internal"], chunk_id="frame:0", tenant=tenant,
+        content_id=sources["internal"],
+        chunk_id="frame:0",
+        tenant=tenant,
     )
     monkeypatch.setattr(config, "DEFAULT_ALLOWED_CLASSIFICATIONS", ("public", "confidential"))
     confidential_shown = await handlers.retrieve_evidence(
-        content_id=sources["confidential"], chunk_id="frame:0", tenant=tenant,
+        content_id=sources["confidential"],
+        chunk_id="frame:0",
+        tenant=tenant,
     )
 
     assert internal_hidden == []
@@ -458,13 +553,25 @@ async def test_two_concurrent_first_writes_with_different_labels_cannot_both_suc
     second = await psycopg.AsyncConnection.connect(dsn)
     try:
         await schema_writer.upsert_source_asset(
-            first, source_id=source_id, tenant="race-t", uri=None, sha256=None, size_bytes=None,
+            first,
+            source_id=source_id,
+            tenant="race-t",
+            uri=None,
+            sha256=None,
+            size_bytes=None,
             classification="public",
         )
-        waiting = asyncio.create_task(schema_writer.upsert_source_asset(
-            second, source_id=source_id, tenant="race-t", uri=None, sha256=None, size_bytes=None,
-            classification="restricted",
-        ))
+        waiting = asyncio.create_task(
+            schema_writer.upsert_source_asset(
+                second,
+                source_id=source_id,
+                tenant="race-t",
+                uri=None,
+                sha256=None,
+                size_bytes=None,
+                classification="restricted",
+            )
+        )
         await asyncio.sleep(0.2)
         assert not waiting.done()
         await first.commit()
@@ -480,7 +587,8 @@ async def test_two_concurrent_first_writes_with_different_labels_cannot_both_suc
         assert await cursor.fetchall() == [("public",)]
     finally:
         await first.execute(
-            "DELETE FROM source_asset WHERE tenant = 'race-t' AND source_id = %s", (source_id,),
+            "DELETE FROM source_asset WHERE tenant = 'race-t' AND source_id = %s",
+            (source_id,),
         )
         await first.commit()
         await first.close()

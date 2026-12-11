@@ -24,6 +24,37 @@ CREATE TABLE schema_baseline (
 );
 
 -- ---------------------------------------------------------------------------
+-- tenant_embedding_profile: the embedding model a tenant selected. No row means the deployment
+-- default (EMBEDDING_MODEL). Only the model is the selection; its revision and dimension are what the
+-- deployment states it serves, so vector_namespace records the namespace at selection time and is not
+-- read back. A selection is accepted only while the tenant holds no moments.
+-- ---------------------------------------------------------------------------
+CREATE TABLE tenant_embedding_profile (
+    tenant            TEXT PRIMARY KEY,
+    model             TEXT NOT NULL CHECK (char_length(model) BETWEEN 1 AND 256),
+    vector_namespace  TEXT NOT NULL,
+    job_id            TEXT CHECK (char_length(job_id) BETWEEN 1 AND 256),
+    selected_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- embedding_selection_record: one row per select_embedding_model call that changed a tenant's model,
+-- written in the transaction that changed it. previous_model is the model in effect before, the
+-- deployment default when the tenant had selected none.
+-- ---------------------------------------------------------------------------
+CREATE TABLE embedding_selection_record (
+    record_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant            TEXT NOT NULL,
+    model             TEXT NOT NULL,
+    previous_model    TEXT NOT NULL,
+    vector_namespace  TEXT NOT NULL,
+    job_id            TEXT CHECK (char_length(job_id) BETWEEN 1 AND 256),
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX embedding_selection_record_tenant_idx ON embedding_selection_record (tenant, created_at);
+
+-- ---------------------------------------------------------------------------
 -- reindex_run: one row per re-embedding run of one tenant onto one vector namespace. No background
 -- worker runs in this stack: each reindex call advances the tenant's open run synchronously, and the
 -- row carries the run's cursor and running totals between calls.
@@ -175,9 +206,9 @@ CREATE TABLE fusion_chunk (
     )
 );
 
--- One HNSW index across tenants and namespaces, filtered by tenant and the current vector_namespace at
--- query time. The model and revision are operator-configurable, so a namespace is not known when this
--- file is written; rows a reindex run has not reached yet stay in the index but no search returns them
+-- One HNSW index across tenants and namespaces, filtered by tenant and the tenant's current
+-- vector_namespace at query time. Each tenant selects its model and the operator configures revisions,
+-- so a namespace is not known when this file is written; rows a reindex run has not reached yet stay in the index but no search returns them
 -- until they are re-embedded into the current namespace.
 CREATE INDEX fusion_chunk_embedding_idx
     ON fusion_chunk USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
@@ -329,20 +360,27 @@ CREATE INDEX indexing_record_job_idx ON indexing_record (tenant, job_id, created
     WHERE job_id IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
--- deletion_record: one row per delete_content call, written in the same transaction as the deletes
--- it records, so a deletion that cannot be recorded does not happen. deleted counts the rows removed
--- per table. exists_in_other_tenant is set only when nothing matched in the caller's tenant, and is
--- never returned to the caller.
+-- deletion_record: one row per delete_content or clear_index call, written in the same transaction as
+-- the deletes it records, so a deletion that cannot be recorded does not happen. scope is 'asset' for
+-- delete_content, naming its source_id, and 'tenant' for clear_index, naming none. deleted counts the
+-- rows removed per table. exists_in_other_tenant is set only when an asset deletion matched nothing in
+-- the caller's tenant, and is never returned to the caller.
 -- ---------------------------------------------------------------------------
 CREATE TABLE deletion_record (
     record_id     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant        TEXT NOT NULL,
-    source_id     TEXT NOT NULL,
+    scope         TEXT NOT NULL CHECK (scope IN ('asset', 'tenant')),
+    source_id     TEXT,
     source_type   TEXT CHECK (source_type IN ('video_frame', 'video_event', 'transcript_segment')),
     job_id        TEXT CHECK (char_length(job_id) BETWEEN 1 AND 256),
     deleted       JSONB NOT NULL CHECK (jsonb_typeof(deleted) = 'object'),
     exists_in_other_tenant BOOLEAN,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT deletion_record_scope_names_its_target CHECK (
+        (scope = 'asset' AND source_id IS NOT NULL)
+        OR (scope = 'tenant' AND source_id IS NULL AND source_type IS NULL
+            AND exists_in_other_tenant IS NULL)
+    )
 );
 
 CREATE INDEX deletion_record_source_idx ON deletion_record (tenant, source_id, created_at);

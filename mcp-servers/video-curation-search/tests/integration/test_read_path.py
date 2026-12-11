@@ -11,14 +11,19 @@ from contextlib import asynccontextmanager
 
 import psycopg
 import pytest
-
 import vectors
 from media_payloads import (
-    audio_artifact, caption_of, frame, frame_bundle, segment_bundle, source, transcript_segment,
+    audio_artifact,
+    caption_of,
+    frame,
+    frame_bundle,
+    segment_bundle,
+    source,
+    transcript_segment,
 )
-from search import config
+
+from search import config, search_server
 from search import search as search_module
-from search import search_server
 from search.trace import RecordNotWritten
 
 
@@ -35,13 +40,13 @@ def handlers(conn, monkeypatch):
     async def on_test_connection(timeout=None):
         yield conn
 
-    async def fake_embed(text, is_query=False):
+    async def fake_embed(text, profile, is_query=False):
         return vectors.constant()
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
-    async def passthrough(query_text, candidates, trace=None):
+    async def passthrough(query_text, candidates, trace=None, model=None):
         return candidates
 
     monkeypatch.setattr(search_server.db, "acquire", on_test_connection)
@@ -54,7 +59,9 @@ def handlers(conn, monkeypatch):
 def _frame(source_id: str, frame_id: str, pts_ns: int, caption: str, discontinuity: bool = False):
     sampled = frame(frame_id, pts_ns, discontinuity=discontinuity)
     return frame_bundle(
-        sampled, caption_of(sampled["artifact"], caption), source_block=source(source_id),
+        sampled,
+        caption_of(sampled["artifact"], caption),
+        source_block=source(source_id),
     )
 
 
@@ -66,13 +73,17 @@ def _segment(source_id: str, segment_id: str, text: str, start_ns: int):
     audio_id = f"aud_{source_id[:8]}"
     return segment_bundle(
         transcript_segment(segment_id, text, audio_id, start_ns, start_ns + 2_000_000_000),
-        audio=audio_artifact(audio_id), source_block=source(source_id),
+        audio=audio_artifact(audio_id),
+        source_block=source(source_id),
     )
 
 
 async def _index(handlers, tenant, *bundles, job_id=None, classification="public"):
     result = await handlers.index_chunk(
-        bundles=list(bundles), classification=classification, tenant=tenant, job_id=job_id,
+        bundles=list(bundles),
+        classification=classification,
+        tenant=tenant,
+        job_id=job_id,
     )
     return [entry.chunk_id for entry in result.results]
 
@@ -91,7 +102,8 @@ async def _audits(conn, tenant) -> list[dict]:
 
 def _audit_for(audits: list[dict], **asked) -> dict:
     (audit,) = [
-        audit for audit in audits
+        audit
+        for audit in audits
         if all(audit.get(key, audit["request"].get(key)) == value for key, value in asked.items())
     ]
     return audit
@@ -106,24 +118,31 @@ def _audit_for(audits: list[dict], **asked) -> dict:
 async def test_search_reports_scores_modality_and_access_policy(conn, handlers, strategy):
     tenant, source_id = f"rp-search-{strategy}", _digest(f"read path search {strategy}")
     await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         _frame(source_id, f"frm_rp_{strategy}", 1_000_000_000, "A red car parks by the door"),
         _segment(source_id, "seg_0", "that red car is mine", 4_000_000_000),
     )
 
     by_caller = await handlers.search(
-        query="red car", tenant=tenant, strategy=strategy, allowed_classifications=["public"],
+        query="red car",
+        tenant=tenant,
+        strategy=strategy,
+        allowed_classifications=["public"],
     )
     by_default = await handlers.search(query="red car", tenant=tenant, strategy=strategy)
 
     assert {chunk.modality: chunk.source_type for chunk in by_caller.chunks} == {
-        "visual": "video_frame", "speech": "transcript_segment",
+        "visual": "video_frame",
+        "speech": "transcript_segment",
     }
     for chunk in by_caller.chunks:
         assert chunk.rerank_score is None
         assert isinstance(chunk.retrieval_score, float) and chunk.retrieval_score > 0
         assert chunk.access_policy.model_dump() == {
-            "tenant": tenant, "classification": "public", "admitted_by": "caller",
+            "tenant": tenant,
+            "classification": "public",
+            "admitted_by": "caller",
         }
     if strategy == "dense":
         assert {chunk.matched_by for chunk in by_caller.chunks} == {"semantic"}
@@ -141,7 +160,8 @@ async def test_search_records_the_callers_job_on_its_trace(conn, handlers):
     await handlers.search(query="red car", tenant=tenant)
 
     cursor = await conn.execute(
-        "SELECT job_id FROM search_trace WHERE tenant = %s ORDER BY created_at", (tenant,),
+        "SELECT job_id FROM search_trace WHERE tenant = %s ORDER BY created_at",
+        (tenant,),
     )
     assert [row[0] for row in await cursor.fetchall()] == ["job-search-1", None]
 
@@ -166,29 +186,37 @@ async def test_a_search_whose_trace_the_database_refuses_returns_an_error(conn, 
 async def test_a_measured_discontinuity_reaches_evidence_in_both_modes(conn, handlers):
     tenant, source_id = "rp-discontinuity", _digest("read path discontinuity")
     broken, smooth = await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         _frame(source_id, "frm_rp_broken", 1_000_000_000, "A red car", discontinuity=True),
         _frame(source_id, "frm_rp_smooth", 5_000_000_000, "A blue car"),
     )
 
     (by_key,) = await handlers.retrieve_evidence(content_id=source_id, chunk_id=broken, tenant=tenant)
     by_window = await handlers.retrieve_evidence(
-        content_id=source_id, from_ns=0, to_ns=10_000_000_000, tenant=tenant,
+        content_id=source_id,
+        from_ns=0,
+        to_ns=10_000_000_000,
+        tenant=tenant,
     )
 
     assert by_key.discontinuity is True
     assert [(entry.chunk_id, entry.discontinuity) for entry in by_window] == [
-        (broken, True), (smooth, False),
+        (broken, True),
+        (smooth, False),
     ]
     assert by_key.access_policy.model_dump() == {
-        "tenant": tenant, "classification": "public", "admitted_by": "default",
+        "tenant": tenant,
+        "classification": "public",
+        "admitted_by": "default",
     }
 
 
 async def test_evidence_reports_each_moments_kind_and_modality_as_search_does(conn, handlers):
     tenant, source_id = "rp-evidence-kind", _digest("read path evidence kind")
     frame_key, segment_key = await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         _frame(source_id, "frm_rp_kind", 1_000_000_000, "A red car parks by the door"),
         _segment(source_id, "seg_kind", "that red car is mine", 4_000_000_000),
     )
@@ -199,7 +227,10 @@ async def test_evidence_reports_each_moments_kind_and_modality_as_search_does(co
         for key in (frame_key, segment_key)
     }
     by_window = await handlers.retrieve_evidence(
-        content_id=source_id, from_ns=0, to_ns=10_000_000_000, tenant=tenant,
+        content_id=source_id,
+        from_ns=0,
+        to_ns=10_000_000_000,
+        tenant=tenant,
     )
 
     expected = {frame_key: ("video_frame", "visual"), segment_key: ("transcript_segment", "speech")}
@@ -211,16 +242,25 @@ async def test_evidence_reports_each_moments_kind_and_modality_as_search_does(co
 async def test_every_evidence_call_is_audited_with_exactly_what_it_exposed(conn, handlers):
     tenant, source_id = "rp-evidence-audit", _digest("read path evidence audit")
     first, second, third = await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         *(_frame(source_id, f"frm_rp_audit_{i}", i * 1_000_000_000, f"A car {i}") for i in range(3)),
     )
 
     await handlers.retrieve_evidence(
-        content_id=source_id, chunk_id=first, tenant=tenant, job_id="job-ev",
+        content_id=source_id,
+        chunk_id=first,
+        tenant=tenant,
+        job_id="job-ev",
         allowed_classifications=["public"],
     )
     await handlers.retrieve_evidence(
-        content_id=source_id, from_ns=0, to_ns=10_000_000_000, limit=2, offset=1, tenant=tenant,
+        content_id=source_id,
+        from_ns=0,
+        to_ns=10_000_000_000,
+        limit=2,
+        offset=1,
+        tenant=tenant,
     )
     await handlers.retrieve_evidence(content_id=source_id, chunk_id="frame:nope", tenant=tenant)
 
@@ -229,13 +269,21 @@ async def test_every_evidence_call_is_audited_with_exactly_what_it_exposed(conn,
     by_window = _audit_for(audits, mode="window")
     missing = _audit_for(audits, chunk_id="frame:nope")
     assert by_key == {
-        "tool": "retrieve_evidence", "job_id": "job-ev", "source_id": source_id,
-        "request": {"mode": "moment", "chunk_id": first}, "exposed": [first],
-        "allowed_classifications": ["public"], "classification_filter_source": "caller",
+        "tool": "retrieve_evidence",
+        "job_id": "job-ev",
+        "source_id": source_id,
+        "request": {"mode": "moment", "chunk_id": first},
+        "exposed": [first],
+        "allowed_classifications": ["public"],
+        "classification_filter_source": "caller",
         "exists_in_other_tenant": None,
     }
     assert by_window["request"] == {
-        "mode": "window", "from_ns": 0, "to_ns": 10_000_000_000, "limit": 2, "offset": 1,
+        "mode": "window",
+        "from_ns": 0,
+        "to_ns": 10_000_000_000,
+        "limit": 2,
+        "offset": 1,
     }
     assert by_window["exposed"] == [second, third]
     assert by_window["classification_filter_source"] == "default"
@@ -245,15 +293,22 @@ async def test_every_evidence_call_is_audited_with_exactly_what_it_exposed(conn,
 async def test_evidence_held_by_another_tenant_is_not_found_and_the_audit_says_where(conn, handlers):
     source_id = _digest("read path evidence elsewhere")
     (chunk_id,) = await _index(
-        handlers, "rp-owner", _frame(source_id, "frm_rp_elsewhere", 0, "A red car"),
+        handlers,
+        "rp-owner",
+        _frame(source_id, "frm_rp_elsewhere", 0, "A red car"),
     )
 
     shown = await handlers.retrieve_evidence(content_id=source_id, chunk_id=chunk_id, tenant="rp-owner")
     elsewhere = await handlers.retrieve_evidence(
-        content_id=source_id, chunk_id=chunk_id, tenant="rp-reader",
+        content_id=source_id,
+        chunk_id=chunk_id,
+        tenant="rp-reader",
     )
     nowhere = await handlers.retrieve_evidence(
-        content_id=_digest("never indexed anywhere"), from_ns=0, to_ns=1, tenant="rp-reader",
+        content_id=_digest("never indexed anywhere"),
+        from_ns=0,
+        to_ns=1,
+        tenant="rp-reader",
     )
 
     assert len(shown) == 1
@@ -270,7 +325,10 @@ async def test_evidence_whose_audit_the_database_refuses_is_withheld(conn, handl
 
     with pytest.raises(RecordNotWritten, match="retrieve_evidence") as raised:
         await handlers.retrieve_evidence(
-            content_id=source_id, chunk_id=chunk_id, tenant=tenant, job_id="j" * 257,
+            content_id=source_id,
+            chunk_id=chunk_id,
+            tenant=tenant,
+            job_id="j" * 257,
         )
 
     assert isinstance(raised.value.__cause__, psycopg.errors.CheckViolation)
@@ -284,14 +342,17 @@ async def test_evidence_whose_audit_the_database_refuses_is_withheld(conn, handl
 async def test_a_jobs_calls_are_added_up_within_the_tenant_only(conn, handlers):
     tenant, source_id = "rp-job-summary", _digest("read path job summary")
     await _index(
-        handlers, tenant,
+        handlers,
+        tenant,
         _frame(source_id, "frm_rp_job_0", 0, "A red car"),
         _uncaptioned_frame(source_id, "frm_rp_job_1", 1_000_000_000),
         job_id="job-sum",
     )
     await _index(handlers, tenant, _frame(source_id, "frm_rp_job_2", 2_000_000_000, "A van"), job_id="job-sum")
     await _index(
-        handlers, "rp-job-other", _frame(_digest("other tenant job"), "frm_rp_job_x", 0, "A bus"),
+        handlers,
+        "rp-job-other",
+        _frame(_digest("other tenant job"), "frm_rp_job_x", 0, "A bus"),
         job_id="job-sum",
     )
 
@@ -299,7 +360,11 @@ async def test_a_jobs_calls_are_added_up_within_the_tenant_only(conn, handlers):
 
     job = state.job.model_dump()
     assert {key: job[key] for key in ("calls", "bundles", "indexed", "skipped", "failed")} == {
-        "calls": 2, "bundles": 3, "indexed": 2, "skipped": 1, "failed": 0,
+        "calls": 2,
+        "bundles": 3,
+        "indexed": 2,
+        "skipped": 1,
+        "failed": 0,
     }
     assert job["reason_codes"] == {"no_text": 1}
     assert job["first_call_at"] is not None and job["last_update_at"] >= job["first_call_at"]
@@ -340,18 +405,24 @@ async def test_an_asset_reports_the_namespace_its_vectors_were_built_in(conn, ha
 
 
 async def test_index_state_found_elsewhere_is_reported_as_nothing_and_audited_as_elsewhere(
-    conn, handlers,
+    conn,
+    handlers,
 ):
     source_id = _digest("read path state elsewhere")
     await _index(
-        handlers, "rp-state-owner", _frame(source_id, "frm_rp_state", 0, "A red car"), job_id="job-own",
+        handlers,
+        "rp-state-owner",
+        _frame(source_id, "frm_rp_state", 0, "A red car"),
+        job_id="job-own",
     )
 
     await handlers.get_index_state(content_id=source_id, tenant="rp-state-owner")
     by_asset = await handlers.get_index_state(content_id=source_id, tenant="rp-state-reader")
     by_job = await handlers.get_index_state(job_id="job-own", tenant="rp-state-reader")
     nothing = await handlers.get_index_state(
-        content_id=_digest("state never indexed"), job_id="job-never", tenant="rp-state-reader",
+        content_id=_digest("state never indexed"),
+        job_id="job-never",
+        tenant="rp-state-reader",
     )
 
     assert [asset.moment_count for asset in by_asset.assets] == [0]
@@ -374,9 +445,11 @@ async def test_index_state_found_elsewhere_is_reported_as_nothing_and_audited_as
 
 
 async def test_an_embedding_call_is_audited_as_a_model_call_without_its_text(
-    conn, handlers, monkeypatch,
+    conn,
+    handlers,
+    monkeypatch,
 ):
-    async def fake_embed_reporting(text):
+    async def fake_embed_reporting(text, profile):
         return vectors.constant(), False
 
     monkeypatch.setattr(search_server, "generate_embedding_reporting_truncation", fake_embed_reporting)
@@ -386,13 +459,20 @@ async def test_an_embedding_call_is_audited_as_a_model_call_without_its_text(
 
     (audit,) = await _audits(conn, "rp-embed")
     assert audit == {
-        "tool": "create_text_embedding", "job_id": "job-embed", "source_id": None,
+        "tool": "create_text_embedding",
+        "job_id": "job-embed",
+        "source_id": None,
         "request": {
-            "text_sha256": hashlib.sha256(text.encode()).hexdigest(), "text_length": len(text),
-            "include_vector": False, "model": config.EMBEDDING_MODEL, "dim": config.EMBEDDING_DIM,
+            "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
+            "text_length": len(text),
+            "include_vector": False,
+            "model": config.EMBEDDING_MODEL,
+            "dim": config.EMBEDDING_DIM,
             "truncated": False,
         },
-        "exposed": [], "allowed_classifications": None, "classification_filter_source": None,
+        "exposed": [],
+        "allowed_classifications": None,
+        "classification_filter_source": None,
         "exists_in_other_tenant": None,
     }
 
@@ -414,8 +494,12 @@ async def test_an_embedding_call_is_audited_as_a_model_call_without_its_text(
 )
 async def test_a_read_audit_row_outside_its_shape_is_refused(conn, column, value):
     row = {
-        "tool": "retrieve_evidence", "tenant": "rp-shape", "request": "{}", "exposed": "[]",
-        "job_id": None, "classification_filter_source": None,
+        "tool": "retrieve_evidence",
+        "tenant": "rp-shape",
+        "request": "{}",
+        "exposed": "[]",
+        "job_id": None,
+        "classification_filter_source": None,
     } | {column: value}
 
     with pytest.raises(psycopg.errors.CheckViolation):

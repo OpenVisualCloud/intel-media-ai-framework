@@ -14,7 +14,7 @@ media-processing. This server is the only one that calls both, over MCP HTTP; it
 
 | Tool | What it does |
 |---|---|
-| `start_curation(source_uri, source_sha256, classification, plan, tenant?)` | Queues a job and returns its `job_id` at once. The same video, plan, classification and tenant while a job is still active returns that job (`deduplicated: true`). |
+| `start_curation(source_uri, source_sha256, classification, plan, tenant?, vision_model?, speech_model?, embedding_model?)` | Queues a job and returns its `job_id` at once. The same video, plan, classification and tenant while a job is still active returns that job (`deduplicated: true`). The three model arguments apply on top of the plan; see [Choosing models](#choosing-models). |
 | `get_curation_job(job_id)` | Status, progress per stage, indexed, skipped and failed counts, the first failures, and `error_kinds`, every failure counted by stage and code. The reply size is bounded. |
 | `cancel_curation_job(job_id)` | Cancels a queued job at once; a running one stops before its next unit. Moments already indexed stay; search's `delete_content` with the `job_id` removes them. |
 | `list_curation_plans()` | The named presets and the steps each runs. |
@@ -39,9 +39,11 @@ directly for a closer look at a time range.
   "frames":     { "mode": "interval", "interval_ns": 1000000000 },
   "detect":     { "detection_profile_id": "coco-detection-v1", "detection_profile_version": 1,
                   "min_confidence": null, "images_per_call": 32 },
-  "caption":    { "prompt_profile": "frame-caption-v1", "regions": true,
+  "caption":    { "prompt_profile": "frame-caption-v1", "model_profile": null, "regions": true,
                   "max_regions_per_frame": 8, "images_per_call": 64 },
-  "transcript": { "language": null, "piece_duration_ns": 30000000000, "overlap_ns": 0 }
+  "transcript": { "language": null, "model_profile": null, "piece_duration_ns": 30000000000,
+                  "overlap_ns": 0 },
+  "embedding_model": null
 }
 ```
 
@@ -58,12 +60,40 @@ directly for a closer look at a time range.
   calls, because a frame bundle carries one caption result. The default is media-processing's
   maximum of 64, because caption calls run one after another and each call ends with a drain in
   which the captioner's workers idle. It assumes media-processing sends a call's images several at
-  once (`MEDIA_MCP_CAPTION_CONCURRENCY`: 32 in the compose file). A
-  caption call that overruns its 300 s deadline loses every caption in it, and one image at a time
-  a call of 64 takes about 220 s, so against such a server, or on a captioner with few workers,
-  lower it until a call fits well inside.
+  once (`MEDIA_MCP_CAPTION_CONCURRENCY`: 32 in the compose file). media-processing sizes each
+  call's deadline from the chosen model's measured speed, and a frame it does not reach in time fails
+  as `upstream_failed`, so on a slow model, or a captioner with few workers, lower it.
 - `transcript.overlap_ns`, at most half of `piece_duration_ns`, keeps a word on a cut whole when
   above 0 but indexes the overlapped speech twice.
+
+## Choosing models
+
+| Choice | Where | What it does |
+|---|---|---|
+| Captioning model | `caption.model_profile`, or `vision_model` | Sent to every `caption_image` call as `options.model_profile`. |
+| Speech model | `transcript.model_profile`, or `speech_model` | Sent to every `transcribe_audio` call as `options.model_profile`. |
+| Embedding model | `embedding_model`, in the plan or as an argument | Sent to every `index_chunk` call as `model_id`, as a check. |
+
+- **Captioning and speech** models are named the way media-processing's operator named them (for
+  example `florence2-base` or `whisper-small`). The `caption_image` and `transcribe_audio`
+  descriptions, and the `media://inference/profiles` resource, list the names a deployment offers.
+  Leave a choice out to use media-processing's default, the first model installed. A name it does not
+  offer fails each of those calls with `ANALYSIS_PROFILE_UNSUPPORTED`.
+- **The embedding model** belongs to the tenant, not the job: it is chosen once with search's
+  `select_embedding_model`. A job only checks it. If the tenant embeds with another model, search
+  refuses the job's first `index_chunk` call and the job fails with `fatal_error` code
+  `EMBEDDING_MODEL_MISMATCH`, having indexed nothing. Leave it out to index with whatever the
+  tenant's model is.
+- **The reranker** is chosen per `search` call, so a curation job has no say in it.
+- An argument applies on top of a preset, so `plan: "full", vision_model: "florence2-base"` runs the
+  `full` preset with that model. A captioning or speech model for a step the plan does not run is
+  ignored, so one choice of models, such as a pipeline's model selector, fits every preset:
+  `plan: "transcript"` with both models transcribes with the speech model and nothing else. A
+  different model than the plan names is refused. The models a job uses are part of its plan, so
+  they are part of its hash and the job's identity; an ignored one is not.
+- `caption_image` and `transcribe_audio` are sent no deadline, because media-processing computes each
+  one from the chosen model's measured speed and refuses outright one that a fixed deadline is too
+  short for. A job waits up to 3600 s, the longest deadline it can compute, plus the margin.
 
 ## How a job runs
 
@@ -121,7 +151,7 @@ Environment variables, then `src/curation/config.yaml`, then the defaults in `co
 |---|---|---|
 | `MEDIA_MCP_URL` | `http://localhost:8765/mcp` | media-processing |
 | `SEARCH_MCP_URL` | `http://localhost:8000/mcp` | video-curation-search |
-| `CURATION_DEFAULT_TENANT` | `local` | Tenant for a job that names none. Compose sets it from `MEDIA_MCP_TENANT_ID`. Keep search's `DEFAULT_TENANT` equal to it, or curated moments are not found by a search that names no tenant. |
+| `CURATION_DEFAULT_TENANT` | `local` | Tenant for a job that names none. Compose sets it from `MEDIA_MCP_TENANT_ID`. Keep search's `DEFAULT_TENANT` equal to it, or curated moments are not found by a search that names no tenant. Moments are embedded with that tenant's embedding model in search; cancel this tenant's jobs before search's `clear_index`, or a running job indexes into the cleared tenant, and a job whose moments fail as `embedding_model_changed` had the model switched under it. |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` | `localhost`, `5432`, `agentdb`, `agentuser` | Job database |
 | `CURATION_PG_PASSWORD` | falls back to `PGPASSWORD` | Secret, environment only |
 | `CURATION_PG_POOL_MIN_SIZE`, `CURATION_PG_POOL_MAX_SIZE` | `1`, `5` | Job database connection pool |

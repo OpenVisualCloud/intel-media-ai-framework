@@ -27,12 +27,15 @@ from .contracts import (
     ClassificationArg,
     CurationJob,
     CurationPlans,
+    EmbeddingModelArg,
     JobIdArg,
     PlanArg,
     SourceSha256Arg,
     SourceUriArg,
+    SpeechModelArg,
     StartCurationResult,
     TenantArg,
+    VisionModelArg,
 )
 from .jobs import JobStore, apply_schema, public_view
 from .upstream import McpToolCaller
@@ -105,12 +108,15 @@ mcp = FastMCP("media-curation", mask_error_details=True, middleware=[_ConciseArg
 
 
 @mcp.tool(title="Curate a video into the search index", annotations=_STARTS_WORK)
-async def start_curation(
+async def start_curation(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     source_uri: SourceUriArg,
     source_sha256: SourceSha256Arg,
     classification: ClassificationArg,
     plan: PlanArg,
     tenant: TenantArg = None,
+    vision_model: VisionModelArg = None,
+    speech_model: SpeechModelArg = None,
+    embedding_model: EmbeddingModelArg = None,
 ) -> StartCurationResult:
     """Start curating a video: sample its frames, detect and caption, transcribe its speech, and
     index the results so search can find them. Returns at once with a job_id; the job runs in the
@@ -119,9 +125,18 @@ async def start_curation(
     Search first: if search or get_index_state already finds the video, it does not need curating
     again. Starting the same video with the same plan while that job is still running returns the
     running job instead of a second one.
+
+    vision_model and speech_model choose media-processing's captioning and speech models by name,
+    and embedding_model is a check that the tenant embeds with the model you expect; each applies on
+    top of a preset as well as a plan object.
     """
     try:
-        resolved = plans.resolve(plan)
+        resolved = plans.with_models(
+            plans.resolve(plan),
+            vision_model=vision_model,
+            speech_model=speech_model,
+            embedding_model=embedding_model,
+        )
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     row, deduplicated = await store.create(

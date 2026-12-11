@@ -9,6 +9,7 @@ the query text).
 """
 
 import vectors
+
 from search import config
 from search import search as search_module
 
@@ -40,15 +41,24 @@ async def test_a_prose_query_still_matches_a_caption_that_lacks_one_of_its_words
     await conn.execute(_INSERT_SOURCE_SQL, {"source_id": _SOURCE_ID, "tenant": "default"})
     # A realistic short caption: "player", "white", "jersey", "jump", "shot" all appear, but
     # "releases" does not - the query below uses contracts.py's own advertised example verbatim.
-    await conn.execute(_INSERT_CHUNK_SQL, {
-        "source_id": _SOURCE_ID, "chunk_key": "pts_0", "tenant": "default",
-        "fused_text": "A player in a white jersey takes a jump shot from the corner.",
-        "embedding": _VECTOR, "vector_namespace": _VECTOR_NAMESPACE,
-    })
+    await conn.execute(
+        _INSERT_CHUNK_SQL,
+        {
+            "source_id": _SOURCE_ID,
+            "chunk_key": "pts_0",
+            "tenant": "default",
+            "fused_text": "A player in a white jersey takes a jump shot from the corner.",
+            "embedding": _VECTOR,
+            "vector_namespace": _VECTOR_NAMESPACE,
+        },
+    )
 
     rows = await search_module.sparse_search(
-        conn, "a player in a white jersey releases a jump shot", tenant="default",
+        conn,
+        "a player in a white jersey releases a jump shot",
+        tenant="default",
         allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
 
     assert [row["chunk_id"] for row in rows] == ["pts_0"]
@@ -58,15 +68,24 @@ async def test_a_query_sharing_no_words_with_the_caption_still_matches_nothing(c
     """The OR-of-lexemes broadening must not turn the gate into "matches everything" - a query
     with no words in common with a chunk's caption should still be excluded."""
     await conn.execute(_INSERT_SOURCE_SQL, {"source_id": _SOURCE_ID, "tenant": "default"})
-    await conn.execute(_INSERT_CHUNK_SQL, {
-        "source_id": _SOURCE_ID, "chunk_key": "pts_0", "tenant": "default",
-        "fused_text": "A player in a white jersey takes a jump shot from the corner.",
-        "embedding": _VECTOR, "vector_namespace": _VECTOR_NAMESPACE,
-    })
+    await conn.execute(
+        _INSERT_CHUNK_SQL,
+        {
+            "source_id": _SOURCE_ID,
+            "chunk_key": "pts_0",
+            "tenant": "default",
+            "fused_text": "A player in a white jersey takes a jump shot from the corner.",
+            "embedding": _VECTOR,
+            "vector_namespace": _VECTOR_NAMESPACE,
+        },
+    )
 
     rows = await search_module.sparse_search(
-        conn, "a chef plates a grilled salmon dish in a kitchen", tenant="default",
+        conn,
+        "a chef plates a grilled salmon dish in a kitchen",
+        tenant="default",
         allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
 
     assert rows == []

@@ -2,9 +2,11 @@ import asyncio
 
 import pytest
 
+from curation import limits
 from curation import plan as plans
 from curation.jobs import StoredJob
 from curation.pipeline import UnitReport
+from curation.upstream import REFUSED, error_envelope
 from curation.worker import Worker
 from tests.fakes import SECOND, SOURCE_SHA256, SOURCE_URI, FakeMedia, FakeSearch, media_error
 
@@ -78,6 +80,22 @@ async def test_a_source_that_cannot_be_probed_fails_with_the_reason(store):
     finished = await _finish(worker, await _claim(store, worker.owner))
     assert finished["status"] == "failed"
     assert finished["fatal_error"]["code"] == "SOURCE_UNAVAILABLE"
+
+
+async def test_a_tenant_embedding_with_another_model_fails_the_job_at_its_first_index_call(store):
+    mismatch = f"{limits.EMBEDDING_MODEL_MISMATCH}: model_id 'BAAI/bge-m3' is not tenant 'local''s embedding model"
+    await _queue(store, plans.with_models(plans.resolve("full"), embedding_model="BAAI/bge-m3"))
+    media = FakeMedia(duration_ns=300 * SECOND)
+    search = FakeSearch(scripted=[error_envelope(REFUSED, mismatch, retryable=False)])
+    worker = _worker(store, media, search)
+
+    finished = await _finish(worker, await _claim(store, worker.owner))
+
+    assert finished["status"] == "failed"
+    assert finished["fatal_error"] == {"code": "EMBEDDING_MODEL_MISMATCH", "message": mismatch}
+    assert finished["indexed"] == 0
+    assert len(search.calls) == 1
+    assert not search.moments
 
 
 async def test_an_unexpected_exception_fails_the_job_rather_than_losing_it(store):

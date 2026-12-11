@@ -1,8 +1,8 @@
-"""Re-embedding of a tenant's moments onto the deployment's current vector namespace, tracked in
+"""Re-embedding of a tenant's moments onto its current vector namespace, tracked in
 reindex_run.
 
 A vector is comparable only with others in its namespace (model@revision@dim), and search reads only
-the current one, so every row outside it, or never embedded, is a candidate. Reads and writes
+the tenant's current one, so every row outside it, or never embedded, is a candidate. Reads and writes
 fusion_chunk, the table index_chunk owns, and embeds through .embeddings, the same in-process call
 path index_chunk and search use. Every statement is scoped to one tenant.
 
@@ -22,9 +22,9 @@ Every call also leaves its own reindex_call row with the caller's job and the ca
 since a run keeps only the job of the call that opened it.
 """
 
-from . import config
 from . import db
-from .embeddings import MAX_BATCH_SIZE, embedding_configuration, generate_embeddings_batched
+from .embeddings import MAX_BATCH_SIZE, generate_embeddings_batched
+from .profiles import EmbeddingProfile
 
 # Serialises opening a run per tenant: without it, two first calls would both find no running run.
 _LOCK_TENANT_SQL = "SELECT pg_advisory_xact_lock(hashtext('reindex_run'), hashtext(%(tenant)s));"
@@ -140,7 +140,10 @@ UPDATE reindex_call SET status = %(status)s, finished_at = NOW() WHERE call_id =
 
 
 async def _open_or_resume_run(
-    conn, tenant: str, namespace: str, job_id: str | None,
+    conn,
+    tenant: str,
+    namespace: str,
+    job_id: str | None,
 ) -> tuple[int, int]:
     """The run this call advances and the call's own record, committed together, so a call whose
     record cannot be written neither opens a run nor claims anything. Marking runs before the
@@ -157,7 +160,8 @@ async def _open_or_resume_run(
             if running is not None:
                 await cur.execute(_SUPERSEDE_RUN_SQL, {"run_id": running[0]})
             await cur.execute(
-                _CREATE_RUN_SQL, {"tenant": tenant, "job_id": job_id, "namespace": namespace},
+                _CREATE_RUN_SQL,
+                {"tenant": tenant, "job_id": job_id, "namespace": namespace},
             )
             run_id = (await cur.fetchone())[0]
         await cur.execute(_OPEN_CALL_SQL, {"tenant": tenant, "run_id": run_id, "job_id": job_id})
@@ -179,9 +183,14 @@ async def _claim(conn, run_id: int, call_id: int, tenant: str, limit: int) -> li
         columns = [c.name for c in cur.description]
         rows = [dict(zip(columns, row)) for row in await cur.fetchall()]
         if rows:
-            await cur.execute(_ADVANCE_CURSOR_SQL, {
-                "run_id": run_id, "cursor": rows[-1]["chunk_id"], "claimed": len(rows),
-            })
+            await cur.execute(
+                _ADVANCE_CURSOR_SQL,
+                {
+                    "run_id": run_id,
+                    "cursor": rows[-1]["chunk_id"],
+                    "claimed": len(rows),
+                },
+            )
             await cur.execute(_COUNT_CLAIMED_SQL, {"call_id": call_id, "claimed": len(rows)})
     await conn.commit()
     return rows
@@ -205,19 +214,25 @@ async def _write(conn, run_id: int, call_id: int, params: dict) -> str:
             await cur.execute(_COUNT_CALL_SQL[outcome], {"call_id": call_id})
         await conn.commit()
         return outcome
-    except Exception:
+    except Exception:  # pylint: disable=broad-exception-caught  # one row's failure is counted, not raised
         await conn.rollback()
         await _count(conn, run_id, call_id, "failed")
         return "failed"
 
 
-async def queue_reindex(tenant: str, job_id: str | None = None, limit: int = 500) -> dict:
+async def queue_reindex(
+    tenant: str,
+    profile: EmbeddingProfile,
+    job_id: str | None = None,
+    limit: int = 500,
+) -> dict:
     """Advance the tenant's re-embedding run by up to limit rows, opening one if none is running for
-    the current namespace. Returns the run's id, the job that opened it and its status after this
-    call, with this call's own counts; "running" means stale rows remain and another call continues.
+    the namespace of profile, the tenant's embedding profile. Returns the run's id, the job that
+    opened it and its status after this call, with this call's own counts; "running" means stale
+    rows remain and another call continues.
     """
-    namespace = config.vector_namespace()
-    configuration = embedding_configuration()
+    namespace = profile.namespace
+    configuration = profile.configuration()
     async with db.acquire() as conn:
         run_id, call_id = await _open_or_resume_run(conn, tenant, namespace, job_id)
 
@@ -225,13 +240,17 @@ async def queue_reindex(tenant: str, job_id: str | None = None, limit: int = 500
     while counts["total"] < limit:
         async with db.acquire() as conn:
             group = await _claim(
-                conn, run_id, call_id, tenant, min(MAX_BATCH_SIZE, limit - counts["total"]),
+                conn,
+                run_id,
+                call_id,
+                tenant,
+                min(MAX_BATCH_SIZE, limit - counts["total"]),
             )
         if not group:
             break
         counts["total"] += len(group)
 
-        embeddings = await generate_embeddings_batched([row["fused_text"] for row in group])
+        embeddings = await generate_embeddings_batched([row["fused_text"] for row in group], profile)
         async with db.acquire() as conn:
             for row, embedding in zip(group, embeddings):
                 # generate_embeddings_batched reports a text it could not embed as that text's own
@@ -240,18 +259,28 @@ async def queue_reindex(tenant: str, job_id: str | None = None, limit: int = 500
                     await _count(conn, run_id, call_id, "failed")
                     outcome = "failed"
                 else:
-                    outcome = await _write(conn, run_id, call_id, {
-                        **configuration, "tenant": tenant, "chunk_id": row["chunk_id"],
-                        "claimed_at": row["updated_at"], "embedding": embedding,
-                    })
+                    outcome = await _write(
+                        conn,
+                        run_id,
+                        call_id,
+                        {
+                            **configuration,
+                            "tenant": tenant,
+                            "chunk_id": row["chunk_id"],
+                            "claimed_at": row["updated_at"],
+                            "embedding": embedding,
+                        },
+                    )
                 counts[outcome] += 1
 
     async with db.acquire() as conn:
         async with conn.cursor() as cur:
             await cur.execute(_FINISH_SQL, {"run_id": run_id})
             await cur.execute(_GET_RUN_SQL, {"run_id": run_id})
-            columns = [c.name for c in cur.description]
-            run = dict(zip(columns, await cur.fetchone()))
+            row = await cur.fetchone()
+            if row is None or cur.description is None:
+                raise RuntimeError(f"reindex run {run_id} is missing after it was finished")
+            run = dict(zip([c.name for c in cur.description], row))
             await cur.execute(_FINISH_CALL_SQL, {"call_id": call_id, "status": run["status"]})
         await conn.commit()
     return {**run, **counts}

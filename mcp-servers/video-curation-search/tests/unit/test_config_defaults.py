@@ -1,4 +1,4 @@
-"""Every place that states a deployment default agrees: bge-large at 1024, and public plus internal
+"""Every place that states a deployment default agrees: bge-m3 at 1024, and public plus internal
 as the classifications a caller sees when it names none.
 
 The model and its width are stated three times - config.py's built-in defaults, the baked-in
@@ -16,7 +16,7 @@ import yaml
 from search import config
 
 _PROJECT = Path(__file__).parents[2]
-_MODEL = "BAAI/bge-large-en-v1.5"
+_MODEL = "BAAI/bge-m3"
 _DIM = "1024"
 
 
@@ -49,14 +49,22 @@ _SOURCES = {
 
 
 @pytest.mark.parametrize("source", sorted(_SOURCES))
-def test_each_source_names_bge_large_at_1024(source):
+def test_each_source_names_bge_m3_at_1024(source):
     values = _SOURCES[source]()
 
     assert (values["EMBEDDING_MODEL"], str(values["EMBEDDING_DIM"])) == (_MODEL, _DIM)
 
 
+@pytest.mark.parametrize("source", ["config.py", "config.yaml"])
+def test_each_source_offers_the_same_models(source):
+    values = _SOURCES[source]()
+
+    assert values["EMBEDDING_MODELS"] == "BAAI/bge-m3@@1024"
+    assert values["RERANK_MODELS"] == "BAAI/bge-reranker-base,BAAI/bge-reranker-v2-m3"
+
+
 def test_the_bge_query_prefix_applies_to_bge_large(monkeypatch):
-    monkeypatch.setattr(config, "EMBEDDING_MODEL", _MODEL)
+    monkeypatch.setattr(config, "EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5")
 
     assert config.embedding_query_prefix() == ("Represent this sentence for searching relevant passages: ")
 
@@ -189,4 +197,81 @@ def test_an_invalid_trace_retention_period_stops_the_server_from_loading(monkeyp
             importlib.reload(config)
     finally:
         monkeypatch.delenv("SEARCH_TRACE_RETENTION_DAYS")
+        importlib.reload(config)
+
+
+def test_the_offered_models_default_to_bge_m3_and_the_two_rerankers():
+    assert config.EMBEDDING_MODELS == {"BAAI/bge-m3": ("", 1024)}
+    assert config.RERANK_MODELS == {"BAAI/bge-reranker-base": "", "BAAI/bge-reranker-v2-m3": ""}
+
+
+def test_bge_m3_takes_queries_without_an_instruction():
+    assert config.embedding_query_prefix("BAAI/bge-m3") == ""
+    assert config.embedding_query_prefix("BAAI/bge-large-en-v1.5").startswith("Represent this")
+
+
+def _reload_with(monkeypatch, **settings):
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    try:
+        importlib.reload(config)
+        return config.EMBEDDING_MODELS, config.RERANK_MODELS
+    finally:
+        for name in settings:
+            monkeypatch.delenv(name)
+        importlib.reload(config)
+
+
+def test_the_default_models_are_offered_even_when_the_lists_leave_them_out(monkeypatch):
+    embedding, rerank = _reload_with(
+        monkeypatch,
+        EMBEDDING_MODELS="BAAI/bge-large-en-v1.5@@1024",
+        RERANK_MODELS="BAAI/bge-reranker-v2-m3",
+    )
+
+    assert set(embedding) == {"BAAI/bge-m3", "BAAI/bge-large-en-v1.5"}
+    assert set(rerank) == {"BAAI/bge-reranker-v2-m3", "BAAI/bge-reranker-base"}
+
+
+def test_a_revision_pinned_for_a_default_applies_to_its_unpinned_list_entry(monkeypatch):
+    embedding, rerank = _reload_with(
+        monkeypatch,
+        EMBEDDING_MODEL_REVISION="rev-e",
+        RERANK_MODEL_REVISION="rev-r",
+    )
+
+    assert embedding["BAAI/bge-m3"] == ("rev-e", 1024)
+    assert rerank["BAAI/bge-reranker-base"] == "rev-r"
+
+
+def test_revisions_and_dimensions_are_parsed_per_entry():
+    assert config.parse_embedding_models("a/b@r1@1024,c/d@@1024") == {
+        "a/b": ("r1", 1024),
+        "c/d": ("", 1024),
+    }
+    assert config.parse_rerank_models("a/b@r1, c/d") == {"a/b": "r1", "c/d": ""}
+
+
+@pytest.mark.parametrize(
+    "settings, message",
+    [
+        ({"EMBEDDING_MODELS": "BAAI/bge-m3@@2048"}, "dimension 2048"),
+        ({"EMBEDDING_MODELS": "BAAI/bge-m3"}, "model@revision@dim"),
+        ({"EMBEDDING_MODELS": "BAAI/bge-m3@@1024,BAAI/bge-m3@@1024"}, "more than once"),
+        ({"EMBEDDING_MODELS": ""}, "at least one model"),
+        ({"EMBEDDING_MODELS": "bad model@@1024"}, "malformed"),
+        ({"EMBEDDING_MODELS": "BAAI/bge-m3@rev-x@1024"}, "make them agree"),
+        ({"RERANK_MODELS": "BAAI/bge-reranker-base@rev-x"}, "make them agree"),
+        ({"RERANK_MODELS": "a/b@r@extra"}, "malformed"),
+    ],
+)
+def test_an_invalid_model_list_stops_the_server_from_loading(monkeypatch, settings, message):
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    try:
+        with pytest.raises(ValueError, match=message):
+            importlib.reload(config)
+    finally:
+        for name in settings:
+            monkeypatch.delenv(name)
         importlib.reload(config)

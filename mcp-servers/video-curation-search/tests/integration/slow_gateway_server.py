@@ -12,21 +12,21 @@ import os
 import sys
 
 import uvicorn
-
 import vectors
+
 from search import search as search_module
 from search import search_server
 
 EMBEDDING_STARTED = "EMBEDDING_STARTED"
 
 
-async def slow_embed(text, is_query=False):
+async def slow_embed(text, profile, is_query=False):
     print(EMBEDDING_STARTED, flush=True)
     await asyncio.sleep(float(os.environ["SLOW_EMBED_S"]))
     return vectors.constant()
 
 
-async def passthrough(query_text, candidates, trace=None):
+async def passthrough(query_text, candidates, trace=None, model=None):
     return candidates
 
 

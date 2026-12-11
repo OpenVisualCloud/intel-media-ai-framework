@@ -288,9 +288,12 @@ fresh session each time means a restarted upstream costs one failed call, not ev
 Every failure, including transport failures and refused calls, is folded into the same envelope
 shape, so the pipeline branches on one thing: `status` and `error.retryable`.
 
-- **Deadlines.** Each tool has a deadline: 30 s for `probe_video`, 300 s for `sample_frames`,
-  `caption_image` and `extract_audio`, 120 s for `detect_objects` and `transcribe_audio`. The MCP call
-  gets 30 more seconds (`CURATION_UPSTREAM_CALL_MARGIN_S`), so the upstream deadline, which reports a
+- **Deadlines.** Each deterministic tool has a deadline: 30 s for `probe_video`, 300 s for
+  `sample_frames` and `extract_audio`, 120 s for `detect_objects`. `caption_image` and
+  `transcribe_audio` are sent none: media-processing computes each call's deadline from the chosen
+  model's measured speed, at most 3600 s, and would refuse a fixed one too short for a slow model
+  with `DEADLINE_TOO_SHORT` before doing any work. The MCP call waits the deadline, or that 3600 s,
+  plus 30 seconds (`CURATION_UPSTREAM_CALL_MARGIN_S`), so the upstream deadline, which reports a
   structured error, always fires first. A call to `index_chunk` has its own timeout (300 s by default).
 - **Retries.** A media-processing call that fails with `retryable: true` is tried up to 3 times, with
   a growing pause. Each attempt uses a new idempotency key, because upstream replays a recorded failure
@@ -308,6 +311,7 @@ shape, so the pipeline branches on one thing: `status` and `error.retryable`.
 | A permanent upstream failure on one stage | Recorded as an error; the job continues |
 | A caption or detection call fails | The affected moments reach search as `upstream_failed` |
 | An `index_chunk` call fails | Its bundles count as failed; later batches still run |
+| `index_chunk` refuses the plan's `embedding_model` as not the tenant's | The job fails at once with `fatal_error` code `EMBEDDING_MODEL_MISMATCH`, since every later call would be refused the same way |
 | One bundle over 128 KiB | That bundle fails alone |
 | The source cannot be probed, is over 15 minutes, or has no video | The job fails with a `fatal_error` |
 | The video ends before its container says | Handled as described above; the job is not marked partial |

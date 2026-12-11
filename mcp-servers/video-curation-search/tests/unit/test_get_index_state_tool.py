@@ -17,7 +17,7 @@ import pytest
 from fakes import FakeConnection, fake_acquire, handler
 from fastmcp.exceptions import ToolError
 
-from search import config, search_server
+from search import config, contracts, search_server
 from search import search as search_module
 from search.contracts import MAX_INDEX_STATE_ASSETS
 from search.trace import RecordNotWritten
@@ -75,14 +75,17 @@ def _job(**overrides) -> dict:
 
 @pytest.fixture
 def served(monkeypatch):
-    def install(rows, *, job=None, job_assets=(), truncated=False, audit_error=None):
+    def install(rows, *, job=None, job_assets=(), truncated=False, audit_error=None, tenant_moments=0):
         connection = FakeConnection()
         calls: list[tuple] = []
         audits: list[dict] = []
 
-        async def fake_index_state(conn, tenant, content_ids, chunk_id):
+        async def fake_index_state(conn, tenant, content_ids, chunk_id, *, vector_namespace):
             calls.append(("assets", tenant, list(content_ids), chunk_id))
             return [dict(row) for row in rows]
+
+        async def fake_tenant_moment_count(conn, tenant):
+            return tenant_moments
 
         async def fake_job_summary(conn, tenant, job_id):
             calls.append(("job", tenant, job_id))
@@ -101,6 +104,7 @@ def served(monkeypatch):
         monkeypatch.setattr(search_server.db, "acquire", fake_acquire(lambda: connection))
         monkeypatch.setattr(search_server, "_get_index_state", fake_index_state)
         monkeypatch.setattr(search_server, "job_summary", fake_job_summary)
+        monkeypatch.setattr(search_server, "tenant_moment_count", fake_tenant_moment_count)
         monkeypatch.setattr(search_server, "job_assets", fake_job_assets)
         monkeypatch.setattr(search_server, "log_read", fake_log_read)
         return calls, audits
@@ -226,21 +230,16 @@ async def test_the_state_summary_publishes_nothing_beyond_what_it_describes(serv
     state = await index_state(content_id=CONTENT_ID)
 
     published = state.model_dump()
-    assert set(published) == {"tenant", "current_vector_namespace", "job", "assets", "assets_truncated"}
-    assert set(published["assets"][0]) == {
-        "content_id",
-        "chunk_id",
-        "moment_count",
-        "searchable",
-        "pending",
-        "stale",
-        "vector_namespaces",
-        "index_versions",
-        "coverage",
-        "covered_from_ns",
-        "covered_to_ns",
-        "source_type_counts",
+    assert set(published) == {
+        "tenant",
+        "current_vector_namespace",
+        "embedding_model",
+        "tenant_moment_count",
+        "job",
+        "assets",
+        "assets_truncated",
     }
+    assert set(published["assets"][0]) == set(contracts.AssetIndexState.model_fields)
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +318,7 @@ async def test_an_unknown_job_is_zero_calls_not_an_error(served):
 
 @pytest.mark.parametrize(
     ("arguments", "expected"),
-    [({}, "content_id, job_id, or both"), ({"job_id": "job-1", "chunk_id": "pts_0"}, "needs a content_id")],
+    [({"job_id": "job-1", "chunk_id": "pts_0"}, "needs a content_id")],
 )
 async def test_an_address_that_cannot_mean_anything_is_rejected_before_connecting(
     monkeypatch,
@@ -335,6 +334,38 @@ async def test_an_address_that_cannot_mean_anything_is_rejected_before_connectin
 
     with pytest.raises(ToolError, match=expected):
         await index_state(**arguments)
+
+
+async def test_neither_asset_nor_job_reports_the_tenant_as_a_whole(served):
+    """What a pipeline checks before choosing an embedding model: which model the tenant is on and
+    whether its index is empty."""
+    calls, audits = served([], tenant_moments=7)
+
+    state = await index_state(tenant="acme")
+
+    assert (state.job, state.assets, state.assets_truncated) == (None, [], False)
+    assert state.embedding_model == config.EMBEDDING_MODEL
+    assert state.current_vector_namespace == config.vector_namespace()
+    assert state.tenant_moment_count == 7
+    assert calls == [("assets", "acme", [], None), ("audit",)]
+    assert audits[0]["found"] is True
+
+
+async def test_an_empty_tenant_reports_zero_moments(served):
+    _, audits = served([], tenant_moments=0)
+
+    state = await index_state()
+
+    assert state.tenant_moment_count == 0
+    assert audits[0]["found"] is False
+
+
+async def test_the_tenant_moment_count_reads_the_whole_tenant():
+    connection = FakeConnection((("moments",), [(12,)]))
+
+    assert await search_module.tenant_moment_count(connection, "acme") == 12
+    assert "WHERE tenant = %(tenant)s" in connection.executed[0][0]
+    assert connection.params_of(0) == {"tenant": "acme"}
 
 
 # ---------------------------------------------------------------------------
@@ -408,7 +439,13 @@ async def test_the_assets_are_counted_in_one_query_rather_than_one_row_per_momen
         )
     )
 
-    rows = await search_module.get_index_state(connection, "default", [CONTENT_ID], "pts_0")
+    rows = await search_module.get_index_state(
+        connection,
+        "default",
+        [CONTENT_ID],
+        "pts_0",
+        vector_namespace=config.vector_namespace(),
+    )
 
     assert rows == [
         {
@@ -436,7 +473,15 @@ async def test_the_assets_are_counted_in_one_query_rather_than_one_row_per_momen
 async def test_no_assets_to_report_costs_no_query():
     connection = FakeConnection()
 
-    assert await search_module.get_index_state(connection, "default", []) == []
+    assert (
+        await search_module.get_index_state(
+            connection,
+            "default",
+            [],
+            vector_namespace=config.vector_namespace(),
+        )
+        == []
+    )
     assert not connection.executed
 
 

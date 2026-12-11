@@ -18,7 +18,7 @@ from typing import Any, Protocol
 
 from . import bundles, calllog, limits
 from .plan import Plan
-from .upstream import ToolCaller, call_media, call_once, describe, failed, media_timeout
+from .upstream import REFUSED, ToolCaller, call_media, call_once, describe, failed, media_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -439,18 +439,17 @@ class CurationPipeline:
                 )
                 images.extend({**image_ref(frame), "region": d["box"]} for d in regions)
             entries.append((frame, images))
+        options: dict[str, Any] = {"prompt_profile": caption_plan.prompt_profile}
+        if caption_plan.model_profile is not None:
+            options["model_profile"] = caption_plan.model_profile
         batches = caption_batches(entries, caption_plan.images_per_call)
         for number, batch in enumerate(batches):
             result = await call_media(
                 self._media,
                 "caption_image",
                 self._key(unit, f"caption:{number:02d}"),
-                {
-                    "images": [image for _, images in batch for image in images],
-                    "options": {"prompt_profile": caption_plan.prompt_profile},
-                    "execution": {"timeout_seconds": limits.CAPTION_IMAGE_TIMEOUT_S},
-                },
-                limits.CAPTION_IMAGE_TIMEOUT_S,
+                {"images": [image for _, images in batch for image in images], "options": options},
+                limits.CAPTION_IMAGE_MAX_DEADLINE_S,
             )
             if failed(result):
                 report.upstream_error(unit, "caption_image", result)
@@ -509,6 +508,8 @@ class CurationPipeline:
         options: dict[str, Any] = {"publish_subtitles": False}
         if transcript_plan.language is not None:
             options["language"] = transcript_plan.language
+        if transcript_plan.model_profile is not None:
+            options["model_profile"] = transcript_plan.model_profile
         for index, piece in enumerate(pieces):
             unit = f"speech:{index:04d}"
             if self._job.is_done(unit):
@@ -523,9 +524,8 @@ class CurationPipeline:
                     {
                         "audio": {"artifact_uri": piece["uri"], "expected_sha256": piece["sha256"]},
                         "options": options,
-                        "execution": {"timeout_seconds": limits.TRANSCRIBE_AUDIO_TIMEOUT_S},
                     },
-                    limits.TRANSCRIBE_AUDIO_TIMEOUT_S,
+                    limits.TRANSCRIBE_AUDIO_MAX_DEADLINE_S,
                 )
             if failed(transcription):
                 report.upstream_error(unit, "transcribe_audio", transcription)
@@ -548,19 +548,23 @@ class CurationPipeline:
                     f"a bundle is {bundles.encoded_size(bundle)} bytes, over search's "
                     f"{limits.MAX_BUNDLE_BYTES}-byte limit",
                 )
+        arguments: dict[str, Any] = {
+            "classification": self._job.classification,
+            "tenant": self._job.tenant,
+            "job_id": self._job.job_id,
+        }
+        if self._plan.embedding_model is not None:
+            arguments["model_id"] = self._plan.embedding_model
         for batch in bundles.chunked(sendable, limits.MAX_BUNDLES_PER_CALL):
             payload = await call_once(
-                self._search,
-                "index_chunk",
-                {
-                    "bundles": batch,
-                    "classification": self._job.classification,
-                    "tenant": self._job.tenant,
-                    "job_id": self._job.job_id,
-                },
-                self._index_timeout_s,
+                self._search, "index_chunk", {"bundles": batch, **arguments}, self._index_timeout_s
             )
             if failed(payload):
+                code, message = describe(payload)
+                # Every later call would be refused the same way, so the job stops rather than
+                # deriving the rest of the video for nothing.
+                if code == REFUSED and message.startswith(limits.EMBEDDING_MODEL_MISMATCH):
+                    raise FatalJobError("EMBEDDING_MODEL_MISMATCH", message)
                 report.failed += len(batch)
                 report.upstream_error(unit, "index_chunk", payload)
                 continue

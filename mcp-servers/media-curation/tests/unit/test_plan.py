@@ -132,3 +132,101 @@ def test_integer_plan_fields_are_upper_bounded():
         )
     with pytest.raises(ValidationError):
         Plan.model_validate({"frames": {}, "detect": {"detection_profile_version": 2**31}})
+
+
+def test_a_preset_runs_with_the_models_named_beside_it():
+    plan = plans.with_models(
+        plans.resolve("full"),
+        vision_model="florence2-base",
+        speech_model="whisper-small",
+        embedding_model="BAAI/bge-m3",
+    )
+    assert plan.caption is not None and plan.caption.model_profile == "florence2-base"
+    assert plan.transcript is not None and plan.transcript.model_profile == "whisper-small"
+    assert plan.embedding_model == "BAAI/bge-m3"
+    assert plans.PRESETS["full"].caption is not None and plans.PRESETS["full"].caption.model_profile is None
+
+
+def test_naming_no_model_leaves_the_plan_as_it_was():
+    plan = plans.resolve("full")
+    assert plans.with_models(plan).digest() == plan.digest()
+
+
+def test_the_chosen_models_are_part_of_the_job_s_identity():
+    base = plans.resolve("full")
+    digests = {
+        base.digest(),
+        plans.with_models(base, vision_model="florence2-base").digest(),
+        plans.with_models(base, speech_model="whisper-small").digest(),
+        plans.with_models(base, embedding_model="BAAI/bge-m3").digest(),
+    }
+    assert len(digests) == 4
+
+
+def test_a_model_named_twice_must_be_the_same_one():
+    plan = plans.resolve({"frames": {}, "caption": {"model_profile": "florence2-base"}})
+    assert plans.with_models(plan, vision_model="florence2-base") == plan
+    with pytest.raises(ValueError, match="vision_model and the plan's caption.model_profile"):
+        plans.with_models(plan, vision_model="qwen3-vl-30b-a3b-instruct")
+    with pytest.raises(ValueError, match="embedding_model"):
+        plans.with_models(plans.resolve({"transcript": {}, "embedding_model": "a"}), embedding_model="b")
+
+
+@pytest.mark.parametrize("preset", list(plans.PRESETS))
+def test_one_choice_of_models_fits_every_preset(preset):
+    base = plans.resolve(preset)
+    plan = plans.with_models(base, vision_model="florence2-base", speech_model="whisper-small")
+
+    assert (plan.caption is None) == (base.caption is None)
+    assert (plan.transcript is None) == (base.transcript is None)
+    assert plan.caption is None or plan.caption.model_profile == "florence2-base"
+    assert plan.transcript is None or plan.transcript.model_profile == "whisper-small"
+
+
+@pytest.mark.parametrize(
+    ("preset", "models"),
+    [
+        ("transcript", {"vision_model": "florence2-base"}),
+        ("frames-captioned", {"speech_model": "whisper-small"}),
+        ("frames-full", {"speech_model": "whisper-small"}),
+    ],
+)
+def test_a_model_for_a_step_the_plan_does_not_run_is_ignored(preset, models):
+    base = plans.resolve(preset)
+    plan = plans.with_models(base, **models)
+
+    assert plan == base
+    assert plan.digest() == base.digest()
+
+
+def test_an_ignored_model_is_not_checked_against_the_plan():
+    plan = plans.resolve({"transcript": {"model_profile": "whisper-small"}})
+    assert plans.with_models(plan, vision_model="florence2-base", speech_model="whisper-small") == plan
+    with pytest.raises(ValueError, match="speech_model and the plan's transcript.model_profile"):
+        plans.with_models(plan, vision_model="florence2-base", speech_model="whisper-large-v3")
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        {"frames": {}, "caption": {"model_profile": "Florence2"}},
+        {"frames": {}, "caption": {"model_profile": "http://host/model"}},
+        {"frames": {}, "caption": {"model_profile": "a" * 65}},
+        {"transcript": {"model_profile": ""}},
+        {"transcript": {}, "embedding_model": ""},
+        {"transcript": {}, "embedding_model": "a" * (limits.MAX_MODEL_ID_LENGTH + 1)},
+        {"transcript": {}, "embedding_model": "BAAI/bge-m3\x00"},
+    ],
+)
+def test_a_model_name_outside_the_upstream_rules_is_refused(plan):
+    with pytest.raises(ValidationError):
+        plans.resolve(plan)
+
+
+def test_a_refused_merge_names_the_field_without_pydantic_s_text():
+    plan = plans.resolve("frames-captioned")
+    with pytest.raises(ValueError) as raised:
+        plans.with_models(plan, vision_model="Not A Profile")
+    assert "caption.model_profile" in str(raised.value)
+    assert "validation error for" not in str(raised.value)
+    assert "Not A Profile" not in str(raised.value)

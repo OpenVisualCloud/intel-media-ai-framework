@@ -11,11 +11,13 @@ that text's own failure so the rest of the batch still comes back.
 
 import asyncio
 import json as json_module
+from typing import Any
 
 import httpx
 import pytest
 
 from search import embeddings as embeddings_module
+from search.profiles import default_embedding_profile
 
 
 class _Response:
@@ -35,12 +37,12 @@ def _embed(monkeypatch, payloads, texts, embedding_dim=3):
     requests: list[dict] = []
     responses = list(payloads)
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         requests.append({"url": url, "headers": headers or {}, "json": json or {}, "timeout": timeout})
         return _Response(responses.pop(0))
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
-    return requests, asyncio.run(embeddings_module.generate_embeddings_batched(texts))
+    return requests, asyncio.run(embeddings_module.generate_embeddings_batched(texts, default_embedding_profile()))
 
 
 def test_more_texts_than_the_batch_cap_split_into_multiple_requests(monkeypatch):
@@ -53,17 +55,19 @@ def test_more_texts_than_the_batch_cap_split_into_multiple_requests(monkeypatch)
     assert len(requests) == 2
     assert len(requests[0]["json"]["input"]) == 64
     assert len(requests[1]["json"]["input"]) == 6
-    assert [r[0] for r in results] == [float(i % 64) for i in range(70)]
+    assert [r[0] if isinstance(r, list) else r for r in results] == [float(i % 64) for i in range(70)]
 
 
 def test_results_are_mapped_by_the_gateways_own_index_not_response_order(monkeypatch):
     # The gateway returns embeddings out of order - generate_embeddings_batched must still place
     # each one at its own input's position, not the position it appeared in the response.
-    payload = {"data": [
-        {"index": 2, "embedding": [2.0]},
-        {"index": 0, "embedding": [0.0]},
-        {"index": 1, "embedding": [1.0]},
-    ]}
+    payload = {
+        "data": [
+            {"index": 2, "embedding": [2.0]},
+            {"index": 0, "embedding": [0.0]},
+            {"index": 1, "embedding": [1.0]},
+        ]
+    }
 
     _, results = _embed(monkeypatch, [payload], ["a", "b", "c"], embedding_dim=1)
 
@@ -73,7 +77,7 @@ def test_results_are_mapped_by_the_gateways_own_index_not_response_order(monkeyp
 def test_empty_input_makes_no_gateway_call(monkeypatch):
     requests, results = _embed(monkeypatch, [], [])
     assert results == []
-    assert requests == []
+    assert not requests
 
 
 def test_a_batches_own_failure_is_reported_for_every_text_in_that_batch_only(monkeypatch):
@@ -81,13 +85,13 @@ def test_a_batches_own_failure_is_reported_for_every_text_in_that_batch_only(mon
     texts = [f"text {i}" for i in range(70)]
     batch_2 = {"data": [{"index": i, "embedding": [float(i)] * 3} for i in range(6)]}
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         if len(json["input"]) == 64:
             raise httpx.ConnectError("gateway unreachable")
         return _Response(batch_2)
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
-    results = asyncio.run(embeddings_module.generate_embeddings_batched(texts))
+    results = asyncio.run(embeddings_module.generate_embeddings_batched(texts, default_embedding_profile()))
 
     assert all(isinstance(r, httpx.ConnectError) for r in results[:64])
     assert all(isinstance(r, list) for r in results[64:])
@@ -101,11 +105,18 @@ def test_a_batch_rejected_as_too_long_is_retried_one_text_at_a_time(monkeypatch)
     long_text = " ".join(f"word{i}" for i in range(700))
     texts = ["short one", long_text, "short two"]
 
-    context_length_error = (400, {"error": {"message": (
-        "This model's maximum context length is 512 tokens. However, you requested 0 output "
-        "tokens and your prompt contains at least 700 input tokens, for a total of at least "
-        "700 tokens."
-    )}})
+    context_length_error = (
+        400,
+        {
+            "error": {
+                "message": (
+                    "This model's maximum context length is 512 tokens. However, you requested 0 output "
+                    "tokens and your prompt contains at least 700 input tokens, for a total of at least "
+                    "700 tokens."
+                )
+            }
+        },
+    )
     responses = [
         context_length_error,  # the whole batch, sent together
         (200, {"data": [{"index": 0, "embedding": [1.0, 1.0, 1.0]}]}),  # "short one", isolated
@@ -115,14 +126,14 @@ def test_a_batch_rejected_as_too_long_is_retried_one_text_at_a_time(monkeypatch)
     ]
     call_log: list[dict] = []
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         call_log.append(json)
         status_code, payload = responses.pop(0)
         return _Response(payload, status_code=status_code)
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
 
-    results = asyncio.run(embeddings_module.generate_embeddings_batched(texts))
+    results = asyncio.run(embeddings_module.generate_embeddings_batched(texts, default_embedding_profile()))
 
     assert results == [[1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]]
     # Call 0: the whole batch together. Calls 1-4: per-item isolation, in order - "short one",
@@ -139,7 +150,7 @@ def test_a_batch_and_a_single_text_carry_their_own_request_timeouts(monkeypatch)
     monkeypatch.setattr(embeddings_module.config, "EMBEDDING_DIM", 1)
     timeouts: list[float] = []
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         timeouts.append(timeout)
         if isinstance(json["input"], list):
             return _Response({"error": {"message": "input too long"}}, status_code=400)
@@ -147,7 +158,7 @@ def test_a_batch_and_a_single_text_carry_their_own_request_timeouts(monkeypatch)
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
 
-    asyncio.run(embeddings_module.generate_embeddings_batched(["a", "b"]))
+    asyncio.run(embeddings_module.generate_embeddings_batched(["a", "b"], default_embedding_profile()))
 
     assert timeouts[0] == embeddings_module.config.EMBEDDING_BATCH_HTTP_TIMEOUT_S
     assert timeouts[1:] == [embeddings_module.config.EMBEDDING_HTTP_TIMEOUT_S] * 2
@@ -171,7 +182,7 @@ def test_the_operation_budget_stops_the_shrink_retries_rather_than_multiplying_t
     long_text = " ".join(f"word{i}" for i in range(700))
 
     with pytest.raises(TimeoutError):
-        asyncio.run(embeddings_module.generate_embedding(long_text))
+        asyncio.run(embeddings_module.generate_embedding(long_text, default_embedding_profile()))
 
     # 1 + _MAX_SHRINK_ATTEMPTS requests would fit if only each request were bounded; the budget ends
     # the sequence before it gets there.
@@ -185,7 +196,7 @@ def test_a_text_that_spends_its_budget_fails_alone_and_the_batch_still_returns(m
     monkeypatch.setattr(embeddings_module.config, "EMBEDDING_DIM", 1)
     texts = ["short one", "the one that never answers", "short two"]
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         if isinstance(json["input"], list):
             return _Response({"error": {"message": "input too long"}}, status_code=400)
         if json["input"] == "the one that never answers":
@@ -194,7 +205,7 @@ def test_a_text_that_spends_its_budget_fails_alone_and_the_batch_still_returns(m
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
 
-    results = asyncio.run(embeddings_module.generate_embeddings_batched(texts))
+    results = asyncio.run(embeddings_module.generate_embeddings_batched(texts, default_embedding_profile()))
 
     assert results[0] == [1.0] and results[2] == [1.0]
     assert isinstance(results[1], TimeoutError)
@@ -209,49 +220,119 @@ def _vec(value):
     return [value, value, value]
 
 
-@pytest.mark.parametrize("payload", [
-    pytest.param({"data": [{"index": 0, "embedding": _vec(0.0)}]}, id="missing-item"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": _vec(1.0)},
-        {"index": 2, "embedding": _vec(2.0)},
-    ]}, id="extra-item"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 0, "embedding": _vec(1.0)},
-    ]}, id="duplicate-index"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 2, "embedding": _vec(1.0)},
-    ]}, id="out-of-range-index"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": -1, "embedding": _vec(1.0)},
-    ]}, id="negative-index"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": True, "embedding": _vec(1.0)},
-    ]}, id="boolean-index"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"embedding": _vec(1.0)},
-    ]}, id="no-index"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": None},
-    ]}, id="null-vector"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": [1.0, float("nan"), 1.0]},
-    ]}, id="nan-component"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": [1.0, float("inf"), 1.0]},
-    ]}, id="infinite-component"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": [1.0, "1.0", 1.0]},
-    ]}, id="string-component"),
-    pytest.param({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": [1.0, 1.0]},
-    ]}, id="wrong-dimension"),
-    pytest.param({"data": [{"index": 0, "embedding": _vec(0.0)}, "not an item"]}, id="non-object-item"),
-    pytest.param({"data": {"index": 0}}, id="data-not-a-list"),
-    pytest.param({"error": "no data key"}, id="no-data"),
-    pytest.param(["not", "an", "object"], id="non-object-body"),
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({"data": [{"index": 0, "embedding": _vec(0.0)}]}, id="missing-item"),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 1, "embedding": _vec(1.0)},
+                    {"index": 2, "embedding": _vec(2.0)},
+                ]
+            },
+            id="extra-item",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 0, "embedding": _vec(1.0)},
+                ]
+            },
+            id="duplicate-index",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 2, "embedding": _vec(1.0)},
+                ]
+            },
+            id="out-of-range-index",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": -1, "embedding": _vec(1.0)},
+                ]
+            },
+            id="negative-index",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": True, "embedding": _vec(1.0)},
+                ]
+            },
+            id="boolean-index",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"embedding": _vec(1.0)},
+                ]
+            },
+            id="no-index",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 1, "embedding": None},
+                ]
+            },
+            id="null-vector",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 1, "embedding": [1.0, float("nan"), 1.0]},
+                ]
+            },
+            id="nan-component",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 1, "embedding": [1.0, float("inf"), 1.0]},
+                ]
+            },
+            id="infinite-component",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 1, "embedding": [1.0, "1.0", 1.0]},
+                ]
+            },
+            id="string-component",
+        ),
+        pytest.param(
+            {
+                "data": [
+                    {"index": 0, "embedding": _vec(0.0)},
+                    {"index": 1, "embedding": [1.0, 1.0]},
+                ]
+            },
+            id="wrong-dimension",
+        ),
+        pytest.param({"data": [{"index": 0, "embedding": _vec(0.0)}, "not an item"]}, id="non-object-item"),
+        pytest.param({"data": {"index": 0}}, id="data-not-a-list"),
+        pytest.param({"error": "no data key"}, id="no-data"),
+        pytest.param(["not", "an", "object"], id="non-object-body"),
+    ],
+)
 def test_an_unusable_batch_reply_fails_every_text_in_the_batch_instead_of_leaving_gaps(
-    monkeypatch, payload,
+    monkeypatch,
+    payload,
 ):
     """A missing position must not stay None, because the writers do not treat None as a failure and a
     text with no vector would be recorded as embedded. A reply that cannot be matched one vector to one
@@ -265,12 +346,12 @@ def test_an_unusable_batch_reply_fails_every_text_in_the_batch_instead_of_leavin
 def test_a_non_json_batch_reply_is_a_per_text_failure_not_a_crash(monkeypatch):
     monkeypatch.setattr(embeddings_module.config, "EMBEDDING_DIM", 3)
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         return _UnparseableResponse(None)
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
 
-    results = asyncio.run(embeddings_module.generate_embeddings_batched(["a", "b"]))
+    results = asyncio.run(embeddings_module.generate_embeddings_batched(["a", "b"], default_embedding_profile()))
 
     assert all(isinstance(r, embeddings_module.MalformedEmbeddingResponse) for r in results)
 
@@ -286,21 +367,32 @@ def test_an_unusable_reply_to_one_batch_does_not_fail_the_next(monkeypatch):
     assert results[64:] == [_vec(float(i)) for i in range(6)]
 
 
-@pytest.mark.parametrize("response", [
-    pytest.param(_Response({"data": []}), id="empty"),
-    pytest.param(_Response({"data": [
-        {"index": 0, "embedding": _vec(0.0)}, {"index": 1, "embedding": _vec(1.0)},
-    ]}), id="two-for-one"),
-    pytest.param(_Response({"data": [{"index": 0, "embedding": [float("nan")] * 3}]}), id="nan"),
-    pytest.param(_UnparseableResponse(None), id="non-json"),
-])
+@pytest.mark.parametrize(
+    "response",
+    [
+        pytest.param(_Response({"data": []}), id="empty"),
+        pytest.param(
+            _Response(
+                {
+                    "data": [
+                        {"index": 0, "embedding": _vec(0.0)},
+                        {"index": 1, "embedding": _vec(1.0)},
+                    ]
+                }
+            ),
+            id="two-for-one",
+        ),
+        pytest.param(_Response({"data": [{"index": 0, "embedding": [float("nan")] * 3}]}), id="nan"),
+        pytest.param(_UnparseableResponse(None), id="non-json"),
+    ],
+)
 def test_an_unusable_single_text_reply_raises_instead_of_returning_a_vector(monkeypatch, response):
     monkeypatch.setattr(embeddings_module.config, "EMBEDDING_DIM", 3)
 
-    async def fake_post(self, url, headers=None, json=None, timeout=None):
+    async def fake_post(self, url, headers=None, json: Any = None, timeout: Any = None):
         return response
 
     monkeypatch.setattr(embeddings_module.httpx.AsyncClient, "post", fake_post)
 
     with pytest.raises(embeddings_module.MalformedEmbeddingResponse):
-        asyncio.run(embeddings_module.generate_embedding("a"))
+        asyncio.run(embeddings_module.generate_embedding("a", default_embedding_profile()))

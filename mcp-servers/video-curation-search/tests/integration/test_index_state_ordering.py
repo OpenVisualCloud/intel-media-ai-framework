@@ -8,6 +8,7 @@ column itself, where the values are integers and a decade boundary means nothing
 """
 
 import vectors
+
 from search import config, search
 
 _CURRENT_NAMESPACE = config.vector_namespace()
@@ -20,7 +21,7 @@ async def test_index_state_covers_the_span_by_time_not_by_chunk_key_string_order
         """
         INSERT INTO source_asset (source_id, tenant, classification) VALUES (%s, %s, 'public')
         """,
-        (source_id, "default")
+        (source_id, "default"),
     )
 
     await conn.execute(
@@ -31,12 +32,12 @@ async def test_index_state_covers_the_span_by_time_not_by_chunk_key_string_order
             (%s, 'pts_1500000000', 'default', int8range(1500000000, 1600000000), 'third', 'video_frame', 'public'),
             (%s, 'pts_1000000000', 'default', int8range(1000000000, 1100000000), 'second', 'video_frame', 'public')
         """,
-        (source_id, source_id, source_id)
+        (source_id, source_id, source_id),
     )
 
     await conn.commit()
 
-    (state,) = await search.get_index_state(conn, "default", [source_id])
+    (state,) = await search.get_index_state(conn, "default", [source_id], vector_namespace=config.vector_namespace())
 
     assert state["moment_count"] == 3
     # The earliest lower bound and the latest upper bound, regardless of how the keys sort as strings.
@@ -72,13 +73,24 @@ async def test_index_state_counts_only_moments_search_can_return(conn):
             (%s, 'pts_1000000000', %s, int8range(1000000000, 2000000000), 'queued',
              'video_frame', 'pending', NULL, NULL, 'default', 'public', {vectors.CONFIGURATION_VALUES}),
             (%s, 'segment_0', %s, int8range(0, 2000000000), 'superseded',
-             'transcript_segment', 'stale', 'BAAI/bge-base-en-v1.5', %s::vector, %s, 'public', {vectors.CONFIGURATION_VALUES})
+             'transcript_segment', 'stale', 'BAAI/bge-base-en-v1.5', %s::vector, %s, 'public',
+             {vectors.CONFIGURATION_VALUES})
         """,
-        (source_id, tenant, str(vectors.constant()), _CURRENT_NAMESPACE, source_id, tenant, source_id,
-         tenant, str(vectors.constant(0.2)), _CURRENT_NAMESPACE),
+        (
+            source_id,
+            tenant,
+            str(vectors.constant()),
+            _CURRENT_NAMESPACE,
+            source_id,
+            tenant,
+            source_id,
+            tenant,
+            str(vectors.constant(0.2)),
+            _CURRENT_NAMESPACE,
+        ),
     )
 
-    (state,) = await search.get_index_state(conn, tenant, [source_id])
+    (state,) = await search.get_index_state(conn, tenant, [source_id], vector_namespace=config.vector_namespace())
 
     assert state["moment_count"] == 3
     assert state["searchable"] == 1
@@ -110,25 +122,42 @@ async def test_a_moment_embedded_under_another_model_is_not_counted_as_searchabl
             (%s, 'pts_0', %s, int8range(0, 1000000000), 'current', 'video_frame',
              'embedded', %s, %s::vector, %s, 'public', {vectors.CONFIGURATION_VALUES}),
             (%s, 'pts_1000000000', %s, int8range(1000000000, 2000000000), 'previous model',
-             'video_frame', 'embedded', 'retired-model', %s::vector, 'retired-model@768', 'public', {vectors.CONFIGURATION_VALUES}),
+             'video_frame', 'embedded', 'retired-model', %s::vector, 'retired-model@768', 'public',
+             {vectors.CONFIGURATION_VALUES}),
             (%s, 'pts_2000000000', %s, int8range(2000000000, 3000000000), 'never namespaced',
              'video_frame', 'embedded', %s, %s::vector, 'default', 'public', {vectors.CONFIGURATION_VALUES})
         """,
-        (source_id, tenant, config.EMBEDDING_MODEL, vector, _CURRENT_NAMESPACE,
-         source_id, tenant, vector,
-         source_id, tenant, config.EMBEDDING_MODEL, vector),
+        (
+            source_id,
+            tenant,
+            config.EMBEDDING_MODEL,
+            vector,
+            _CURRENT_NAMESPACE,
+            source_id,
+            tenant,
+            vector,
+            source_id,
+            tenant,
+            config.EMBEDDING_MODEL,
+            vector,
+        ),
     )
 
-    (state,) = await search.get_index_state(conn, tenant, [source_id])
+    (state,) = await search.get_index_state(conn, tenant, [source_id], vector_namespace=config.vector_namespace())
     found = await search.vector_search(
-        conn, vectors.constant(), tenant, top_n=10, content_id=source_id, allowed_classifications=["public"],
+        conn,
+        vectors.constant(),
+        tenant,
+        top_n=10,
+        content_id=source_id,
+        allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
 
     assert state["moment_count"] == 3
     assert state["searchable"] == 1
     assert [row["chunk_id"] for row in found] == ["pts_0"]
     assert state["searchable"] == sum(1 for row in found if row["embed_status"] == "embedded")
-
 
 
 async def test_retrieval_matches_a_stale_moment_by_namespace_and_never_counts_it_searchable(conn):
@@ -156,27 +185,39 @@ async def test_retrieval_matches_a_stale_moment_by_namespace_and_never_counts_it
             (%s, 'pts_1000000000', %s, int8range(1000000000, 2000000000), 'harbour crane',
              'video_frame', 'stale', %s, %s::vector, %s, 'public', {vectors.CONFIGURATION_VALUES})
         """,
-        (source_id, tenant, vector,
-         source_id, tenant, config.EMBEDDING_MODEL, vector, _CURRENT_NAMESPACE),
+        (source_id, tenant, vector, source_id, tenant, config.EMBEDDING_MODEL, vector, _CURRENT_NAMESPACE),
     )
 
     dense = await search.vector_search(
-        conn, vectors.constant(), tenant, top_n=10, content_id=source_id, allowed_classifications=["public"],
+        conn,
+        vectors.constant(),
+        tenant,
+        top_n=10,
+        content_id=source_id,
+        allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
     sparse = await search.sparse_search(
-        conn, "harbour crane", tenant, top_n=10, content_id=source_id, allowed_classifications=["public"],
+        conn,
+        "harbour crane",
+        tenant,
+        top_n=10,
+        content_id=source_id,
+        allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
-    (state,) = await search.get_index_state(conn, tenant, [source_id])
+    (state,) = await search.get_index_state(conn, tenant, [source_id], vector_namespace=config.vector_namespace())
 
     assert [row["chunk_id"] for row in dense] == ["pts_1000000000"]
     assert [row["chunk_id"] for row in sparse] == ["pts_1000000000"]
     assert (state["moment_count"], state["searchable"], state["stale"]) == (2, 0, 2)
 
+
 async def test_index_state_answers_for_an_asset_this_tenant_holds_nothing_for(conn):
     """One row out of an aggregate over zero rows, which is what makes "never ingested here" answerable
     without a special case: the same shape, all zeros, rather than an empty result the caller has to
     interpret before it can act."""
-    (state,) = await search.get_index_state(conn, "default", ["f" * 64])
+    (state,) = await search.get_index_state(conn, "default", ["f" * 64], vector_namespace=config.vector_namespace())
 
     assert state["moment_count"] == 0
     assert (state["covered_from_ns"], state["covered_to_ns"]) == (None, None)

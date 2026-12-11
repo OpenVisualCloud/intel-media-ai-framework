@@ -31,7 +31,7 @@ def index(conn, monkeypatch):
     async def fake_acquire(timeout=None):
         yield conn
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
     monkeypatch.setattr(search_server.db, "acquire", fake_acquire)

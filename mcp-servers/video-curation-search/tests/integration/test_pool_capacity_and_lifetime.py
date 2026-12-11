@@ -21,11 +21,12 @@ import logging
 
 import anyio
 import pytest
+import vectors
 from psycopg_pool import PoolTimeout
 
-import vectors
 from search import config, db, reindex, search_server
 from search import search as search_module
+from search.profiles import default_embedding_profile
 
 _TENANT = "pool-capacity"
 _SOURCE_ID = "7" * 64
@@ -56,15 +57,16 @@ def gateway(monkeypatch):
     """Stand in for both model calls, so what a query waits on here is only the pool.
 
     The embedding and the reranker call are the model calls a query makes, and the reranker is the
-    slowest step, so both are the points where a held connection would do the most damage. Neither is faked away as instantaneous: each yields to the event loop, which is what
+    slowest step, so both are the points where a held connection would do the most damage. Neither
+    is faked away as instantaneous: each yields to the event loop, which is what
     lets a concurrent query interleave and reach capacity.
     """
 
-    async def fake_embedding(text, is_query=False):
+    async def fake_embedding(text, profile, is_query=False):
         await anyio.sleep(0.05)
         return _VECTOR
 
-    async def fake_rerank(query_text, candidates, trace=None):
+    async def fake_rerank(query_text, candidates, trace=None, model=None):
         await anyio.sleep(0.05)
         return candidates
 
@@ -74,11 +76,18 @@ def gateway(monkeypatch):
 
 async def _seed(conn) -> None:
     await conn.execute(_SEED_SQL, {"source_id": _SOURCE_ID, "tenant": _TENANT})
-    await conn.execute(_SEED_CHUNK_SQL, {
-        "source_id": _SOURCE_ID, "chunk_key": "pts_0", "tenant": _TENANT,
-        "fused_text": "a player in a white jersey takes a jump shot",
-        "embedding": _VECTOR, "namespace": _VECTOR_NAMESPACE, "model": config.EMBEDDING_MODEL,
-    })
+    await conn.execute(
+        _SEED_CHUNK_SQL,
+        {
+            "source_id": _SOURCE_ID,
+            "chunk_key": "pts_0",
+            "tenant": _TENANT,
+            "fused_text": "a player in a white jersey takes a jump shot",
+            "embedding": _VECTOR,
+            "namespace": _VECTOR_NAMESPACE,
+            "model": config.EMBEDDING_MODEL,
+        },
+    )
     await conn.commit()
 
 
@@ -95,7 +104,9 @@ async def test_as_many_concurrent_queries_as_the_pool_is_wide_all_succeed(conn, 
 
     async def query(index: int) -> None:
         results[index] = await search_server.search(
-            query="a jump shot from the corner", tenant=_TENANT, top_n=5,
+            query="a jump shot from the corner",
+            tenant=_TENANT,
+            top_n=5,
         )
 
     async with anyio.create_task_group() as tg:
@@ -108,7 +119,9 @@ async def test_as_many_concurrent_queries_as_the_pool_is_wide_all_succeed(conn, 
 
 
 async def test_more_concurrent_queries_than_connections_queue_instead_of_failing(
-    conn, pooled_db, gateway,
+    conn,
+    pooled_db,
+    gateway,
 ):
     """Past capacity the extra queries have to wait and then run, not fail. That only holds while a
     query releases each connection before it needs the next one - a query holding one while waiting
@@ -121,7 +134,9 @@ async def test_more_concurrent_queries_than_connections_queue_instead_of_failing
 
     async def query() -> None:
         result = await search_server.search(
-            query="a jump shot from the corner", tenant=_TENANT, top_n=5,
+            query="a jump shot from the corner",
+            tenant=_TENANT,
+            top_n=5,
         )
         results.append(result)
 
@@ -148,7 +163,9 @@ async def test_a_query_cancelled_mid_flight_leaves_the_pool_usable(conn, pooled_
     assert scope.cancelled_caught
 
     result = await search_server.search(
-        query="a jump shot from the corner", tenant=_TENANT, top_n=5,
+        query="a jump shot from the corner",
+        tenant=_TENANT,
+        top_n=5,
     )
     assert [chunk.chunk_id for chunk in result.chunks] == ["pts_0"]
 
@@ -166,28 +183,38 @@ async def test_a_re_embedding_pass_holds_no_connection_while_it_embeds(conn, poo
     source_id = "8" * 64
     await conn.execute(_SEED_SQL, {"source_id": source_id, "tenant": tenant})
     for i in range(3):
-        await conn.execute(_SEED_CHUNK_SQL, {
-            "source_id": source_id, "chunk_key": f"pts_{i}", "tenant": tenant,
-            "fused_text": f"a moment {i}", "embedding": _VECTOR,
-            "namespace": "old@768", "model": "old-model",
-        })
+        await conn.execute(
+            _SEED_CHUNK_SQL,
+            {
+                "source_id": source_id,
+                "chunk_key": f"pts_{i}",
+                "tenant": tenant,
+                "fused_text": f"a moment {i}",
+                "embedding": _VECTOR,
+                "namespace": "old@768",
+                "model": "old-model",
+            },
+        )
     await conn.commit()
     await pooled_db(min_size=1, max_size=1)
 
-    async def embed_needing_a_connection(texts):
+    async def embed_needing_a_connection(texts, profile):
         async with db.acquire() as own:
             await own.execute("SELECT 1")
         return [_VECTOR for _ in texts]
 
     monkeypatch.setattr(reindex, "generate_embeddings_batched", embed_needing_a_connection)
 
-    report = await reindex.queue_reindex(tenant=tenant, limit=500)
+    report = await reindex.queue_reindex(profile=default_embedding_profile(), tenant=tenant, limit=500)
 
     assert (report["status"], report["processed"]) == ("completed", 3)
 
 
 async def test_a_query_that_cannot_get_a_connection_says_so_within_the_acquire_timeout(
-    conn, pooled_db, gateway, monkeypatch,
+    conn,
+    pooled_db,
+    gateway,
+    monkeypatch,
 ):
     """Saturation has to surface as a prompt, named failure. The pool's own default wait is 30s, long
     enough that a caller sees a hang rather than an overloaded server, so every checkout inherits a
@@ -201,7 +228,9 @@ async def test_a_query_that_cannot_get_a_connection_says_so_within_the_acquire_t
         await held.execute("SELECT 1")
         with pytest.raises(PoolTimeout):
             await search_server.search(
-                query="a jump shot from the corner", tenant=_TENANT, top_n=5,
+                query="a jump shot from the corner",
+                tenant=_TENANT,
+                top_n=5,
             )
 
 
@@ -214,7 +243,9 @@ async def test_one_query_completes_against_a_single_connection_pool(conn, pooled
     await pooled_db(min_size=1, max_size=1)
 
     result = await search_server.search(
-        query="a jump shot from the corner", tenant=_TENANT, top_n=5,
+        query="a jump shot from the corner",
+        tenant=_TENANT,
+        top_n=5,
     )
 
     assert [chunk.chunk_id for chunk in result.chunks] == ["pts_0"]
@@ -247,7 +278,9 @@ async def _terminate_other_backends(conn) -> None:
 async def _backend_pid() -> int:
     async with db.acquire() as pooled:
         cur = await pooled.execute("SELECT pg_backend_pid()")
-        (pid,) = await cur.fetchone()
+        row = await cur.fetchone()
+        assert row is not None
+        (pid,) = row
     return pid
 
 
@@ -265,7 +298,9 @@ def _discards(caplog) -> list[logging.LogRecord]:
 
 
 async def test_every_call_after_a_database_restart_gets_a_working_connection(
-    conn, pooled_db, caplog,
+    conn,
+    pooled_db,
+    caplog,
 ):
     """The failure seen against a restarted Postgres: each idle connection the restart ended was lent
     to the next call, which failed with `terminating connection due to administrator command`, once
@@ -295,9 +330,13 @@ async def test_concurrent_calls_after_a_database_restart_all_succeed(conn, poole
     results = []
 
     async def query() -> None:
-        results.append(await search_server.search(
-            query="a jump shot from the corner", tenant=_TENANT, top_n=5,
-        ))
+        results.append(
+            await search_server.search(
+                query="a jump shot from the corner",
+                tenant=_TENANT,
+                top_n=5,
+            )
+        )
 
     async with anyio.create_task_group() as tg:
         for _ in range(config.PG_POOL_MIN_SIZE):
@@ -314,7 +353,9 @@ async def test_the_first_search_after_a_database_restart_succeeds(conn, pooled_d
     await _terminate_other_backends(conn)
 
     result = await search_server.search(
-        query="a jump shot from the corner", tenant=_TENANT, top_n=5,
+        query="a jump shot from the corner",
+        tenant=_TENANT,
+        top_n=5,
     )
     assert [chunk.chunk_id for chunk in result.chunks] == ["pts_0"]
 

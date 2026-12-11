@@ -3,7 +3,7 @@
 [architecture](architecture.md) · [configuration](configuration.md) · [security & limitations](security-and-limitations.md)
 
 The Search MCP Server ([video-curation-search/src/search/search_server.py](../src/search/search_server.py))
-exposes **seven MCP tools and one HTTP route**. MCP is the interface: there is no
+exposes **nine MCP tools and one HTTP route**. MCP is the interface: there is no
 REST mirror of the tools, and `/health` exists only for the deployment's
 readiness probe.
 
@@ -33,7 +33,7 @@ Values inside the JSON blocks are **placeholders, not sample data**:
 | `<content_id>`, `<chunk_id>`, `<artifact_id>`, `<uri>`, `<sha256>` | An identifier or locator you copy from a previous result; never one you compose. |
 | `<int>`, `<float>`, `<bool>`, `<string>` | A value of that JSON type. |
 | `<start_ns>`, `<end_ns>` | Integer nanoseconds on the asset's own timeline. |
-| `<EMBEDDING_MODEL>`, `<RERANK_MODEL>` | Whatever the deployment is configured with ([configuration.md](configuration.md)). |
+| `<EMBEDDING_MODEL>`, `<RERANK_MODEL>` | The tenant's embedding model and the search's reranker: a model from `EMBEDDING_MODELS` or `RERANK_MODELS`, the deployment default when none was chosen ([configuration.md](configuration.md)). |
 | `"anything else in quotes"` | A **literal** the server really emits — an enum member, a status string, an error message. Those are contract, not example. |
 
 The authoritative machine-readable schema is the running server's own, so prefer
@@ -48,7 +48,7 @@ async with Client("http://<host>:<port>/mcp") as client:
         print(tool.name, tool.input_schema, tool.output_schema)
 ```
 
-## The seven tools
+## The nine tools
 
 | Tool | What it is for | Reads/writes | `readOnly` | `destructive` | `idempotent` | `openWorld` |
 |---|---|---|---|---|---|---|
@@ -59,10 +59,13 @@ async with Client("http://<host>:<port>/mcp") as client:
 | [`create_text_embedding`](#create_text_embedding) | Embed one text, for diagnosis | writes nothing; calls the gateway | ✔ | ✘ | ✔ | ✔ |
 | [`reindex`](#reindex) | Re-embed rows onto the current model | **writes** the index; calls the gateway | ✘ | ✘ | ✔ | ✔ |
 | [`delete_content`](#delete_content) | Permanently remove an asset, or one kind of its moments | **deletes** from the index only | ✘ | ✔ | ✔ | ✘ |
+| [`select_embedding_model`](#select_embedding_model) | Choose a tenant's embedding model while its index is empty | **writes** one setting row | ✘ | ✘ | ✔ | ✘ |
+| [`clear_index`](#clear_index) | Permanently remove everything a tenant's index holds | **deletes** from the index only | ✘ | ✔ | ✔ | ✘ |
 
 `openWorldHint` follows one rule with no exceptions: **true exactly when a tool
-calls a model on the shared LiteLLM gateway**. `delete_content` changes what
-other callers see but calls no model, so it is closed-world. The table is
+calls a model on the shared LiteLLM gateway**. `delete_content` and `clear_index`
+change what other callers see but call no model, so they are closed-world, and so is
+`select_embedding_model`, which records a choice without calling the model it names. The table is
 enforced by
 [video-curation-search/tests/contract/test_advertised_surface.py](../tests/contract/test_advertised_surface.py),
 not just documented here.
@@ -140,7 +143,15 @@ Two capabilities are deliberately **not** tools:
 - **`tenant` is deployment configuration**, not a search filter. Omitted, it is
   the deployment's `DEFAULT_TENANT`, resolved on every call. Every read and write
   is scoped to it, and another tenant's content answers exactly like content that
-  does not exist.
+  does not exist. `clear_index` is the one exception: it takes no default and needs
+  the tenant twice.
+- **Each tenant has one embedding model; each search picks its reranker.** Every
+  moment a tenant indexes and every query it searches is embedded with the tenant's
+  model, the one `select_embedding_model` chose or else `EMBEDDING_MODEL`, because
+  vectors from two models are not comparable. It changes only while the tenant's
+  index is empty. The reranker is `search`'s `model_id`, from `RERANK_MODELS`. Every
+  model argument is named `model_id`, and each description says which model it means;
+  `reindex` keeps its older `model` argument.
 - **A call holds a database connection only while it is using one**, never across
   a model-gateway call and never two at once. So a `search` takes one connection
   for its retrieval SQL, gives it back, reranks holding nothing, then takes one
@@ -256,12 +267,14 @@ described is not findable, however good the query.
 | `to_ns` | integer \| null | 0 - 9223372036854775807 | `null` | Optional end of the time window, exclusive. A moment is kept when it overlaps `[from_ns, to_ns)` at all, not only when it fits entirely inside. Requires `from_ns`. |
 | `source_type` | `"video_frame"` \| `"video_event"` \| `"transcript_segment"` \| null | enum | `null` | Restrict to one kind of moment. Omit to search every kind. |
 | `job_id` | string \| null | 1 - 256 chars | `null` | The caller's opaque job identifier, recorded on this call's trace. Never generated by this server. |
+| `model_id` | string \| null | 1 - 256 chars | `null` → `RERANK_MODEL` | The **reranker** that orders the pool, one of `RERANK_MODELS`. Not the embedding model: the query is always embedded with the tenant's. A model not offered is refused with the list that is, before any work. |
 
 ### Output — `SearchResult`
 
 ```jsonc
 {
   "reranker_model": "<RERANK_MODEL>", // null exactly when every chunk's rerank_score is null
+  "embedding_model": "<EMBEDDING_MODEL>", // the tenant's, which embedded the query
   "chunks": [
     {
       "content_id": "<content_id>",
@@ -294,6 +307,7 @@ rather than on each chunk, so it keeps its null too.
 | Field | Type | Meaning |
 |---|---|---|
 | `reranker_model` | string \| null | Which model produced every chunk's `rerank_score` in this response - one value for the whole call, not per chunk. Null exactly when they are. |
+| `embedding_model` | string | The tenant's embedding model, which embedded the query and every moment searched. |
 | `chunks[]` | `RankedChunk[]` | Best first. An empty list is a valid answer, not an error. |
 | `…content_id` | string | The asset this moment belongs to. Pass it back to narrow later calls. |
 | `…chunk_id` | string | This moment's opaque key. The address `retrieve_evidence` and `get_index_state` accept. |
@@ -325,7 +339,7 @@ re-sort by either score.
 
 **`embed_status` is not reported.** Every leg matches a moment by its stored vector
 and `vector_namespace`, not by its status: a result was embedded under the model the
-deployment currently queries with. A moment whose vector a superseded model built,
+tenant currently queries with. A moment whose vector a superseded model built,
 including one `reindex` has marked `stale` but not yet re-embedded, is simply absent.
 `get_index_state`'s `searchable`/`stale` counts say how much of an asset that leaves
 findable.
@@ -340,6 +354,8 @@ findable.
 | Every connection in the pool is busy | Fails after `PG_POOL_ACQUIRE_TIMEOUT_S` (logged as `PoolTimeout` and masked to `Error calling tool 'search'` for the caller). The server is saturated, not broken; retry. |
 | `from_ns` given without `to_ns`, or vice versa | Raises `pass both from_ns and to_ns to narrow by time, or neither`. |
 | `from_ns` greater than `to_ns` | Raises `from_ns must not be greater than to_ns: the window is [from_ns, to_ns)` before the query is embedded. |
+| `model_id` names a reranker not in `RERANK_MODELS` | Raises, naming the rerankers that are offered. Nothing is embedded or read. |
+| The tenant's stored embedding model is no longer in `EMBEDDING_MODELS` | Raises, naming the model. Offer it again, or clear the tenant and select another. |
 | `search_trace` write fails or outlives `SEARCH_TRACE_BUDGET_S` | The call **raises** `RecordNotWritten` ("search could not record its trace, so its results are withheld; retry") and returns no results. A search that cannot be accounted for is not returned. |
 | Nothing matches | Empty `chunks`, no error. Same answer for a wrong tenant or `content_id`, content of a classification the filter excludes, a moment with no vector, and content that was never described. Use `get_index_state` to tell those apart. |
 
@@ -521,7 +537,8 @@ Advertised title: *"Check whether an asset or a job's work is indexed and search
 
 ### What it does
 
-Index bookkeeping by asset, by job, or both. For each asset, **one summary**: how
+Index bookkeeping by asset, by job, or both, always with the tenant's embedding model
+and how many moments the whole tenant holds. For each asset, **one summary**: how
 many moments exist, how many of those `search` can actually return, how many are
 queued or superseded, which vector namespaces and fusion pipeline versions built
 them, how many of each kind there are, and what stretch of the timeline they cover.
@@ -538,6 +555,9 @@ It is the tool to call in three situations:
   asked for" — two identical-looking empty results with opposite fixes.
 - **After an indexing job**, to see how many bundles its calls indexed, skipped
   and failed, by reason code, and which assets it wrote.
+- **Before choosing an embedding model.** Called with neither `content_id` nor
+  `job_id`, it reports only the tenant: `embedding_model` and `tenant_moment_count`.
+  A count of 0 is the only state in which `select_embedding_model` is accepted.
 
 The key distinction it publishes is **present** versus **searchable**: only a
 moment whose embedding is built in the current vector namespace can be returned by
@@ -560,14 +580,14 @@ queues any indexing work of its own.
 
 | Argument | JSON type | Constraint | Default | Meaning |
 |---|---|---|---|---|
-| `content_id` | string \| null | non-empty | `null` | The asset to report on. Pass this, `job_id`, or both. |
+| `content_id` | string \| null | non-empty | `null` | The asset to report on. Pass this, `job_id`, both, or neither for the tenant alone. |
 | `job_id` | string \| null | 1 - 256 chars | `null` | The job to report on, exactly as passed to `index_chunk`. Without a `content_id`, `assets` holds every asset whose moments the job wrote, up to 50. |
 | `tenant` | string \| null | non-empty | `null` → `DEFAULT_TENANT` | Index partition to read. Omit it unless you were given one. |
 | `chunk_id` | string \| null | - | `null` | Narrow the asset's summary to this one moment. Requires `content_id`. |
 
-The handler raises before opening a connection when neither `content_id` nor
-`job_id` is given (`pass content_id, job_id, or both`), and when `chunk_id` is given
-without `content_id`.
+The handler raises before opening a connection when `chunk_id` is given without
+`content_id`. With neither `content_id` nor `job_id`, `job` is null and `assets` is
+empty.
 
 ### Output - `IndexState`
 
@@ -575,6 +595,8 @@ without `content_id`.
 {
   "tenant": "<tenant>",
   "current_vector_namespace": "<model>@<revision or unpinned>@<dim>",
+  "embedding_model": "<EMBEDDING_MODEL>",
+  "tenant_moment_count": <int>,          // every moment the tenant holds, in any state
   "job": {                               // null when no job_id was given
     "job_id": "<job_id>",
     "calls": <int>,                      // 0 means this tenant recorded no call under the job
@@ -606,7 +628,9 @@ without `content_id`.
 | Field | Type | Meaning |
 |---|---|---|
 | `tenant` | string | The partition inspected, after the default applied. |
-| `current_vector_namespace` | string | The embedding configuration `search` queries with, `model@revision@dimension`. |
+| `current_vector_namespace` | string | The embedding configuration `search` queries this tenant with, `model@revision@dimension`. |
+| `embedding_model` | string | The tenant's embedding model: the one `select_embedding_model` chose, or `EMBEDDING_MODEL`. |
+| `tenant_moment_count` | int | Every moment the tenant holds across all assets, in any state. 0 means the index is empty. |
 | `job` | `JobSummary` \| null | Null when no `job_id` was given. Otherwise the sum over the tenant's indexing records for that job: `calls`, `bundles`, `indexed`, `skipped`, `failed`, `reason_codes` (skips and failures by code), `first_call_at` and `last_update_at`. **`calls` 0 is the answer for an unknown job or a wrong tenant**, not an error. |
 | `assets[]` | `AssetIndexState[]` | With a `content_id`, that one asset (whole, not narrowed by the job). With only a `job_id`, each asset whose moments currently carry that job, ordered by `content_id`. A moment indexed again under a later job counts toward that later job. |
 | `…content_id` / `…chunk_id` | string \| null | What the summary describes. `chunk_id` is null unless one was passed. |
@@ -697,11 +721,15 @@ record counts outcomes by `reason_code` and lists each bundle's outcome (its
 position in the call, `content_id` and `chunk_id` when a key was derived, status
 and `reason_code`), so a job's skips and failures are found by `job_id` in the
 database. A call
-whose record cannot be written fails as a whole and writes nothing. The fused
-bundles are then embedded in as few gateway round trips as possible for the whole
-list, not one per bundle, and for each bundle whose embedding succeeded:
+whose record cannot be written fails as a whole and writes nothing. The tenant's
+embedding model is read in the same checkout, and a `model_id` naming another one
+refuses the call before the record. The fused bundles are then embedded with that
+model in as few gateway round trips as possible for the whole list, not one per
+bundle, and for each bundle whose embedding succeeded:
 
-6\. **Persist** in one transaction: upsert `source_asset`, insert the artifact
+6\. **Persist** in one transaction: hold the tenant's embedding model with a shared
+   lock and fail the moment as `embedding_model_changed` if it is no longer the one
+   that built the vector, upsert `source_asset`, insert the artifact
    rows, upsert the moment on `(tenant, source_id, chunk_key)` with its vector,
    its embedding configuration, its tool contracts, language, discontinuity flag
    and `job_id`, delete the `text_observation`, `detection` and `video_event` rows
@@ -731,6 +759,7 @@ not fetch anything from a URI, and it does not index `chunk_video` or
 | `classification` | `"public"` \| `"internal"` \| `"confidential"` \| `"restricted"` | enum | *required* | The classification of the asset these moments come from, applied to every moment in the call, and what `search` and `retrieve_evidence` later filter on. It belongs to the asset: indexing never changes a stored classification, so a bundle whose asset is already stored under a different one fails, naming both. |
 | `tenant` | string \| null | non-empty | `null` → `DEFAULT_TENANT` | Index partition to write into. The same bytes indexed under two tenants are two independent assets, each with its own classification. |
 | `job_id` | string \| null | 1 - 256 chars | `null` | The caller's opaque job identifier, recorded on every moment the call writes and on its indexing record. This server never generates one. |
+| `model_id` | string \| null | 1 - 256 chars | `null` | The **embedding model** the caller expects the tenant to use. When given and it differs from the tenant's, the call raises before its indexing record is opened, and nothing is embedded or written. The message begins `embedding_model_mismatch:`, so a caller indexing many calls under one `model_id` can stop at the first. Omit it to embed with the tenant's model, whatever it is. |
 
 #### Bundle shape
 
@@ -849,6 +878,7 @@ duration.
 | `failed` | `classification_mismatch` | The asset is already stored under another classification; both are named and nothing changes. |
 | `failed` | `upstream_failed` | A caption or detection this moment needs failed or was cancelled in media-processing; the reason names the upstream status, error code and `retryable`. Repeat that upstream call only when it is retryable, then send the bundle again; otherwise send it with only the entries that succeeded, if any remain, or else without that result. Nothing is written. |
 | `failed` | `embedding_failed` / `write_failed` | This server's own failure for that moment; a retry may succeed. The `reason` is a fixed sentence: the database's or gateway's own error is in the server log, not in the reply. |
+| `failed` | `embedding_model_changed` | The tenant's embedding model was changed by `select_embedding_model` while this call ran, so the vector built for the moment is no longer comparable. Nothing is written; send the bundle again to embed it with the new model. |
 
 A per-bundle failure is **reported, not raised**: one frame whose caption came
 back malformed must not discard the other moments fused in the same call. Each
@@ -877,15 +907,14 @@ It is not part of searching or indexing: `search` embeds your query for you and
 input**, so a vector from this tool cannot be fed back in.
 
 Text the model cannot take whole is shortened until it fits, and the result says so.
-For the default model that is text beyond about 350 words.
 
 ### Input
 
 | Argument | JSON type | Constraint | Default | Meaning |
 |---|---|---|---|---|
-| `text` | string | 1 - 20000 chars | *required* | The text to embed. A text beyond the model's input limit (about 350 words for the default model) is shortened, so this ceiling is well past the point where the result stops depending on the tail; it exists to bound what one call ships to the gateway. |
+| `text` | string | 1 - 20000 chars | *required* | The text to embed. A text beyond the embedding model's input limit is shortened to fit. This ceiling exists to bound what one call ships to the gateway. |
 | `include_vector` | boolean | — | `false` | Whether to return the floats themselves. Leave it off unless you are going to compute with them. |
-| `tenant` | string \| null | non-empty | `null` -> `DEFAULT_TENANT` | The tenant the call is audited under. The embedding itself reads no tenant data. |
+| `tenant` | string \| null | non-empty | `null` -> `DEFAULT_TENANT` | The tenant whose embedding model embeds the text, and the one the call is audited under. |
 | `job_id` | string \| null | 1 - 256 chars | `null` | The caller's opaque job identifier, recorded on this call's audit row. Never generated by this server. |
 
 ### Output — `TextEmbedding`
@@ -901,7 +930,7 @@ For the default model that is text beyond about 350 words.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `model` | string | The model that produced the vector — the same one that embeds indexed moments and search queries. Vectors from different models are not comparable. |
+| `model` | string | The model that produced the vector: the tenant's, the same one that embeds its indexed moments and search queries. Vectors from different models are not comparable. |
 | `dim` | int | How many dimensions it has. This is what a dimension mismatch against the index is diagnosed from, and it is reported whether or not the floats travel. |
 | `truncated` | bool | True means the vector describes only the opening of the text you passed. Nothing in the vector itself reveals that. |
 | `embedding` | float[] \| null | The vector, **only when `include_vector` is true**; null otherwise. |
@@ -930,9 +959,11 @@ Advertised title: *"Re-embed indexed moments onto the current model."*
 
 ### What it does
 
-Rebuilds vectors for a tenant's moments that are outside the deployment's current
+Rebuilds vectors for a tenant's moments that are outside the tenant's current
 vector namespace (`model@revision@dim`) or were never embedded, so they become
-searchable again after the embedding model or its pinned revision changes. A
+searchable again after the deployment's default model, or the pinned revision of
+the tenant's model, changes. It never changes which model a tenant uses: that is
+`select_embedding_model`, on an empty index. A
 dimension change is not a reindex: `embedding` is a fixed `VECTOR(1024)` column and
 `/health` stays unhealthy on a mismatch, so it means recreating the database and
 indexing the content again. `search` reads only the current namespace, so selection
@@ -971,7 +1002,7 @@ described, not a stale vector.
 
 | Argument | JSON type | Constraint | Default | Meaning |
 |---|---|---|---|---|
-| `model` | string \| null | must equal the configured `EMBEDDING_MODEL` | `null` -> the configured `EMBEDDING_MODEL` | A check, not a choice. Any other name is rejected: embedding always calls the configured model, so accepting another name would record a model that never produced the vector. Switching models means redeploying with the new `EMBEDDING_MODEL`, then calling `reindex`. |
+| `model` | string \| null | must equal the tenant's embedding model | `null` -> the tenant's embedding model | A check, not a choice. Any other name is rejected: embedding always calls the tenant's model, so accepting another name would record a model that never produced the vector. A tenant switches models only through `clear_index` and `select_embedding_model`. |
 | `tenant` | string \| null | non-empty | `null` -> `DEFAULT_TENANT` | The only tenant whose moments are re-embedded. |
 | `job_id` | string \| null | 1 - 256 characters | `null` | The caller's job, recorded on this call's `reindex_call` row and on the run this call opens. A run keeps the job that opened it, which the result names. Never generated by this server. |
 | `limit` | integer | 1 - 1000 | `500` | Rows per call. This is the only bound on how long the call runs, since the pass has no wall-clock abort of its own: it commits as it goes, and cutting it off would discard the report of what already landed. |
@@ -1080,10 +1111,121 @@ Uses:
 | `job_id` | string \| null | As given. |
 | `deleted.*` | int ≥ 0 | Rows removed per kind. All zeros means nothing matched in this tenant: already deleted, never indexed here, or a wrong identifier. A repeated deletion returns zeros. |
 
-The audit row (`deletion_record`) stores the tenant, `content_id`, `source_type`,
-`job_id`, the time and the counts per table. When nothing matched, it also records
-whether the same `content_id` exists under another tenant; the caller only ever
-sees zero counts.
+The audit row (`deletion_record`, `scope = 'asset'`) stores the tenant,
+`content_id`, `source_type`, `job_id`, the time and the counts per table. When
+nothing matched, it also records whether the same `content_id` exists under another
+tenant; the caller only ever sees zero counts.
+
+---
+
+## `select_embedding_model`
+
+Advertised title: *"Choose the embedding model for an empty index."*
+
+### What it does
+
+Makes `model_id` the tenant's **embedding model**: the one every later
+`index_chunk` embeds moments with, and every `search`, `create_text_embedding` and
+`reindex` call for the tenant uses. It is the embedding model, not the reranker,
+which `search` takes per call. A tenant that never selects one uses `EMBEDDING_MODEL`.
+
+A selection is accepted **only while the tenant holds no moments and has no reindex
+run open**, because vectors from two models cannot be compared and `search` reads one
+model's namespace. It takes a per-tenant lock that every `index_chunk` moment holds
+in shared mode for its own transaction, so either the selection sees the moment and
+refuses, or the moment sees the new model and fails as `embedding_model_changed`;
+never both. To change the model of a populated tenant: stop every job indexing into
+it, `clear_index`, `select_embedding_model`, then index the content again.
+
+Only the model name is stored, in `tenant_embedding_profile`. Its revision and
+dimension are whatever `EMBEDDING_MODELS` states at the time of each call, so a
+revision the operator pins later moves the tenant's vectors out of its namespace
+and `reindex` rebuilds them, as for the default model. A model later removed from
+`EMBEDDING_MODELS` makes the tenant's embedding calls raise, naming it.
+
+Selecting the model already in effect changes nothing and writes nothing. Every
+change writes an `embedding_selection_record` row (tenant, model, previous model,
+namespace, `job_id`) in the same transaction.
+
+### Input
+
+| Argument | JSON type | Constraint | Default | Meaning |
+|---|---|---|---|---|
+| `model_id` | string | 1 - 256 chars, one of `EMBEDDING_MODELS` | *required* | The **embedding model** to use. A model not offered is refused with the list that is. |
+| `tenant` | string \| null | non-empty | `null` → `DEFAULT_TENANT` | The tenant whose model changes. |
+| `job_id` | string \| null | 1 - 256 chars | `null` | The caller's job identifier, recorded on the selection record. |
+
+### Output - `EmbeddingModelSelection`
+
+```jsonc
+{
+  "tenant": "<tenant>",
+  "model_id": "<EMBEDDING_MODEL>",          // in effect now
+  "previous_model_id": "<EMBEDDING_MODEL>", // in effect before; the default when none was selected
+  "changed": <bool>,                        // false means model_id was already in effect
+  "vector_namespace": "<model>@<revision or unpinned>@<dim>",
+  "record_id": "<string>",                  // null when nothing changed
+  "job_id": null                            // as given; null when nothing changed
+}
+```
+
+| Situation | What happens |
+|---|---|
+| The tenant holds moments | Raises, naming the count and the model they were built with, and pointing at `clear_index`. Nothing changes. |
+| A reindex run is open for the tenant | Raises. `clear_index` supersedes the run. |
+| `model_id` is not offered | Raises, naming the offered models. |
+
+---
+
+## `clear_index`
+
+Advertised title: *"Permanently delete a tenant's whole index."*
+
+### What it does
+
+Removes **everything the tenant's index holds**: every asset, moment, caption,
+detection, event and artifact reference, in one transaction, child tables first, the
+same order `delete_content` uses for one asset. It locks every asset row of the
+tenant first, so a moment being written waits and is then removed too, and it marks
+a running reindex run `superseded` after the moments are gone. A moment committed
+after the clear is indexed as usual, so stop every job writing to the tenant first:
+for media-curation that means cancelling its jobs.
+
+It keeps the tenant's selected embedding model and the history of what its index
+did: search traces, read audits, indexing, reindex and deletion records. Media
+files are never touched. The audit row is a `deletion_record` with `scope =
+'tenant'` and no `source_id`, written in the same transaction, so a clear that
+cannot be recorded does not happen.
+
+`tenant` is **required and has no default**, unlike every other tool, and
+`confirm_tenant` must repeat it exactly; a mismatch raises before any connection is
+opened. Its main use is the first step of changing a tenant's embedding model.
+
+### Input
+
+| Argument | JSON type | Constraint | Default | Meaning |
+|---|---|---|---|---|
+| `tenant` | string | non-empty | *required* | The tenant to clear. |
+| `confirm_tenant` | string | must equal `tenant` | *required* | The same name again. |
+| `job_id` | string \| null | 1 - 256 chars | `null` | The caller's job identifier, recorded on the audit record. |
+
+### Output - `ClearIndexResult`
+
+```jsonc
+{
+  "record_id": "<string>",          // the deletion_record row
+  "tenant": "<tenant>",
+  "job_id": null,
+  "deleted": {
+    "assets": <int>, "moments": <int>, "artifacts": <int>,
+    "observations": <int>, "detections": <int>, "events": <int>
+  },
+  "reindex_superseded": <bool>,     // a running reindex run was ended
+  "embedding_model": "<EMBEDDING_MODEL>" // unchanged by the clear
+}
+```
+
+All zeros means the index was already empty; repeating a clear is safe.
 
 ---
 
@@ -1154,6 +1296,24 @@ delete_content(content_id=…)                                     → whole ass
 index_chunk(bundles=[…every moment…], classification="confidential")
 ```
 
+### Choosing the models for a pipeline (one pipeline, one tenant)
+
+```text
+get_index_state(tenant=…)                          → tenant_moment_count 0? the model can still change
+select_embedding_model(model_id="BAAI/bge-m3", tenant=…)   → changed false when it is already the default
+index_chunk(bundles=[…], classification=…, tenant=…, model_id="BAAI/bge-m3")
+search(query=…, tenant=…, model_id="BAAI/bge-reranker-v2-m3")   → reranker chosen per call
+```
+
+### Changing the embedding model of a populated tenant
+
+```text
+<cancel every curation job writing to the tenant>
+clear_index(tenant=…, confirm_tenant=…)            → everything gone, the old model kept
+select_embedding_model(model_id=…, tenant=…)       → accepted now the index is empty
+<index the content again>
+```
+
 ### Diagnosing an empty search
 
 ```text
@@ -1173,13 +1333,14 @@ create_text_embedding(text=…)      → is the query embedding's model and dime
 
 | Suite | What it holds |
 |---|---|
-| [tests/contract/test_advertised_surface.py](../tests/contract/test_advertised_surface.py) | Exactly seven tools, the annotation table above, `delete_content` as the only destructive tool, the folded-away tools staying folded, `search` owning the only `query` argument, `retrieve_evidence` requiring only `content_id`, and `/health` being the only non-`/mcp` route. |
+| [tests/contract/test_advertised_surface.py](../tests/contract/test_advertised_surface.py) | Exactly nine tools, the annotation table above, `delete_content` and `clear_index` as the only destructive tools, `clear_index` as the only tool requiring its tenant, every `model_id` saying which model it means, the folded-away tools staying folded, `search` owning the only `query` argument, `retrieve_evidence` requiring only `content_id`, and `/health` being the only non-`/mcp` route. |
 | [tests/contract/test_advertised_descriptions.py](../tests/contract/test_advertised_descriptions.py) | That each tool and argument description actually says what a calling model needs. |
 | [tests/contract/test_read_path_surface.py](../tests/contract/test_read_path_surface.py) | The read tools' advertised shapes: both scores, `matched_by`, `modality`, the access-policy object, evidence's `source_type`, `modality` and `discontinuity`, the bounded `job_id`, the `get_index_state` job and per-asset summaries, and that a lost trace or audit is described as an error. |
 | [tests/integration/test_read_path.py](../tests/integration/test_read_path.py) | The read path against real PostgreSQL: scores, modality and access policy on search results, the kind, modality and discontinuity flag in evidence, the job and per-asset index state, and the `search_trace` and `read_audit` rows each call writes, including the other-tenant note and a refused record failing the call. |
 | [tests/integration/test_search_trace.py](../tests/integration/test_search_trace.py) | What `search_trace` records against real PostgreSQL: each returned moment by its (`content_id`, `chunk_id`) pair with scores and classification, the candidate counts under both strategies, collapsed duplicates, the models and access-policy decision, the other-tenant note, and the row shapes the schema refuses. |
 | [tests/contract/test_delete_content_surface.py](../tests/contract/test_delete_content_surface.py) | `delete_content`'s arguments, bounds, result counts and the statements its description makes. |
 | [tests/integration/test_delete_content.py](../tests/integration/test_delete_content.py) | What a deletion removes, keeps and records against real PostgreSQL: whole-asset and per-kind deletion, artifact clean-up, tenant scope, the audit record, rollback on failure, waiting for an in-flight write, and reclassification. |
+| [tests/integration/test_model_selection.py](../tests/integration/test_model_selection.py) | Model choice against real PostgreSQL: a selected model embedding moments and queries, selection refused on a populated tenant or open reindex run, a moment failing as `embedding_model_changed` when the model changes mid-call, a selection waiting for a moment in flight, the reranker a search names, `reindex` following the tenant's model, and `clear_index` removing one tenant and recording it. |
 | [tests/unit/](../tests/unit/) | Per-tool behaviour: wire conversion, the rerank pool arithmetic and degradation contract, both `retrieve_evidence` modes and all five illegal argument combinations, per-bundle outcomes and continuation in `index_chunk`, the `reindex` report, truncation reporting, and the fail-closed trace and audit writes. |
 
 Run them from `video-curation-search/`:

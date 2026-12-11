@@ -142,8 +142,8 @@ async def test_audit_and_indexing_history_is_never_purged(db_conn):
             (tenant,),
         )
         await cur.execute(
-            "INSERT INTO deletion_record (tenant, source_id, deleted, created_at)"
-            f" VALUES (%s, 'a' || repeat('0', 63), %s, {old})",
+            "INSERT INTO deletion_record (tenant, scope, source_id, deleted, created_at)"
+            f" VALUES (%s, 'asset', 'a' || repeat('0', 63), %s, {old})",
             (tenant, json.dumps({"fusion_chunk": 0})),
         )
     await conn.commit()
@@ -164,8 +164,7 @@ async def test_the_cutoff_query_can_use_the_created_at_index(db_conn):
     async with conn.cursor() as cur:
         await cur.execute("SET LOCAL enable_seqscan = off")
         await cur.execute(
-            "EXPLAIN SELECT trace_id FROM search_trace WHERE created_at < now()"
-            " ORDER BY created_at LIMIT 10"
+            "EXPLAIN SELECT trace_id FROM search_trace WHERE created_at < now() ORDER BY created_at LIMIT 10"
         )
         plan = "\n".join(row[0] for row in await cur.fetchall())
     await conn.rollback()
@@ -177,14 +176,17 @@ def _point_config_at(monkeypatch, pg_container):
     for name, value in {
         "PG_HOST": pg_container.get_container_host_ip(),
         "PG_PORT": int(pg_container.get_exposed_port(5432)),
-        "PG_DATABASE": pg_container.dbname, "PG_USER": pg_container.username,
+        "PG_DATABASE": pg_container.dbname,
+        "PG_USER": pg_container.username,
         "PG_PASSWORD": pg_container.password,
     }.items():
         monkeypatch.setattr(config, name, value)
 
 
 def test_the_command_purges_with_the_configured_period_and_reports_it(
-    pg_container, monkeypatch, capsys,
+    pg_container,
+    monkeypatch,
+    capsys,
 ):
     _point_config_at(monkeypatch, pg_container)
     monkeypatch.setattr(config, "SEARCH_TRACE_RETENTION_DAYS", 36500)

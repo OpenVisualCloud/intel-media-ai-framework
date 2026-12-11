@@ -7,7 +7,8 @@ filter, even though its own embedding is a genuinely close match.
 At this test's scale (3001 rows), Postgres's planner normally prefers a plan that touches every
 row exactly (via fusion_chunk's other indexes covering `tenant`) over the HNSW scan, which
 would sidestep this entirely regardless of whether vector_search is correct, and the problem
-grows with corpus size, so it does not appear in small-corpus testing. The alternate indexes are dropped for the duration of each test (inside
+grows with corpus size, so it does not appear in small-corpus testing. The alternate indexes are
+dropped for the duration of each test (inside
 the same rolled-back transaction the `conn` fixture already uses) to stand in for a corpus large
 enough that the planner would choose the HNSW path on cost alone - the regime where this failure occurs.
 
@@ -18,6 +19,7 @@ whatever rows a test hands it and can't exercise an ANN scan's own under-return.
 import random
 
 import vectors
+
 from search import config
 from search import search as search_module
 
@@ -54,9 +56,7 @@ async def _force_the_ann_path(conn) -> None:
     sees this change."""
     await conn.execute("ANALYZE fusion_chunk;")
     await conn.execute("DROP INDEX fusion_chunk_source_time_idx;")
-    await conn.execute(
-        "ALTER TABLE fusion_chunk DROP CONSTRAINT fusion_chunk_tenant_source_id_chunk_key_key;"
-    )
+    await conn.execute("ALTER TABLE fusion_chunk DROP CONSTRAINT fusion_chunk_tenant_source_id_chunk_key_key;")
     await conn.execute("SET LOCAL enable_seqscan = off;")
 
 
@@ -100,19 +100,31 @@ async def test_classification_filtered_dense_leg_still_finds_a_row_crowded_out_o
     # belongs to the asset, and a genuinely close match for the query (noise=0.05, still
     # cosine-similar) - but every one of the 3000 background rows above is a tighter match, so it
     # never enters the unfiltered top-40 pgvector's default ef_search allows.
-    await conn.execute(_INSERT_CHUNK_SQL, {
-        "source_id": _RESTRICTED_SOURCE_ID, "chunk_key": "target_1", "tenant": "default",
-        "start_ns": 0, "end_ns": 500_000_000, "fused_text": "the one true answer",
-        "embedding": _near(query_vector, rng, noise=0.05), "vector_namespace": _VECTOR_NAMESPACE,
-        "classification": "restricted",
-    })
+    await conn.execute(
+        _INSERT_CHUNK_SQL,
+        {
+            "source_id": _RESTRICTED_SOURCE_ID,
+            "chunk_key": "target_1",
+            "tenant": "default",
+            "start_ns": 0,
+            "end_ns": 500_000_000,
+            "fused_text": "the one true answer",
+            "embedding": _near(query_vector, rng, noise=0.05),
+            "vector_namespace": _VECTOR_NAMESPACE,
+            "classification": "restricted",
+        },
+    )
     # ANALYZE sees this transaction's own uncommitted inserts, and no commit is needed - keep this
     # transaction uncommitted so the `conn` fixture's teardown rollback still isolates this test.
     await _force_the_ann_path(conn)
 
     rows = await search_module.vector_search(
-        conn, query_vector, tenant="default", top_n=200,
+        conn,
+        query_vector,
+        tenant="default",
+        top_n=200,
         allowed_classifications=["restricted"],
+        vector_namespace=config.vector_namespace(),
     )
 
     # allowed_classifications=["restricted"] matches exactly one row, and that row is a genuinely
@@ -132,10 +144,12 @@ async def test_content_id_scoped_dense_leg_finds_its_only_row_even_as_the_worst_
     query_vector = _unit_vector(rng)
 
     await conn.execute(
-        _INSERT_SOURCE_SQL, {"source_id": "background_asset", "tenant": "default", "classification": "public"},
+        _INSERT_SOURCE_SQL,
+        {"source_id": "background_asset", "tenant": "default", "classification": "public"},
     )
     await conn.execute(
-        _INSERT_SOURCE_SQL, {"source_id": "target_asset", "tenant": "default", "classification": "public"},
+        _INSERT_SOURCE_SQL,
+        {"source_id": "target_asset", "tenant": "default", "classification": "public"},
     )
 
     background_rows = [
@@ -158,16 +172,29 @@ async def test_content_id_scoped_dense_leg_finds_its_only_row_even_as_the_worst_
     # The target: the only chunk under its own content_id, deliberately the worst possible cosine
     # match in the whole corpus (the query vector's negation) - a brute-force scan of just this
     # asset's own rows still finds it, since content_id already narrows the universe to one row.
-    await conn.execute(_INSERT_CHUNK_SQL, {
-        "source_id": "target_asset", "chunk_key": "target_1", "tenant": "default",
-        "start_ns": 0, "end_ns": 500_000_000, "fused_text": "the one true answer",
-        "embedding": [-v for v in query_vector], "vector_namespace": _VECTOR_NAMESPACE,
-        "classification": "public",
-    })
+    await conn.execute(
+        _INSERT_CHUNK_SQL,
+        {
+            "source_id": "target_asset",
+            "chunk_key": "target_1",
+            "tenant": "default",
+            "start_ns": 0,
+            "end_ns": 500_000_000,
+            "fused_text": "the one true answer",
+            "embedding": [-v for v in query_vector],
+            "vector_namespace": _VECTOR_NAMESPACE,
+            "classification": "public",
+        },
+    )
 
     rows = await search_module.vector_search(
-        conn, query_vector, tenant="default", top_n=200, content_id="target_asset",
+        conn,
+        query_vector,
+        tenant="default",
+        top_n=200,
+        content_id="target_asset",
         allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
 
     assert [row["chunk_id"] for row in rows] == ["target_1"]
@@ -185,10 +212,15 @@ async def test_tenant_filtered_dense_leg_returns_only_the_callers_tenant_and_sti
     def rows_for(tenant: str, count: int, noise: float) -> list[dict]:
         return [
             {
-                "source_id": _SOURCE_ID, "chunk_key": f"{tenant}_{i}", "tenant": tenant,
-                "start_ns": i * 1_000_000_000, "end_ns": i * 1_000_000_000 + 500_000_000,
-                "fused_text": f"{tenant} content", "embedding": _near(query_vector, rng, noise=noise),
-                "vector_namespace": _VECTOR_NAMESPACE, "classification": "public",
+                "source_id": _SOURCE_ID,
+                "chunk_key": f"{tenant}_{i}",
+                "tenant": tenant,
+                "start_ns": i * 1_000_000_000,
+                "end_ns": i * 1_000_000_000 + 500_000_000,
+                "fused_text": f"{tenant} content",
+                "embedding": _near(query_vector, rng, noise=noise),
+                "vector_namespace": _VECTOR_NAMESPACE,
+                "classification": "public",
             }
             for i in range(count)
         ]
@@ -199,7 +231,12 @@ async def test_tenant_filtered_dense_leg_returns_only_the_callers_tenant_and_sti
     await _force_the_ann_path(conn)
 
     rows = await search_module.vector_search(
-        conn, query_vector, tenant="ann-caller", top_n=50, allowed_classifications=["public"],
+        conn,
+        query_vector,
+        tenant="ann-caller",
+        top_n=50,
+        allowed_classifications=["public"],
+        vector_namespace=config.vector_namespace(),
     )
 
     assert len(rows) == 50

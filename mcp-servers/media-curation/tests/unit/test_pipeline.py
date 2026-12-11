@@ -11,6 +11,8 @@ from curation.pipeline import (
     caption_batches,
     frame_windows,
 )
+from curation.upstream import REFUSED, error_envelope
+from search.contracts import IndexChunkResult
 from tests.fakes import (
     SECOND,
     SOURCE_ID,
@@ -56,14 +58,92 @@ async def test_every_media_call_is_bounded_by_its_deadline_plus_the_configured_m
         "probe_video": limits.PROBE_TIMEOUT_S,
         "sample_frames": limits.SAMPLE_FRAMES_TIMEOUT_S,
         "detect_objects": limits.DETECT_OBJECTS_TIMEOUT_S,
-        "caption_image": limits.CAPTION_IMAGE_TIMEOUT_S,
+        "caption_image": limits.CAPTION_IMAGE_MAX_DEADLINE_S,
         "extract_audio": limits.EXTRACT_AUDIO_TIMEOUT_S,
-        "transcribe_audio": limits.TRANSCRIBE_AUDIO_TIMEOUT_S,
+        "transcribe_audio": limits.TRANSCRIBE_AUDIO_MAX_DEADLINE_S,
     }
     media, _, _ = await _run("full")
     assert {tool for tool, _ in media.timeouts} == set(deadlines)
     for tool, timeout_s in media.timeouts:
         assert timeout_s == deadlines[tool] + 7, tool
+
+
+async def test_the_hosted_model_calls_leave_the_deadline_to_media_processing():
+    """A fixed deadline too short for the chosen model is refused before any work, so caption_image and
+    transcribe_audio are sent none and media-processing sizes it from the model's measured speed."""
+    media, _, _ = await _run("full")
+    for tool in ("caption_image", "transcribe_audio"):
+        calls = media.calls_to(tool)
+        assert calls, tool
+        assert all("execution" not in call for call in calls), tool
+
+
+def _with_models(preset: str, **models) -> plans.Plan:
+    return plans.with_models(plans.resolve(preset), **models)
+
+
+async def test_the_chosen_captioning_and_speech_models_reach_every_call():
+    plan = _with_models("full", vision_model="qwen3-vl-30b-a3b-instruct", speech_model="whisper-large-v3")
+    media, search, job = await _run(plan)
+
+    captions = media.calls_to("caption_image")
+    transcriptions = media.calls_to("transcribe_audio")
+    assert captions and transcriptions
+    assert {call["options"]["model_profile"] for call in captions} == {"qwen3-vl-30b-a3b-instruct"}
+    assert {call["options"]["model_profile"] for call in transcriptions} == {"whisper-large-v3"}
+    assert job.total("failed") == 0
+    assert job.total("indexed") == len(search.moments)
+
+
+async def test_a_plan_naming_no_model_lets_media_processing_choose():
+    media, _, _ = await _run("full")
+    for tool in ("caption_image", "transcribe_audio"):
+        assert all("model_profile" not in call["options"] for call in media.calls_to(tool)), tool
+
+
+async def test_the_expected_embedding_model_is_sent_on_every_index_call():
+    _, search, _ = await _run(_with_models("full", embedding_model="BAAI/bge-m3"))
+    assert search.calls
+    assert {call["model_id"] for call in search.calls} == {"BAAI/bge-m3"}
+
+
+async def test_without_an_expected_embedding_model_the_tenant_s_is_used():
+    _, search, _ = await _run("full")
+    assert search.calls
+    assert all("model_id" not in call for call in search.calls)
+
+
+def _refusal(message: str) -> dict:
+    return error_envelope(REFUSED, message, retryable=False)
+
+
+async def test_an_embedding_model_mismatch_stops_the_job_at_the_first_refusal():
+    mismatch = (
+        f"{limits.EMBEDDING_MODEL_MISMATCH}: model_id 'BAAI/bge-m3' is not tenant 'local''s embedding model "
+        "('BAAI/bge-large-en-v1.5'); nothing was indexed"
+    )
+    media = FakeMedia(duration_ns=15 * MINUTE, has_audio=False)
+    search = FakeSearch(scripted=[_refusal(mismatch)])
+    job = MemoryJob()
+
+    with pytest.raises(FatalJobError) as raised:
+        await _pipeline(media, search, job, _with_models("frames-captioned", embedding_model="BAAI/bge-m3")).run()
+
+    assert raised.value.code == "EMBEDDING_MODEL_MISMATCH"
+    assert raised.value.message == mismatch
+    assert len(search.calls) == 1
+    assert len(media.calls_to("sample_frames")) == 1
+    assert not search.moments
+
+
+async def test_any_other_refused_index_call_fails_only_its_own_moments():
+    media = FakeMedia(duration_ns=15 * MINUTE, has_audio=False)
+    search = FakeSearch(scripted=[_refusal("index_chunk refused the call")])
+    _, _, job = await _run(_with_models("frames-captioned", embedding_model="BAAI/bge-m3"), media=media, search=search)
+
+    assert job.total("failed") == 30
+    assert job.total("indexed") == 900 - 30
+    assert any(error["code"] == REFUSED for error in job.errors())
 
 
 async def test_every_index_call_carries_the_job_tenant_and_classification():
@@ -146,6 +226,32 @@ async def test_a_partly_failed_caption_fails_only_that_frame():
     assert job.total("failed") == 1
     assert [e["code"] for e in job.errors()] == ["upstream_failed"]
     assert any("partial" in w for w in job.warnings())
+
+
+class _ModelChangedSearch(FakeSearch):
+    """index_chunk as search reports it when the tenant's embedding model changed while the call ran:
+    every bundle fused and embedded, and the first one failed with that reason by search's own result
+    model."""
+
+    async def call(self, tool: str, arguments: dict, timeout_s: float) -> dict:
+        report = await super().call(tool, arguments, timeout_s)
+        first = report["results"][0]
+        report["results"][0] = {
+            "status": "failed",
+            "chunk_id": first["chunk_id"],
+            "reason_code": "embedding_model_changed",
+            "reason": "the tenant's embedding model changed during the call; send it again",
+        }
+        report["indexed"] -= 1
+        report["failed"] += 1
+        return IndexChunkResult.model_validate(report).model_dump()
+
+
+async def test_a_moment_the_embedding_model_changed_under_is_reported_with_searchs_code():
+    _, _, job = await _run("frames-captioned", media=FakeMedia(duration_ns=5 * SECOND), search=_ModelChangedSearch())
+    assert job.total("failed") == 1
+    assert job.total("indexed") == 4
+    assert [(e["code"], e["stage"]) for e in job.errors()] == [("embedding_model_changed", "index_chunk")]
 
 
 async def test_a_retryable_failure_is_retried_under_a_new_key():

@@ -9,11 +9,13 @@ while holding no state of its own.
 import asyncio
 import math
 import re
+from typing import cast
 
 import httpx
 
 from . import config
 from .db import EmbeddingDimensionMismatch
+from .profiles import EmbeddingProfile
 
 # Parses the model's real token limit out of a too-long-input rejection. The rejection's own
 # token-count figure is deliberately not parsed too: only the limit is trusted, and a safe size is
@@ -22,24 +24,6 @@ _CONTEXT_LENGTH_ERROR_RE = re.compile(r"maximum context length is (\d+) tokens")
 
 # One retry per halving, capped so a pathological input can't retry forever.
 _MAX_SHRINK_ATTEMPTS = 4
-
-# Fallback starting point when a 400's body doesn't match the pattern above (an unrecognized
-# gateway/backend wording). Conservative for English WordPiece at ~1.3 tokens/word.
-_MAX_EMBEDDING_INPUT_WORDS = 350
-
-
-def embedding_configuration() -> dict:
-    """How this deployment builds a stored vector, recorded beside it so a vector is never compared
-    with one built differently."""
-    return {
-        "vector_namespace": config.vector_namespace(),
-        "embed_model": config.EMBEDDING_MODEL,
-        "embed_model_revision": config.EMBEDDING_MODEL_REVISION or None,
-        "embed_dim": config.EMBEDDING_DIM,
-        "embed_query_prefix": config.embedding_query_prefix(),
-        "embed_document_prefix": config.EMBEDDING_DOCUMENT_PREFIX,
-        "embed_max_input_words": _MAX_EMBEDDING_INPUT_WORDS,
-    }
 
 
 def _parse_context_length_limit(response: httpx.Response) -> int | None:
@@ -55,26 +39,28 @@ class MalformedEmbeddingResponse(ValueError):
     """The gateway answered, but not with exactly one usable vector per input sent."""
 
 
-def _assert_dimension(embedding: list[float]) -> None:
-    if len(embedding) != config.EMBEDDING_DIM:
+def _assert_dimension(embedding: list[float], profile: EmbeddingProfile) -> None:
+    if len(embedding) != profile.dim:
         raise EmbeddingDimensionMismatch(
-            f"embedding gateway returned a {len(embedding)}-dim vector for "
-            f"EMBEDDING_MODEL={config.EMBEDDING_MODEL!r}, but config.EMBEDDING_DIM is "
-            f"{config.EMBEDDING_DIM}."
+            f"embedding gateway returned a {len(embedding)}-dim vector for model "
+            f"{profile.model!r}, but this deployment serves it at {profile.dim} dimensions."
         )
 
 
-def _valid_vector(embedding) -> list[float]:
+def _valid_vector(embedding, profile: EmbeddingProfile) -> list[float]:
     if not isinstance(embedding, list) or not all(
-        isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-        for x in embedding
+        isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) for x in embedding
     ):
         raise MalformedEmbeddingResponse("embedding gateway returned a non-numeric or non-finite vector")
-    _assert_dimension(embedding)
+    _assert_dimension(embedding, profile)
     return embedding
 
 
-def _parse_embeddings(response: httpx.Response, expected: int) -> list[list[float]]:
+def _parse_embeddings(
+    response: httpx.Response,
+    expected: int,
+    profile: EmbeddingProfile,
+) -> list[list[float]]:
     """Return one vector per input, in input order, or raise.
 
     A partial answer is rejected as a whole rather than filled in: a position the gateway left out,
@@ -87,9 +73,7 @@ def _parse_embeddings(response: httpx.Response, expected: int) -> list[list[floa
         raise MalformedEmbeddingResponse(f"embedding gateway returned an unreadable reply: {exc!r}") from exc
     if not isinstance(data, list) or len(data) != expected:
         count = len(data) if isinstance(data, list) else "no"
-        raise MalformedEmbeddingResponse(
-            f"embedding gateway returned {count} embeddings for {expected} inputs"
-        )
+        raise MalformedEmbeddingResponse(f"embedding gateway returned {count} embeddings for {expected} inputs")
     vectors: list[list[float] | None] = [None] * expected
     for item in data:
         index = item.get("index") if isinstance(item, dict) else None
@@ -97,21 +81,25 @@ def _parse_embeddings(response: httpx.Response, expected: int) -> list[list[floa
             raise MalformedEmbeddingResponse(f"embedding gateway returned an invalid index {index!r}")
         if vectors[index] is not None:
             raise MalformedEmbeddingResponse(f"embedding gateway returned index {index} twice")
-        vectors[index] = _valid_vector(item.get("embedding"))
-    return vectors
+        vectors[index] = _valid_vector(item.get("embedding"), profile)
+    return cast(list[list[float]], vectors)
 
 
-async def _post_embeddings(input_value, timeout: float) -> httpx.Response:
+async def _post_embeddings(input_value, timeout: float, model: str) -> httpx.Response:
     async with httpx.AsyncClient() as client:
         return await client.post(
             f"{config.LITELLM_BASE_URL.rstrip('/')}/v1/embeddings",
             headers={"Authorization": f"Bearer {config.LITELLM_API_KEY}"},
-            json={"model": config.EMBEDDING_MODEL, "input": input_value},
+            json={"model": model, "input": input_value},
             timeout=timeout,
         )
 
 
-async def _embed_one_with_retry(text: str, timeout: float | None = None) -> tuple[list[float], bool]:
+async def _embed_one_with_retry(
+    text: str,
+    profile: EmbeddingProfile,
+    timeout: float | None = None,
+) -> tuple[list[float], bool]:
     """Send one text as-is; if the gateway rejects it as too long for the model's real context
     window, retry with it repeatedly halved until it fits or the retry budget runs out - discovered
     from the rejection itself, not a limit guessed up front. Returns (embedding, was_shortened).
@@ -123,47 +111,58 @@ async def _embed_one_with_retry(text: str, timeout: float | None = None) -> tupl
     if timeout is None:
         timeout = config.EMBEDDING_HTTP_TIMEOUT_S
     async with asyncio.timeout(config.EMBEDDING_BUDGET_S):
-        return await _embed_one_shrinking_on_reject(text, timeout)
+        return await _embed_one_shrinking_on_reject(text, profile, timeout)
 
 
-async def _embed_one_shrinking_on_reject(text: str, timeout: float) -> tuple[list[float], bool]:
-    response = await _post_embeddings(text, timeout)
+async def _embed_one_shrinking_on_reject(
+    text: str,
+    profile: EmbeddingProfile,
+    timeout: float,
+) -> tuple[list[float], bool]:
+    response = await _post_embeddings(text, timeout, profile.model)
     if response.status_code != 400:
         response.raise_for_status()
-        return _parse_embeddings(response, 1)[0], False
+        return _parse_embeddings(response, 1, profile)[0], False
 
     max_tokens = _parse_context_length_limit(response)
     words = text.split()
-    keep = max_tokens // 2 if max_tokens is not None else _MAX_EMBEDDING_INPUT_WORDS
+    # A rejection in an unrecognized wording names no limit, so the profile's conservative input
+    # length is the starting point instead.
+    keep = max_tokens // 2 if max_tokens is not None else profile.max_input_words
     keep = max(1, min(keep, len(words) - 1)) if len(words) > 1 else 1
 
     for _ in range(_MAX_SHRINK_ATTEMPTS):
-        response = await _post_embeddings(" ".join(words[:keep]), timeout)
+        response = await _post_embeddings(" ".join(words[:keep]), timeout, profile.model)
         if response.status_code != 400 or keep <= 1:
             break
         keep = max(1, keep // 2)
     response.raise_for_status()
-    return _parse_embeddings(response, 1)[0], True
+    return _parse_embeddings(response, 1, profile)[0], True
 
 
-def _prefixed(text: str, is_query: bool) -> str:
-    prefix = config.embedding_query_prefix() if is_query else config.EMBEDDING_DOCUMENT_PREFIX
-    return prefix + text
+def _prefixed(text: str, profile: EmbeddingProfile, is_query: bool) -> str:
+    return (profile.query_prefix if is_query else profile.document_prefix) + text
 
 
-async def generate_embedding(text: str, is_query: bool = False) -> list[float]:
-    embedding, _ = await _embed_one_with_retry(_prefixed(text, is_query))
+async def generate_embedding(
+    text: str,
+    profile: EmbeddingProfile,
+    is_query: bool = False,
+) -> list[float]:
+    embedding, _ = await _embed_one_with_retry(_prefixed(text, profile, is_query), profile)
     return embedding
 
 
 async def generate_embedding_reporting_truncation(
-    text: str, is_query: bool = False,
+    text: str,
+    profile: EmbeddingProfile,
+    is_query: bool = False,
 ) -> tuple[list[float], bool]:
     """Like generate_embedding, but also reports whether the gateway's real limit forced a
     shortened retry - for create_text_embedding, which exists so a caller can inspect what actually
     happened to their text rather than trust a prediction made before the call.
     """
-    return await _embed_one_with_retry(_prefixed(text, is_query))
+    return await _embed_one_with_retry(_prefixed(text, profile, is_query), profile)
 
 
 # Caps how many texts ride in one request, independent of any single text's own length limit -
@@ -174,7 +173,9 @@ MAX_BATCH_SIZE = 64
 
 
 async def generate_embeddings_batched(
-    texts: list[str], is_query: bool = False,
+    texts: list[str],
+    profile: EmbeddingProfile,
+    is_query: bool = False,
 ) -> list[list[float] | Exception]:
     """Embeds many texts in as few gateway round trips as possible. Embedding per bundle, serially,
     would make a long asset cost one sequential network round trip per moment inside a single MCP
@@ -189,26 +190,33 @@ async def generate_embeddings_batched(
     """
     if not texts:
         return []
-    inputs = [_prefixed(text, is_query) for text in texts]
+    inputs = [_prefixed(text, profile, is_query) for text in texts]
 
-    results: list[list[float] | Exception] = [None] * len(texts)
+    results: list[list[float] | Exception | None] = [None] * len(texts)
     for start in range(0, len(inputs), MAX_BATCH_SIZE):
-        batch = inputs[start:start + MAX_BATCH_SIZE]
+        batch = inputs[start : start + MAX_BATCH_SIZE]
         try:
-            response = await _post_embeddings(batch, timeout=config.EMBEDDING_BATCH_HTTP_TIMEOUT_S)
+            response = await _post_embeddings(
+                batch,
+                timeout=config.EMBEDDING_BATCH_HTTP_TIMEOUT_S,
+                model=profile.model,
+            )
             if response.status_code == 400:
                 for offset, text in enumerate(batch):
                     try:
-                        embedding, _ = await _embed_one_with_retry(text)
+                        embedding, _ = await _embed_one_with_retry(text, profile)
                         results[start + offset] = embedding
-                    except (httpx.HTTPError, TimeoutError, MalformedEmbeddingResponse,
-                            EmbeddingDimensionMismatch) as exc:
+                    except (
+                        httpx.HTTPError,
+                        TimeoutError,
+                        MalformedEmbeddingResponse,
+                        EmbeddingDimensionMismatch,
+                    ) as exc:
                         results[start + offset] = exc
                 continue
             response.raise_for_status()
-            results[start:start + len(batch)] = _parse_embeddings(response, len(batch))
-        except (httpx.HTTPError, TimeoutError, MalformedEmbeddingResponse,
-                EmbeddingDimensionMismatch) as exc:
+            results[start : start + len(batch)] = _parse_embeddings(response, len(batch), profile)
+        except (httpx.HTTPError, TimeoutError, MalformedEmbeddingResponse, EmbeddingDimensionMismatch) as exc:
             for offset in range(len(batch)):
                 results[start + offset] = exc
-    return results
+    return cast(list[list[float] | Exception], results)

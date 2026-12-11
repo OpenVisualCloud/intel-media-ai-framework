@@ -42,13 +42,15 @@ Two consequences worth knowing:
 | `PGDATABASE` | `agentdb` | Database name. |
 | `PGUSER` | `agentuser` | Database user. |
 | `LITELLM_BASE_URL` | `http://localhost:4000` | Gateway base URL, **no trailing `/v1`** — the server appends `/v1/embeddings` and `/v1/rerank` itself. Set it in `.env`. |
-| `EMBEDDING_MODEL` | `BAAI/bge-large-en-v1.5` | Text-embedding model as registered on the gateway. Used for indexed moments, search queries, `create_text_embedding`, and as `reindex`'s only accepted target. Also recorded as `fusion_chunk.embed_model` lineage. |
+| `EMBEDDING_MODEL` | `BAAI/bge-m3` | The **default** text-embedding model, as registered on the gateway: the one a tenant uses until `select_embedding_model` chooses another. Used for that tenant's indexed moments, search queries, `create_text_embedding`, and as `reindex`'s only accepted target. Recorded as `fusion_chunk.embed_model` lineage. Always offered, whether or not `EMBEDDING_MODELS` lists it. |
+| `EMBEDDING_MODELS` | `BAAI/bge-m3@@1024` | The embedding models a tenant may select, comma-separated as `model@revision@dim`, the revision empty when unpinned. Every dimension must equal `EMBEDDING_DIM`, since the index holds one fixed width; `Qwen/Qwen3-VL-Embedding-2B` (2048) is therefore not offered. An entry for `EMBEDDING_MODEL` may leave its revision empty, deferring to `EMBEDDING_MODEL_REVISION`, but may not pin a different one. A malformed, duplicated or mismatched entry stops the server from starting. **The gateway must serve every model listed.** |
 | `EMBEDDING_DIM` | `1024` | **Must match the model's real output width and the fixed `VECTOR(1024)` width in [sql/schema.sql](../sql/schema.sql)**, which is not parameterized by this value. `/health` reports unhealthy when they differ. Also part of each moment's `vector_namespace`. |
 | `EMBEDDING_MODEL_REVISION` | empty | The revision of `EMBEDDING_MODEL` the gateway serves, which the gateway does not report itself. Recorded on every embedded moment and part of its `vector_namespace` (`<model>@<revision>@<dim>`, with `unpinned` when empty), so a moment embedded under another revision falls outside the namespace `search` reads. |
 | `ACCEPTED_TOOL_CONTRACTS` | `sample_frames@0.1.0,detect_objects@0.1.0,caption_image@0.1.0,detect_video_events@0.1.0,transcribe_audio@0.1.0` | Comma-separated media-processing tool contract versions, as `name@x.y.z`, that `index_chunk` accepts. A bundle built from any other version fails with `unsupported_tool_contract`. Must be non-empty and well-formed, or the server refuses to start. The default is the current upstream versions, which a contract test checks. |
 | `DURATION_TOLERANCE_S` | `1` | How far, in seconds, a moment may end past the asset's `duration_ns` and still be indexed; beyond it `index_chunk` fails the moment with `range_past_duration`. `probe_video` reports the presentation length, while upstream timestamps sit on each track's own timeline, which can start after zero (an MP4 edit list), so a source's last moments can end slightly past it. `0` makes the check strict. Must be a non-negative number, or the server refuses to start. |
 | `ACCEPTED_LANGUAGES` | `en` | Comma-separated BCP-47 primary subtags whose speech `index_chunk` indexes, compared without case (`en` accepts `en-US`). A transcript segment reported in another language is skipped with `language_not_accepted`; one reported with no language is indexed. Must be non-empty, or the server refuses to start. |
-| `RERANK_MODEL` | `BAAI/bge-reranker-base` | Cross-encoder model for the rerank pass every `search` runs. |
+| `RERANK_MODEL` | `BAAI/bge-reranker-base` | The default cross-encoder for the rerank pass every `search` runs, used when a search names no `model_id`. Always offered. |
+| `RERANK_MODELS` | `BAAI/bge-reranker-base,BAAI/bge-reranker-v2-m3` | The rerankers a `search` may name as `model_id`, comma-separated as `model` or `model@revision`. An entry for `RERANK_MODEL` without a revision defers to `RERANK_MODEL_REVISION`. **The gateway must serve every model listed.** |
 | `RERANK_MODEL_REVISION` | empty | The revision of `RERANK_MODEL` the gateway serves, which the gateway does not report itself. Recorded on every search trace; empty means unpinned and is recorded as null. |
 | `DEFAULT_TENANT` | `local` | The tenant a tool call uses when it names none, resolved on every call. A single-tenant deployment sets it once here; an explicit `tenant` argument always wins. |
 | `DEFAULT_ALLOWED_CLASSIFICATIONS` | `public,internal` | Comma-separated classifications `search` and `retrieve_evidence` return when a call names none, resolved on every call. Must be a non-empty subset of `public`, `internal`, `confidential`, `restricted`, or the server refuses to start. An explicit `allowed_classifications` argument always replaces it. |
@@ -158,13 +160,24 @@ docker compose up -d video-curation-search
 
 Secrets change the same way: edit `.env`, then recreate the container.
 
+### Choosing a tenant's embedding model
+
+A tenant's embedding model is chosen with the `select_embedding_model` tool, from
+`EMBEDDING_MODELS`, and only while its index is empty: a Langflow pipeline (one
+pipeline, one tenant) selects it once before ingestion starts. To change it on a
+populated tenant, cancel every curation job writing to it, call `clear_index`,
+select the new model, and index the content again. `reindex` does not change models.
+See [api-reference.md](api-reference.md#select_embedding_model).
+
 ### Changing `EMBEDDING_MODEL` is a two-step operation
 
 Vectors are comparable only within one vector namespace (model, revision and
-dimension), so pointing the deployment at a new model, or pinning a new
-`EMBEDDING_MODEL_REVISION`, leaves every existing moment invisible to `search`
-until it is re-embedded. After the restart, call the `reindex` tool for each
-tenant until its `status` is no longer `"running"`:
+dimension), so pointing the deployment at a new default model, or pinning a new
+revision of a model in use, leaves every existing moment built under the old one
+invisible to `search` until it is re-embedded. This applies to every tenant that
+has not selected a model of its own, and to tenants whose selected model's revision
+changed. After the restart, call the `reindex` tool for each such tenant until its
+`status` is no longer `"running"`:
 
 ```jsonc
 {"limit": 500}

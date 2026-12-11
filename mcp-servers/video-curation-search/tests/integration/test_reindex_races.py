@@ -15,10 +15,16 @@ import asyncio
 import hashlib
 
 import pytest
-
 import vectors
 from media_payloads import captioned_frame_bundle, source
+
 from search import config, reindex, search_server
+from search.profiles import default_embedding_profile
+
+
+def _reindex(**kwargs):
+    """A re-embedding pass onto the deployment default's profile, as configured when it is called."""
+    return reindex.queue_reindex(profile=default_embedding_profile(), **kwargs)
 
 
 def _source_id(label: str) -> str:
@@ -30,7 +36,7 @@ async def indexed(conn, pooled_db, monkeypatch):
     """Index frames under the unpinned revision, then pin a new one so every frame needs reindexing."""
     await pooled_db(max_size=6)
 
-    async def index_chunk_embedder(texts, is_query=False):
+    async def index_chunk_embedder(texts, profile, is_query=False):
         return [vectors.constant(0.7) for _ in texts]
 
     monkeypatch.setattr(search_server, "generate_embeddings_batched", index_chunk_embedder)
@@ -38,12 +44,17 @@ async def indexed(conn, pooled_db, monkeypatch):
     async def index(tenant: str, source_id: str, count: int, caption: str = "A red car") -> None:
         bundles = [
             captioned_frame_bundle(
-                f"frm_{i}", i * 1_000_000_000, f"{caption} {i}.", source_block=source(source_id),
+                f"frm_{i}",
+                i * 1_000_000_000,
+                f"{caption} {i}.",
+                source_block=source(source_id),
             )
             for i in range(count)
         ]
         result = await search_server.index_chunk(
-            bundles=bundles, classification="public", tenant=tenant,
+            bundles=bundles,
+            classification="public",
+            tenant=tenant,
         )
         assert result.indexed == count
 
@@ -54,7 +65,7 @@ async def indexed(conn, pooled_db, monkeypatch):
 
 
 def _reindex_embedder(monkeypatch, during=None):
-    async def embed(texts):
+    async def embed(texts, profile):
         if during is not None:
             await during()
         return [vectors.constant(0.3) for _ in texts]
@@ -63,7 +74,9 @@ def _reindex_embedder(monkeypatch, during=None):
 
 
 async def test_a_moment_replaced_while_it_is_being_re_embedded_keeps_the_newer_write(
-    conn, indexed, monkeypatch,
+    conn,
+    indexed,
+    monkeypatch,
 ):
     index, outdate = indexed
     tenant, source_id = "race-replay", _source_id("race replay")
@@ -71,7 +84,7 @@ async def test_a_moment_replaced_while_it_is_being_re_embedded_keeps_the_newer_w
     await outdate()
     _reindex_embedder(monkeypatch, during=lambda: index(tenant, source_id, 1, caption="A blue bus"))
 
-    report = await reindex.queue_reindex(tenant=tenant)
+    report = await _reindex(tenant=tenant)
 
     assert (report["total"], report["processed"], report["skipped"], report["failed"]) == (1, 0, 1, 0)
     cursor = await conn.execute(
@@ -87,7 +100,10 @@ async def test_a_moment_replaced_while_it_is_being_re_embedded_keeps_the_newer_w
 
 @pytest.mark.parametrize("source_type", [None, "video_frame"])
 async def test_a_moment_deleted_while_it_is_being_re_embedded_is_skipped(
-    conn, indexed, monkeypatch, source_type,
+    conn,
+    indexed,
+    monkeypatch,
+    source_type,
 ):
     index, outdate = indexed
     tenant = f"race-delete-{source_type or 'asset'}"
@@ -98,13 +114,15 @@ async def test_a_moment_deleted_while_it_is_being_re_embedded_is_skipped(
 
     async def delete():
         result = await search_server.delete_content(
-            content_id=source_id, tenant=tenant, source_type=source_type,
+            content_id=source_id,
+            tenant=tenant,
+            source_type=source_type,
         )
         deleted["moments"] = result.deleted.moments
 
     _reindex_embedder(monkeypatch, during=delete)
 
-    report = await reindex.queue_reindex(tenant=tenant)
+    report = await _reindex(tenant=tenant)
 
     assert (report["total"], report["processed"], report["skipped"], report["failed"]) == (3, 0, 3, 0)
     assert report["status"] == "completed"
@@ -114,7 +132,9 @@ async def test_a_moment_deleted_while_it_is_being_re_embedded_is_skipped(
 
 
 async def test_concurrent_calls_share_one_run_and_never_claim_a_row_twice(
-    conn, indexed, monkeypatch,
+    conn,
+    indexed,
+    monkeypatch,
 ):
     index, outdate = indexed
     tenant, source_id = "race-concurrent", _source_id("race concurrent")
@@ -124,7 +144,8 @@ async def test_concurrent_calls_share_one_run_and_never_claim_a_row_twice(
     _reindex_embedder(monkeypatch, during=lambda: asyncio.sleep(0.01))
 
     reports = await asyncio.gather(
-        reindex.queue_reindex(tenant=tenant), reindex.queue_reindex(tenant=tenant),
+        _reindex(tenant=tenant),
+        _reindex(tenant=tenant),
     )
 
     assert len({report["run_id"] for report in reports}) == 1
@@ -137,8 +158,7 @@ async def test_concurrent_calls_share_one_run_and_never_claim_a_row_twice(
     )
     assert await cursor.fetchone() == ("completed", count, count)
     cursor = await conn.execute(
-        "SELECT count(*) FROM fusion_chunk WHERE tenant = %s AND embed_status = 'embedded' "
-        "AND vector_namespace = %s",
+        "SELECT count(*) FROM fusion_chunk WHERE tenant = %s AND embed_status = 'embedded' AND vector_namespace = %s",
         (tenant, config.vector_namespace()),
     )
     assert (await cursor.fetchone())[0] == count

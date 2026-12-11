@@ -14,11 +14,10 @@ from typing import get_args
 import httpx
 import jsonschema
 import pytest
+import vectors
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE
-
-import vectors
 from media_payloads import (
     SOURCE_ID,
     caption_of,
@@ -34,6 +33,7 @@ from media_payloads import (
     video_event,
     worst_case_frame_bundle,
 )
+
 from search import contracts, search_server
 from search.fuse import fuse_chunk
 
@@ -51,6 +51,13 @@ def _tool(name: str):
 
 
 INDEX_CHUNK = _tool("index_chunk")
+
+
+def _output_schema(tool) -> dict:
+    assert tool.output_schema is not None
+    return tool.output_schema
+
+
 BUNDLE_ITEMS = INDEX_CHUNK.input_schema["properties"]["bundles"]["items"]
 VARIANTS = BUNDLE_ITEMS["anyOf"]
 
@@ -60,7 +67,8 @@ def _upstream_built_bundles() -> dict[str, dict]:
     event = video_event("evt_1", 0, 2_000_000_000)
     return {
         "frame": frame_bundle(
-            sampled, caption_of(sampled["artifact"], "A dog."),
+            sampled,
+            caption_of(sampled["artifact"], "A dog."),
             detect_objects_of(sampled["artifact"], "dog"),
         ),
         "event": event_bundle(event, caption_of(event["thumbnail"], "A cut.")),
@@ -73,18 +81,18 @@ def _upstream_built_bundles() -> dict[str, dict]:
 def test_the_bundle_schema_is_the_three_moment_variants():
     required = sorted(tuple(sorted(variant["required"])) for variant in VARIANTS)
 
-    assert required == sorted([
-        ("execution", "frame", "source"),
-        ("event", "execution", "source"),
-        ("audio_artifact", "execution", "source", "transcript_segment"),
-    ])
+    assert required == sorted(
+        [
+            ("execution", "frame", "source"),
+            ("event", "execution", "source"),
+            ("audio_artifact", "execution", "source", "transcript_segment"),
+        ]
+    )
 
 
 def test_every_variant_refuses_fields_it_does_not_declare():
     assert all(variant.get("unevaluatedProperties") is False for variant in VARIANTS)
-    assert all(
-        variant["properties"]["source"].get("unevaluatedProperties") is False for variant in VARIANTS
-    )
+    assert all(variant["properties"]["source"].get("unevaluatedProperties") is False for variant in VARIANTS)
 
 
 @pytest.mark.parametrize("kind", ["frame", "event", "transcript_segment"])
@@ -135,7 +143,7 @@ def test_job_id_is_an_optional_bounded_string():
 
 
 def test_the_result_advertises_the_reason_code_vocabulary():
-    entry = INDEX_CHUNK.output_schema["properties"]["results"]["items"]
+    entry = _output_schema(INDEX_CHUNK)["properties"]["results"]["items"]
     reason_code = entry["properties"]["reason_code"]
     (branch,) = [b for b in reason_code["anyOf"] if b.get("type") != "null"]
     assert sorted(branch["enum"]) == sorted(contracts.REASON_CODES)
@@ -143,7 +151,7 @@ def test_the_result_advertises_the_reason_code_vocabulary():
 
 def test_an_upstream_failure_is_a_failure_code_and_is_described_to_the_agent():
     assert "upstream_failed" in get_args(contracts.FailReasonCode)
-    properties = INDEX_CHUNK.output_schema["properties"]["results"]["items"]["properties"]
+    properties = _output_schema(INDEX_CHUNK)["properties"]["results"]["items"]["properties"]
     description = properties["reason_code"]["description"]
     assert '"upstream_failed"' in description
     assert "only when it is retryable" in description
@@ -171,7 +179,7 @@ def stubbed_writes(monkeypatch):
     async def ingest(conn, descriptor, *args, **kwargs):
         return 1
 
-    async def embed(texts, is_query=False):
+    async def embed(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
     class Connection:
@@ -189,20 +197,23 @@ def stubbed_writes(monkeypatch):
     return records
 
 
-def _call_index_chunk(bundles):
+def _call_index_chunk(bundles) -> dict:
     async def call():
         async with Client(search_server.mcp) as client:
             return await client.call_tool(
-                "index_chunk", {"bundles": bundles, "classification": "public"},
+                "index_chunk",
+                {"bundles": bundles, "classification": "public"},
             )
 
-    return asyncio.run(call())
+    structured = asyncio.run(call()).structured_content
+    assert structured is not None
+    return structured
 
 
 def test_an_invalid_bundle_reaches_the_handler_instead_of_failing_the_call(stubbed_writes):
     bundles = [{"not": "a bundle"}, _upstream_built_bundles()["frame"]]
 
-    result = _call_index_chunk(bundles).structured_content
+    result = _call_index_chunk(bundles)
 
     assert [entry["status"] for entry in result["results"]] == ["failed", "indexed"]
     assert result["results"][0]["reason_code"] == "malformed_bundle"
@@ -214,42 +225,58 @@ def test_an_upstream_failure_reaches_the_agent_naming_its_moment_and_retryabilit
     sampled = frame("frm_wire", 1_000_000_000)
     failed = frame_bundle(sampled, failed_own_caption(sampled["artifact"]))
 
-    result = _call_index_chunk([failed, _upstream_built_bundles()["frame"]]).structured_content
+    result = _call_index_chunk([failed, _upstream_built_bundles()["frame"]])
 
     entry = result["results"][0]
     assert (entry["status"], entry["reason_code"], entry["chunk_id"]) == (
-        "failed", "upstream_failed", "frame:frm_wire",
+        "failed",
+        "upstream_failed",
+        "frame:frm_wire",
     )
     assert "error 'VLM_TIMEOUT', retryable True" in entry["reason"]
     assert result["results"][1]["status"] == "indexed"
-    assert stubbed_writes[0]["outcomes"] == [{
-        "bundle": 0, "content_id": SOURCE_ID, "chunk_id": "frame:frm_wire",
-        "status": "failed", "reason_code": "upstream_failed",
-    }]
+    assert stubbed_writes[0]["outcomes"] == [
+        {
+            "bundle": 0,
+            "content_id": SOURCE_ID,
+            "chunk_id": "frame:frm_wire",
+            "status": "failed",
+            "reason_code": "upstream_failed",
+        }
+    ]
 
 
 @pytest.mark.parametrize(
-    "entry", ["a frame", 42, 1.5, None, True, [], [{"frame": {}}]],
+    "entry",
+    ["a frame", 42, 1.5, None, True, [], [{"frame": {}}]],
     ids=["string", "integer", "number", "null", "boolean", "empty array", "array"],
 )
 def test_an_entry_that_is_not_an_object_fails_alone_and_its_sibling_is_indexed(
-    stubbed_writes, entry,
+    stubbed_writes,
+    entry,
 ):
-    result = _call_index_chunk([entry, _upstream_built_bundles()["frame"]]).structured_content
+    result = _call_index_chunk([entry, _upstream_built_bundles()["frame"]])
 
     assert (result["indexed"], result["skipped"], result["failed"]) == (1, 0, 1)
     failed, indexed = result["results"]
     assert (failed["status"], failed["reason_code"], failed["reason"]) == (
-        "failed", "malformed_bundle", "malformed bundle: bundle is not an object",
+        "failed",
+        "malformed_bundle",
+        "malformed bundle: bundle is not an object",
     )
     assert failed.get("chunk_id") is None
     assert indexed["status"] == "indexed"
     (record,) = stubbed_writes
     assert record["bundle_count"] == 2
-    assert record["outcomes"] == [{
-        "bundle": 0, "content_id": None, "chunk_id": None,
-        "status": "failed", "reason_code": "malformed_bundle",
-    }]
+    assert record["outcomes"] == [
+        {
+            "bundle": 0,
+            "content_id": None,
+            "chunk_id": None,
+            "status": "failed",
+            "reason_code": "malformed_bundle",
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -258,7 +285,8 @@ def test_an_entry_that_is_not_an_object_fails_alone_and_its_sibling_is_indexed(
     ids=["string", "object", "empty", "over the ceiling"],
 )
 def test_a_bundles_argument_that_is_not_a_bounded_list_still_fails_the_call(
-    stubbed_writes, bundles,
+    stubbed_writes,
+    bundles,
 ):
     with pytest.raises(ToolError):
         _call_index_chunk(bundles)
@@ -293,7 +321,7 @@ def test_a_bundle_over_the_size_limit_fails_alone_and_its_sibling_is_indexed(stu
 
     result = _call_index_chunk([oversized, _upstream_built_bundles()["transcript_segment"]])
 
-    failed, indexed = result.structured_content["results"]
+    failed, indexed = result["results"]
     assert (failed["status"], failed["reason_code"]) == ("failed", "bundle_too_large")
     assert indexed["status"] == "indexed"
     (record,) = stubbed_writes
@@ -311,7 +339,9 @@ class _IdlePool:
 def _post_index_chunk(monkeypatch, arguments: dict) -> tuple[int, httpx.Response]:
     monkeypatch.setattr(search_server.db, "pool", _IdlePool())
     request = {
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
         "params": {"name": "index_chunk", "arguments": arguments},
     }
     body = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -321,7 +351,8 @@ def _post_index_chunk(monkeypatch, arguments: dict) -> tuple[int, httpx.Response
             transport = httpx.ASGITransport(app=search_server.app)
             async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 return await client.post(
-                    "/mcp", content=body,
+                    "/mcp",
+                    content=body,
                     headers={
                         "Content-Type": "application/json",
                         "Accept": "application/json, text/event-stream",

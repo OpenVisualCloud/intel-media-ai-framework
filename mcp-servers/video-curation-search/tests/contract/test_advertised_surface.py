@@ -1,14 +1,17 @@
 """What this server advertises, as opposed to how each tool describes itself (test_advertised_descriptions.py).
 
-Seven tools, and which seven is a design decision rather than an accident of what was easy to expose:
+Nine tools, and which nine is a design decision rather than an accident of what was easy to expose:
 reranking is not a tool because a cross-encoder can only improve an order over candidates it was shown,
 and shipping that pool out and back would cost a caller context for candidates it never keeps;
 time-window lookup is not a tool because it is the same "what is at this address in the index" question
 retrieve_evidence already answers, addressed by a window instead of a key. Both were separate tools
-once, so this test exists to stop them drifting back in.
+once, so this test exists to stop them drifting back in. Model selection is two tools rather than one
+because they differ in risk: select_embedding_model changes no moment, while clear_index destroys a
+whole tenant's index and is the second destructive tool.
 
 The risk tiering has one rule with no exceptions: openWorldHint is true exactly when a tool calls a
-model on the external gateway. That rule was violated once (search embedded every query through the gateway while advertising
+model on the external gateway. That rule was violated once (search embedded every query through the
+gateway while advertising
 openWorldHint=false), which is what a table here catches and a per-tool review does not.
 """
 
@@ -22,7 +25,6 @@ from pydantic import BaseModel
 
 from search import contracts, search_server
 
-
 # Result models that publish their nulls on purpose, each with the reason the null is worth its key.
 # A model belongs here only when a caller reads it once per call, where the saving is negligible, and
 # the null answers something. Anything read once per item omits instead, by subclassing OmitNullFields.
@@ -34,6 +36,8 @@ KEEPS_ITS_NULLS = {
     "TextEmbedding": "embedding null states the vector was withheld, not that it failed",
     "ReindexScopeReport": "read once per call, by an operator diagnosing a run",
     "DeleteContentResult": "read once per call; source_type null is the claim the whole asset went",
+    "EmbeddingModelSelection": "read once per call; record_id null is the claim nothing changed",
+    "ClearIndexResult": "read once per call; job_id null is the claim no job was recorded",
 }
 
 
@@ -47,7 +51,9 @@ def _result_models() -> dict[str, type]:
     return {
         name: obj
         for name, obj in vars(contracts).items()
-        if isinstance(obj, type) and issubclass(obj, BaseModel) and obj.__module__ == contracts.__name__
+        if isinstance(obj, type)
+        and issubclass(obj, BaseModel)
+        and obj.__module__ == contracts.__name__
         and obj not in _ARGUMENT_MODELS
     }
 
@@ -62,13 +68,15 @@ def _all_subclasses(base: type) -> set[type]:
 
 EXPECTED_TOOLS = {
     # tool: (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
-    "search": (True, False, True, True),                  # reads only, but embeds and reranks off-box
-    "retrieve_evidence": (True, False, True, False),       # this server's own store, closed domain
-    "get_index_state": (True, False, True, False),         # likewise
-    "index_chunk": (False, False, True, True),             # replaces a moment; others can find it
-    "create_text_embedding": (True, False, True, True),     # writes nothing, calls the gateway
-    "reindex": (False, False, True, True),                 # re-embeds in place, via the gateway
-    "delete_content": (False, True, True, False),          # removes for good; own store, no gateway
+    "search": (True, False, True, True),  # reads only, but embeds and reranks off-box
+    "retrieve_evidence": (True, False, True, False),  # this server's own store, closed domain
+    "get_index_state": (True, False, True, False),  # likewise
+    "index_chunk": (False, False, True, True),  # replaces a moment; others can find it
+    "create_text_embedding": (True, False, True, True),  # writes nothing, calls the gateway
+    "reindex": (False, False, True, True),  # re-embeds in place, via the gateway
+    "delete_content": (False, True, True, False),  # removes for good; own store, no gateway
+    "clear_index": (False, True, True, False),  # removes a whole tenant; own store
+    "select_embedding_model": (False, False, True, False),  # one row of own store, empty index only
 }
 
 # Tools that are deliberately not advertised because another tool covers them. Named individually so a
@@ -103,21 +111,20 @@ def test_a_folded_in_capability_is_not_advertised_as_its_own_tool(name):
 def test_each_tool_is_risk_tiered_as_intended(name):
     annotations = TOOLS[name].annotations
     actual = (
-        annotations.read_only_hint, annotations.destructive_hint,
-        annotations.idempotent_hint, annotations.open_world_hint,
+        annotations.read_only_hint,
+        annotations.destructive_hint,
+        annotations.idempotent_hint,
+        annotations.open_world_hint,
     )
     assert actual == EXPECTED_TOOLS[name], (
-        f"{name} advertises (readOnly, destructive, idempotent, openWorld)={actual}, "
-        f"expected {EXPECTED_TOOLS[name]}"
+        f"{name} advertises (readOnly, destructive, idempotent, openWorld)={actual}, expected {EXPECTED_TOOLS[name]}"
     )
 
 
 def test_search_owns_the_only_required_free_text_argument():
     """search is the only tool that takes a query, which is what makes the other read tools
     address-based: neither retrieve_evidence nor get_index_state can be used to search by description."""
-    with_a_query = {
-        name for name, tool in TOOLS.items() if "query" in tool.input_schema.get("properties", {})
-    }
+    with_a_query = {name for name, tool in TOOLS.items() if "query" in tool.input_schema.get("properties", {})}
     assert with_a_query == {"search"}
 
 
@@ -134,17 +141,61 @@ def test_reindex_has_one_scope_and_so_no_scope_argument():
     """Only moment embeddings exist, so there is nothing for a scope to choose between, and the
     report carries that one pass alone."""
     assert set(TOOLS["reindex"].input_schema["properties"]) == {
-        "model", "tenant", "job_id", "limit",
+        "model",
+        "tenant",
+        "job_id",
+        "limit",
     }
     assert set(TOOLS["reindex"].output_schema["properties"]) == {"chunks"}
 
 
-@pytest.mark.parametrize("name", sorted(EXPECTED_TOOLS))
+# clear_index destroys a whole partition, so it never falls back to one the caller did not name.
+_TENANT_REQUIRED = {"clear_index"}
+
+
+@pytest.mark.parametrize("name", sorted(set(EXPECTED_TOOLS) - _TENANT_REQUIRED))
 def test_every_tenant_argument_is_optional_and_falls_back_to_the_deployment(name):
     schema = TOOLS[name].input_schema
 
     assert "tenant" not in schema.get("required", [])
     assert schema["properties"]["tenant"].get("default") is None
+
+
+def test_clearing_an_index_names_its_tenant_twice_with_no_default():
+    schema = TOOLS["clear_index"].input_schema
+
+    assert set(schema["required"]) == {"tenant", "confirm_tenant"}
+    assert "default" not in schema["properties"]["tenant"]
+    assert "default" not in schema["properties"]["confirm_tenant"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "argument", "required"),
+    [
+        ("search", "model_id", False),
+        ("index_chunk", "model_id", False),
+        ("select_embedding_model", "model_id", True),
+    ],
+)
+def test_model_id_is_the_one_name_for_a_model_argument(tool, argument, required):
+    schema = TOOLS[tool].input_schema
+    string = next(
+        (option for option in schema["properties"][argument].get("anyOf", []) if option["type"] == "string"),
+        schema["properties"][argument],
+    )
+
+    assert (argument in schema.get("required", [])) is required
+    assert string["maxLength"] == contracts.MAX_MODEL_ID_LENGTH
+
+
+@pytest.mark.parametrize(
+    ("tool", "which"),
+    [("search", "reranker"), ("select_embedding_model", "embedding model"), ("index_chunk", "embedding model")],
+)
+def test_each_model_id_says_which_model_it_means(tool, which):
+    description = TOOLS[tool].input_schema["properties"]["model_id"]["description"]
+
+    assert which in description
 
 
 # How much work one call may ask for, per argument that decides it. Advertised rather than enforced
@@ -189,17 +240,15 @@ def test_a_call_over_its_ceiling_is_refused_before_any_work_starts(tool, argumen
         asyncio.run(call())
 
 
-def test_only_delete_content_is_destructive():
+def test_only_the_two_deleting_tools_are_destructive():
     destructive = {name for name, tool in TOOLS.items() if tool.annotations.destructive_hint}
-    assert destructive == {"delete_content"}
+    assert destructive == {"delete_content", "clear_index"}
 
 
 def test_the_only_http_route_is_the_health_probe():
     """MCP is the interface. A REST mirror of the tools would be a second entry point, and
     every route added here is a second entry point to keep in step with its tool."""
-    paths = {
-        getattr(route, "path", None) for route in search_server.app.routes
-    } - {None}
+    paths = {path for route in search_server.app.routes if isinstance(path := getattr(route, "path", None), str)}
 
     assert "/health" in paths
     assert not [path for path in paths if path.startswith("/v1")], f"REST routes are back: {paths}"
@@ -288,6 +337,4 @@ def test_every_result_model_declares_whether_it_omits_its_nulls():
     assert not contradictory, (
         f"models listed as keeping their nulls while inheriting the omitting base: {sorted(contradictory)}"
     )
-    assert not stale, (
-        f"KEEPS_ITS_NULLS names models with no nullable field left to keep: {sorted(stale)}"
-    )
+    assert not stale, f"KEEPS_ITS_NULLS names models with no nullable field left to keep: {sorted(stale)}"

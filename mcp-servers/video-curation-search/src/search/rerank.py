@@ -20,10 +20,12 @@ drop or duplicate candidates the query did retrieve.
 
 import logging
 import math
+from typing import cast
 
 import httpx
 
 from . import config
+from .profiles import RerankModel, rerank_model
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +48,18 @@ def _scores_by_candidate(payload, pool_size: int) -> list[float]:
         if scores[index] is not None:
             raise _MalformedRerankReply(f"candidate {index} scored twice")
         scores[index] = score
-    return scores
+    return cast(list[float], scores)
 
 
-async def rerank(query_text: str, candidates: list[dict], trace: dict | None = None) -> list[dict]:
-    """trace, when given, is set to one of "answered" (the reranker scored the pool), "degraded"
+async def rerank(
+    query_text: str,
+    candidates: list[dict],
+    trace: dict | None = None,
+    model: RerankModel | None = None,
+) -> list[dict]:
+    """model is the reranker the search chose, the deployment default when omitted.
+
+    trace, when given, is set to one of "answered" (the reranker scored the pool), "degraded"
     (transport/service failure - the reranker was unreachable) or "malformed" (a 200 response whose
     body didn't have the shape expected) under trace["reranker_outcome"], so a caller logging the
     query can tell the two passthrough cases apart instead of both looking like "no rerank_score".
@@ -59,13 +68,15 @@ async def rerank(query_text: str, candidates: list[dict], trace: dict | None = N
     """
     if not candidates:
         return []
+    if model is None:
+        model = rerank_model(None)
     try:
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{config.LITELLM_BASE_URL}/v1/rerank",
                 headers={"Authorization": f"Bearer {config.LITELLM_API_KEY}"},
                 json={
-                    "model": config.RERANK_MODEL,
+                    "model": model.model,
                     "query": query_text,
                     "documents": [c["fused_caption"] for c in candidates],
                 },
@@ -76,21 +87,22 @@ async def rerank(query_text: str, candidates: list[dict], trace: dict | None = N
 
         ordered = sorted(
             ({**candidate, "rerank_score": score} for candidate, score in zip(candidates, scores)),
-            key=lambda c: c["rerank_score"], reverse=True,
+            key=lambda c: c["rerank_score"],
+            reverse=True,
         )
         if trace is not None:
             trace["reranker_outcome"] = "answered"
-            trace["reranker_model"] = config.RERANK_MODEL
+            trace["reranker_model"] = model.model
         return ordered
     except httpx.HTTPError:
-        logger.warning("reranker %s unavailable, passing candidates through unranked", config.RERANK_MODEL)
+        logger.warning("reranker %s unavailable, passing candidates through unranked", model.model)
         if trace is not None:
             trace["reranker_outcome"] = "degraded"
         return candidates
     except (KeyError, TypeError, ValueError):
         logger.warning(
             "reranker %s returned a malformed response, passing candidates through unranked",
-            config.RERANK_MODEL,
+            model.model,
         )
         if trace is not None:
             trace["reranker_outcome"] = "malformed"

@@ -14,6 +14,12 @@ MIN_PIECE_DURATION_NS = 1_000_000_000
 MAX_PIECE_DURATION_NS = 900_000_000_000
 MAX_IDEMPOTENCY_KEY_LENGTH = 256
 MAX_SOURCE_DURATION_NS = 15 * 60 * 1_000_000_000
+MODEL_PROFILE_NAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+# caption_image and transcribe_audio are sent no deadline: media-processing computes each call's from
+# the chosen model's measured speed, and refuses outright one a fixed deadline is too short for. These
+# are the longest it can compute, so curation waits that long for an answer.
+CAPTION_IMAGE_MAX_DEADLINE_S = 3600
+TRANSCRIBE_AUDIO_MAX_DEADLINE_S = 3600
 
 # curation's own: floors that bound what one accepted plan can ask for (threat model AV8). Faster
 # than 30 fps is no more footage, and over the longest source this admits at most 27,000 frames and
@@ -25,13 +31,12 @@ PROBE_TIMEOUT_S = 30
 SAMPLE_FRAMES_TIMEOUT_S = 300
 DETECT_OBJECTS_TIMEOUT_S = 120
 EXTRACT_AUDIO_TIMEOUT_S = 300
-# caption_image and transcribe_audio: curation's own budget per call, within media-processing's bounds
-# rather than its cap, because that server now computes the deadline from the model's measured speed.
-CAPTION_IMAGE_TIMEOUT_S = 300
-TRANSCRIBE_AUDIO_TIMEOUT_S = 120
 
 # video-curation-search
 MAX_BUNDLES_PER_CALL = 30
 MAX_BUNDLE_BYTES = 128 * 1024
 MAX_JOB_ID_LENGTH = 256
+MAX_MODEL_ID_LENGTH = 256
 CLASSIFICATIONS = ("public", "internal", "confidential", "restricted")
+# How index_chunk's refusal of a model_id other than the tenant's embedding model begins.
+EMBEDDING_MODEL_MISMATCH = "embedding_model_mismatch"

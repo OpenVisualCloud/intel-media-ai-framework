@@ -69,11 +69,11 @@ def _install(monkeypatch, *, fuse=None, ingest=None, embed=None, records=None):
     written: list[dict] = []
     records = records or Records()
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
     async def fake_ingest(
-        conn, descriptor, tenant, embedding, classification, job_id=None, record_id=None, bundle=None
+        conn, descriptor, tenant, embedding, classification, profile=None, job_id=None, record_id=None, bundle=None
     ):
         written.append(
             {
@@ -114,7 +114,7 @@ def _fake_fuse(bundle):
 
 
 async def _failing_ingest(
-    conn, descriptor, tenant, embedding, classification, job_id=None, record_id=None, bundle=None
+    conn, descriptor, tenant, embedding, classification, profile=None, job_id=None, record_id=None, bundle=None
 ):
     if descriptor["case"] == "write_error":
         raise RuntimeError("the database refused the connection")
@@ -401,7 +401,7 @@ async def test_each_written_moment_is_counted_under_its_bundle_position(served):
 
 
 async def test_a_moment_whose_embedding_failed_is_counted_with_its_key(served):
-    async def embed(texts, is_query=False):
+    async def embed(texts, profile, is_query=False):
         return [RuntimeError("gateway timed out") for _ in texts]
 
     _, _, records = served(embed=embed)
@@ -423,7 +423,7 @@ async def test_a_record_that_cannot_be_opened_fails_the_call_before_anything_is_
     """The record is the audit of what a call wrote, so a call that cannot write one writes nothing."""
     embedded: list[list[str]] = []
 
-    async def embed(texts, is_query=False):
+    async def embed(texts, profile, is_query=False):
         embedded.append(texts)
         return [vectors.constant() for _ in texts]
 

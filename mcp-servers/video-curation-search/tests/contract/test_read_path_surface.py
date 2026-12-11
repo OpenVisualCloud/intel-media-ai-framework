@@ -61,7 +61,8 @@ def test_duplicate_count_states_the_collapse_gap_search_applies():
     seconds = search_module._COLLAPSE_GAP_NS / 1_000_000_000
 
     assert f"no more than {seconds:g} seconds after" in _description(
-        contracts.RankedChunk, "duplicate_count",
+        contracts.RankedChunk,
+        "duplicate_count",
     )
 
 
@@ -69,8 +70,15 @@ def test_what_only_the_trace_records_stays_out_of_the_advertised_search_result()
     """The trace records the per-leg scores, candidate counts, model revisions and a bare
     classification beside each moment; the advertised result carries none of them."""
     trace_only = {
-        "dense_score", "sparse_score", "classification", "candidate_counts", "models",
-        "reranker_revision", "embedding_revision", "vector_namespace", "exists_in_other_tenant",
+        "dense_score",
+        "sparse_score",
+        "classification",
+        "candidate_counts",
+        "models",
+        "reranker_revision",
+        "embedding_revision",
+        "vector_namespace",
+        "exists_in_other_tenant",
     }
     output = TOOLS["search"].output_schema
 
@@ -79,7 +87,8 @@ def test_what_only_the_trace_records_stays_out_of_the_advertised_search_result()
 
 
 @pytest.mark.parametrize(
-    "phrase", ["Reciprocal Rank Fusion", "cosine similarity", "only against the other"],
+    "phrase",
+    ["Reciprocal Rank Fusion", "cosine similarity", "only against the other"],
 )
 def test_the_retrieval_score_says_what_it_is_under_each_strategy_and_what_it_is_comparable_to(phrase):
     assert phrase in _description(contracts.RankedChunk, "retrieval_score")
@@ -145,8 +154,7 @@ def test_the_access_policy_names_the_tenant_the_label_and_the_filter_that_admitt
 
 def test_the_access_policy_describes_a_filter_and_never_an_authorization():
     text = " ".join(
-        [" ".join((contracts.AccessPolicy.__doc__ or "").split()),
-         _description(contracts.AccessPolicy, "admitted_by")]
+        [" ".join((contracts.AccessPolicy.__doc__ or "").split()), _description(contracts.AccessPolicy, "admitted_by")]
     ).lower()
 
     assert "not a statement that the caller is authorized" in text
@@ -171,14 +179,16 @@ def test_evidence_carries_the_discontinuity_upstream_measured():
 
 
 @pytest.mark.parametrize(
-    "tool", ["search", "retrieve_evidence", "get_index_state", "create_text_embedding"],
+    "tool",
+    ["search", "retrieve_evidence", "get_index_state", "create_text_embedding"],
 )
 def test_each_read_tool_takes_an_optional_bounded_job_id(tool):
     prop = TOOLS[tool].input_schema["properties"]["job_id"]
 
     assert prop.get("default") is None
     assert (_branch(prop)["minLength"], _branch(prop)["maxLength"]) == (
-        1, contracts.MAX_JOB_ID_LENGTH,
+        1,
+        contracts.MAX_JOB_ID_LENGTH,
     )
 
 
@@ -222,10 +232,21 @@ def test_get_index_state_reports_the_job_and_one_summary_per_asset():
     schema = _schema(contracts.IndexState)
 
     assert set(schema["properties"]) == {
-        "tenant", "current_vector_namespace", "job", "assets", "assets_truncated",
+        "tenant",
+        "current_vector_namespace",
+        "embedding_model",
+        "tenant_moment_count",
+        "job",
+        "assets",
+        "assets_truncated",
     }
     assert set(schema["required"]) == {
-        "tenant", "current_vector_namespace", "assets", "assets_truncated",
+        "tenant",
+        "current_vector_namespace",
+        "embedding_model",
+        "tenant_moment_count",
+        "assets",
+        "assets_truncated",
     }
 
 
@@ -233,8 +254,17 @@ def test_each_asset_summary_names_its_vector_namespaces_and_pipeline_versions():
     schema = _schema(contracts.AssetIndexState)
 
     assert set(schema["properties"]) == {
-        "content_id", "chunk_id", "moment_count", "searchable", "pending", "stale",
-        "vector_namespaces", "index_versions", "coverage", "covered_from_ns", "covered_to_ns",
+        "content_id",
+        "chunk_id",
+        "moment_count",
+        "searchable",
+        "pending",
+        "stale",
+        "vector_namespaces",
+        "index_versions",
+        "coverage",
+        "covered_from_ns",
+        "covered_to_ns",
         "source_type_counts",
     }
 
@@ -243,8 +273,15 @@ def test_the_job_summary_adds_up_the_jobs_indexing_records():
     schema = _schema(contracts.JobSummary)
 
     assert set(schema["properties"]) == {
-        "job_id", "calls", "bundles", "indexed", "skipped", "failed", "reason_codes",
-        "first_call_at", "last_update_at",
+        "job_id",
+        "calls",
+        "bundles",
+        "indexed",
+        "skipped",
+        "failed",
+        "reason_codes",
+        "first_call_at",
+        "last_update_at",
     }
 
 

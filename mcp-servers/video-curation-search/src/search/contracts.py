@@ -40,10 +40,16 @@ FailReasonCode = Literal[
     "classification_mismatch",
     "upstream_failed",
     "embedding_failed",
+    "embedding_model_changed",
     "write_failed",
 ]
 ReasonCode = Literal[SkipReasonCode, FailReasonCode]
 REASON_CODES: tuple[str, ...] = get_args(SkipReasonCode) + get_args(FailReasonCode)
+
+# How index_chunk's refusal of a model_id other than the tenant's embedding model begins. A call-level
+# refusal carries only text, so a caller that indexes many calls under one model_id, as media-curation
+# does, recognises this one by its first word and stops instead of repeating a call that cannot succeed.
+EMBEDDING_MODEL_MISMATCH = "embedding_model_mismatch"
 
 # ---------------------------------------------------------------------------
 # Ceilings on how much work one call may ask for
@@ -58,8 +64,8 @@ REASON_CODES: tuple[str, ...] = get_args(SkipReasonCode) + get_args(FailReasonCo
 # tsquery. Generous against any real description, and short of a pasted transcript.
 MAX_QUERY_LENGTH = 2000
 
-# Well past the point where the embedding model shortens a text anyway (about 350 words for the default
-# model), so this rejects only text that was never going to be embedded whole.
+# Far longer than one moment's or one query's worth of text, so this rejects only a pasted document.
+# Text under it but past the embedding model's own input limit is shortened by the model instead.
 MAX_EMBED_TEXT_LENGTH = 20_000
 
 # The MCP transport refuses a request body over 4 MiB before the handler runs, which fails the whole
@@ -277,10 +283,9 @@ EMBED_JOB_ID_DESCRIPTION = (
     "unchanged; this server never makes one up. Omit it when you were given none."
 )
 EMBED_TEXT_DESCRIPTION = (
-    "The text to turn into an embedding vector. Text beyond the model's input limit (about 350 words "
-    "for the default model) is shortened to "
-    "fit, so pass one moment's or one query's worth of text rather "
-    "than a whole document; text far past that limit is rejected outright rather than truncated."
+    "The text to turn into an embedding vector. Text beyond the embedding model's input limit is "
+    "shortened to fit, so pass one moment's or one query's worth of text rather than a whole "
+    "document; text over 20000 characters is rejected outright rather than truncated."
 )
 INCLUDE_VECTOR_DESCRIPTION = (
     "Whether to return the vector's numbers themselves. Defaults to false, which reports only the "
@@ -291,9 +296,45 @@ INCLUDE_VECTOR_DESCRIPTION = (
     "interpret in them by eye."
 )
 REINDEX_MODEL_DESCRIPTION = (
-    "Which embedding model to re-embed onto. Omit it: the only accepted value is the model this "
-    "deployment is configured with, and any other name is rejected rather than recorded against "
-    "vectors that model did not produce."
+    "Which embedding model to re-embed onto. Omit it: the only accepted value is the tenant's "
+    "embedding model, the one get_index_state reports as embedding_model, and any other name is "
+    "rejected rather than recorded against vectors that model did not produce. To change the "
+    "tenant's embedding model, use select_embedding_model on an empty index instead."
+)
+SEARCH_MODEL_ID_DESCRIPTION = (
+    "Optional. The reranker model that reorders the retrieved moments, such as "
+    '"BAAI/bge-reranker-base" or "BAAI/bge-reranker-v2-m3". This is NOT the embedding model: the '
+    "query is always embedded with the tenant's embedding model. Omit it to use the deployment's "
+    "default reranker. A model this deployment does not offer is rejected with the list it does."
+)
+SELECT_EMBEDDING_MODEL_ID_DESCRIPTION = (
+    "The embedding model that will embed every moment indexed into this tenant and every query "
+    'searched in it, such as "BAAI/bge-m3". This is NOT a reranker. A model this deployment does '
+    "not offer is rejected with the list it does."
+)
+INDEX_MODEL_ID_DESCRIPTION = (
+    "Optional. The embedding model you expect this tenant to embed with, as chosen with "
+    "select_embedding_model. When given and it differs from the tenant's embedding model, the call "
+    "is refused before anything is written, so content is never embedded with a model the pipeline "
+    "did not choose. Omit it to embed with whatever the tenant's model is."
+)
+SELECT_JOB_ID_DESCRIPTION = (
+    "Optional. The job identifier your runtime assigned to the work this call is part of, recorded "
+    "with the selection so it can be traced later. Pass the one you were given unchanged; this "
+    "server never makes one up. Omit it when you were given none."
+)
+CLEAR_TENANT_DESCRIPTION = (
+    "The tenant whose whole index to delete. Required, with no default, so a clear always names "
+    "the partition it destroys."
+)
+CONFIRM_TENANT_DESCRIPTION = (
+    "The same tenant name again, exactly. The call is refused unless it equals tenant, so a clear "
+    "cannot happen from one mistyped or defaulted argument."
+)
+CLEAR_JOB_ID_DESCRIPTION = (
+    "Optional. The job identifier your runtime assigned to the work this call is part of, recorded "
+    "on this clear's audit record so it can be traced later. Pass the one you were given "
+    "unchanged; this server never makes one up. Omit it when you were given none."
 )
 REINDEX_JOB_ID_DESCRIPTION = (
     "Optional. The job identifier your runtime assigned to the work this call is part of, recorded "
@@ -538,9 +579,37 @@ EmbedJobIdArg = Annotated[
     Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=EMBED_JOB_ID_DESCRIPTION),
     NO_NUL,
 ]
+MAX_MODEL_ID_LENGTH = 256
 ReindexModelArg = Annotated[
     str | None,
-    Field(max_length=256, description=REINDEX_MODEL_DESCRIPTION),
+    Field(max_length=MAX_MODEL_ID_LENGTH, description=REINDEX_MODEL_DESCRIPTION),
+    NO_NUL,
+]
+SearchModelIdArg = Annotated[
+    str | None,
+    Field(min_length=1, max_length=MAX_MODEL_ID_LENGTH, description=SEARCH_MODEL_ID_DESCRIPTION),
+    NO_NUL,
+]
+SelectEmbeddingModelIdArg = Annotated[
+    str,
+    Field(min_length=1, max_length=MAX_MODEL_ID_LENGTH, description=SELECT_EMBEDDING_MODEL_ID_DESCRIPTION),
+    NO_NUL,
+]
+IndexModelIdArg = Annotated[
+    str | None,
+    Field(min_length=1, max_length=MAX_MODEL_ID_LENGTH, description=INDEX_MODEL_ID_DESCRIPTION),
+    NO_NUL,
+]
+SelectJobIdArg = Annotated[
+    str | None,
+    Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=SELECT_JOB_ID_DESCRIPTION),
+    NO_NUL,
+]
+ClearTenantArg = Annotated[str, Field(min_length=1, description=CLEAR_TENANT_DESCRIPTION), NO_NUL]
+ConfirmTenantArg = Annotated[str, Field(min_length=1, description=CONFIRM_TENANT_DESCRIPTION), NO_NUL]
+ClearJobIdArg = Annotated[
+    str | None,
+    Field(min_length=1, max_length=MAX_JOB_ID_LENGTH, description=CLEAR_JOB_ID_DESCRIPTION),
     NO_NUL,
 ]
 ReindexJobIdArg = Annotated[
@@ -749,6 +818,11 @@ class SearchResult(BaseModel):
         description=(
             "Which model produced every chunk's rerank_score in this response. Null exactly when "
             "every rerank_score is null - reranking did not happen for this call."
+        ),
+    )
+    embedding_model: str = Field(
+        description=(
+            "Which embedding model embedded the query: the tenant's, the one every moment searched was embedded with."
         ),
     )
 
@@ -1061,8 +1135,22 @@ class IndexState(BaseModel):
     tenant: str = Field(description="Which partition of the index was inspected, echoed back.")
     current_vector_namespace: str = Field(
         description=(
-            "The embedding configuration search queries with, as model@revision@dimension. A moment "
-            "is searchable only when its vector was built in this namespace."
+            "The embedding configuration search queries this tenant with, as "
+            "model@revision@dimension. A moment is searchable only when its vector was built in "
+            "this namespace."
+        )
+    )
+    embedding_model: str = Field(
+        description=(
+            "The tenant's embedding model, which embeds every moment indexed and every query "
+            "searched here: the one select_embedding_model chose, or the deployment default."
+        )
+    )
+    tenant_moment_count: int = Field(
+        description=(
+            "How many moments this tenant holds across every asset, in any state. Zero means the "
+            "index is empty, the only state in which select_embedding_model can change the "
+            "embedding model."
         )
     )
     job: JobSummary | None = Field(
@@ -1129,7 +1217,9 @@ class IndexedChunk(OmitNullFields):
             "the entries that succeeded, if any remain, or else without that result, to index the "
             "moment without it. "
             '"embedding_failed" and "write_failed" are this server\'s own failures and may succeed '
-            'on a retry. Absent when status is "indexed".'
+            'on a retry. "embedding_model_changed" means the tenant\'s embedding model was changed '
+            "while this call ran, so the vector built for this moment is no longer comparable; send "
+            'it again to embed it with the new model. Absent when status is "indexed".'
         ),
     )
     reason: str | None = Field(
@@ -1227,8 +1317,9 @@ class TextEmbedding(BaseModel):
 
     model: str = Field(
         description=(
-            "The embedding model that produced this vector - the same one that embeds indexed moments "
-            "and search queries. Only compare this vector against others from the same model."
+            "The embedding model that produced this vector - the tenant's, the same one that embeds "
+            "its indexed moments and search queries. Only compare this vector against others from "
+            "the same model."
         )
     )
     dim: int = Field(
@@ -1302,4 +1393,61 @@ class ReindexResult(BaseModel):
 
     chunks: ReindexScopeReport = Field(
         description="The moment-level re-embedding pass, the one that restores searchability."
+    )
+
+
+class EmbeddingModelSelection(BaseModel):
+    """What select_embedding_model did to the tenant's embedding model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant: str = Field(description="The tenant the selection applies to, after the default applied.")
+    model_id: str = Field(description="The tenant's embedding model now, which embeds every moment and query here.")
+    previous_model_id: str = Field(
+        description="The embedding model in effect before this call, the deployment default if none was selected."
+    )
+    changed: bool = Field(
+        description=(
+            "True when this call changed the model. False when model_id was already in effect, in "
+            "which case nothing was written."
+        )
+    )
+    vector_namespace: str = Field(
+        description=("The embedding configuration the tenant's vectors will be built in, as model@revision@dimension.")
+    )
+    record_id: str | None = Field(
+        default=None,
+        description="The audit record of the change; null when nothing changed.",
+    )
+    job_id: str | None = Field(
+        default=None,
+        description="The job identifier recorded with the change; null when none was given or nothing changed.",
+    )
+
+
+class ClearedCounts(DeletedCounts):
+    """How many index entries of each kind one clear_index call removed."""
+
+    assets: int = Field(ge=0, description="How many assets were removed.")
+
+
+class ClearIndexResult(BaseModel):
+    """What clear_index removed. Repeating it finds nothing left and returns zero counts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    record_id: str = Field(description="The audit record of this clear.")
+    tenant: str = Field(description="The tenant whose index was cleared, echoed back.")
+    job_id: str | None = Field(default=None, description="The job identifier recorded with the clear; null when none.")
+    deleted: ClearedCounts = Field(
+        description="What was removed, by kind. All zeros means the tenant's index was already empty."
+    )
+    reindex_superseded: bool = Field(
+        description=("True when a reindex run was open for the tenant and this clear ended it as superseded.")
+    )
+    embedding_model: str = Field(
+        description=(
+            "The tenant's embedding model, which a clear does not change. Use "
+            "select_embedding_model now, before indexing anything, to change it."
+        )
     )

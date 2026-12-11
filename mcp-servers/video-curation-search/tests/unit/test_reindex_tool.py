@@ -6,7 +6,7 @@ because a mapping that drops a field degrades silently into zeros.
 import pytest
 from fakes import ConnectionLedger, FakeConnection, handler
 
-from search import config, search_server
+from search import config, profiles, search_server
 
 reindex_tool = handler(search_server.reindex)
 
@@ -20,7 +20,9 @@ def served(monkeypatch):
         calls: list[dict] = []
 
         async def fake_queue_reindex(**kwargs):
-            calls.append(kwargs)
+            ledger.record("pass")
+            calls.append({key: value for key, value in kwargs.items() if key != "profile"})
+            assert kwargs["profile"] == profiles.default_embedding_profile()
             return report
 
         monkeypatch.setattr(search_server.db, "acquire", ledger.acquire(FakeConnection()))
@@ -123,7 +125,7 @@ async def test_a_target_model_other_than_the_configured_one_is_rejected_before_t
     served,
     monkeypatch,
 ):
-    """Embedding always calls the configured model, so accepting another name would store vectors
+    """Embedding always calls the tenant's model, so accepting another name would store vectors
     under a namespace and lineage naming a model that never produced them."""
     monkeypatch.setattr(config, "EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5")
     ledger, calls = served(report=_report())
@@ -132,7 +134,7 @@ async def test_a_target_model_other_than_the_configured_one_is_rejected_before_t
         await reindex_tool(model="BAAI/bge-small-en-v1.5")
 
     assert calls == []
-    assert ledger.checkouts == 0
+    assert ledger.checkouts == 1
 
 
 async def test_the_tool_holds_no_connection_across_a_re_embedding_pass(served):
@@ -143,4 +145,5 @@ async def test_the_tool_holds_no_connection_across_a_re_embedding_pass(served):
 
     await reindex_tool()
 
-    assert ledger.checkouts == 0
+    assert ledger.checkouts == 1
+    assert ledger.held_during("pass") == 0

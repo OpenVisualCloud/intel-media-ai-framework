@@ -9,7 +9,7 @@ The advertised argument and result contracts live in contracts.py; every tool an
 parameters and its return type from there, so the schema a calling model reads names its fields and
 their units rather than publishing a bare object.
 
-Seven tools, deliberately fewer than the capabilities behind them. Reranking is not a tool: search
+Nine tools, deliberately fewer than the capabilities behind them. Reranking is not a tool: search
 retrieves a pool wider than top_n, reranks it and returns top_n, because a cross-encoder can only
 improve an order over candidates it was shown and shipping that pool out to a separate tool and back
 would cost the caller context for candidates it never keeps. Time-window lookup is not a tool either:
@@ -24,7 +24,11 @@ which is why index_chunk takes a list of moments instead of one.
 
 Nothing writes to the index unless the agent calls index_chunk - no background worker, no implicit
 ingest. INSTRUCTIONS below is what actually enforces this for the agent; this note is for maintainers.
-Nothing leaves the index unless the agent calls delete_content.
+Nothing leaves the index unless the agent calls delete_content or clear_index.
+
+Models are chosen per tenant and per search, never per moment. A tenant's embedding model is stored
+(profiles.py) and selected only while its index is empty, since vectors of two models are not
+comparable; every embedding call resolves it first. The reranker is a per-search argument.
 """
 
 # One module per server: every tool, its instructions and its health route live together, as the MCP
@@ -49,16 +53,22 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import config, db, wire
+from . import config, db, profiles, wire
 from . import schema_writer as sw
 from .contracts import (
+    EMBEDDING_MODEL_MISMATCH,
     MAX_INDEX_STATE_ASSETS,
     AllowedClassificationsArg,
     BundlesArg,
+    ClearIndexResult,
+    ClearJobIdArg,
+    ClearTenantArg,
+    ConfirmTenantArg,
     ContentIdArg,
     DeleteContentResult,
     DeleteJobIdArg,
     DeleteSourceTypeArg,
+    EmbeddingModelSelection,
     EmbedJobIdArg,
     EmbedTextArg,
     Evidence,
@@ -67,6 +77,7 @@ from .contracts import (
     IncludeVectorArg,
     IndexChunkResult,
     IndexClassificationArg,
+    IndexModelIdArg,
     IndexState,
     IndexStateContentIdArg,
     IndexStateJobIdArg,
@@ -80,8 +91,11 @@ from .contracts import (
     ReindexResult,
     SearchContentIdArg,
     SearchFromNsArg,
+    SearchModelIdArg,
     SearchResult,
     SearchToNsArg,
+    SelectEmbeddingModelIdArg,
+    SelectJobIdArg,
     SourceTypeArg,
     StrategyArg,
     TenantArg,
@@ -91,6 +105,7 @@ from .contracts import (
     WindowLimitArg,
     WindowOffsetArg,
 )
+from .delete import clear_tenant
 from .delete import delete_content as _delete_content
 from .embeddings import (
     generate_embedding,
@@ -109,6 +124,7 @@ from .search import (
     new_trace,
     rank_candidates,
     retrieve_candidates,
+    tenant_moment_count,
 )
 from .trace import RecordNotWritten, log_read, log_search
 
@@ -175,6 +191,12 @@ rather than converting nanoseconds yourself, and use the raw numbers only as arg
 tenant selects the index partition and is deployment configuration, not a search filter: omit it
 unless an operator or the caller named one, and the deployment's own tenant applies. Do not probe
 tenant names.
+
+Each tenant has one embedding model, which embeds every moment indexed and every query searched in
+it; get_index_state reports it. It is chosen with select_embedding_model, and only while the tenant's
+index is empty, because vectors of two models cannot be compared. Changing it on a populated index
+means clear_index, then select_embedding_model, then indexing everything again; never do that unless
+you were asked to. The reranker is separate and per search: search's model_id names it.
 """
 
 
@@ -182,6 +204,13 @@ def _tenant_or_default(tenant: str | None) -> str:
     """Resolved per call rather than baked into a signature, so a single-tenant deployment's
     DEFAULT_TENANT applies to every caller that names none."""
     return config.DEFAULT_TENANT if tenant is None else tenant
+
+
+async def _tenant_profile(tenant: str) -> profiles.EmbeddingProfile:
+    """The tenant's embedding profile, read in its own short checkout so the embedding call that
+    needs it runs with no connection held."""
+    async with db.acquire() as conn:
+        return await profiles.tenant_embedding_profile(conn, tenant)
 
 
 def _classifications_or_default(allowed: Sequence[str] | None) -> tuple[list[str], str]:
@@ -359,9 +388,16 @@ _WRITES_INDEX = ToolAnnotations(
     read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
 )
 
-# delete_content removes index rows for good, so it is destructive. Idempotent because a repeated
-# deletion finds nothing left and removes nothing more. Closed-world because it touches only this
-# server's own store and calls no model.
+# select_embedding_model changes which model the tenant's index is built with, a row of this server's
+# own store, and is refused unless the index is empty, so it never touches a moment. Idempotent
+# because selecting the model in effect changes nothing; closed-world because it calls no model.
+_CONFIGURES_INDEX = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+
+# delete_content and clear_index remove index rows for good, so they are destructive. Idempotent
+# because a repeated deletion finds nothing left and removes nothing more. Closed-world because they
+# touch only this server's own store and call no model.
 _DELETES_INDEX = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
@@ -383,6 +419,7 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
     to_ns: SearchToNsArg = None,
     source_type: SourceTypeArg = None,
     job_id: ReadJobIdArg = None,
+    model_id: SearchModelIdArg = None,
 ) -> SearchResult:
     """Find moments in indexed video and audio by natural-language description, matching your query
     against each moment's own indexed text - captions and detected-object labels for a visual moment,
@@ -418,6 +455,8 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
     back, ordered by retrieval score alone, with rerank_score null - so treat a null rerank_score as
     "these were not reranked" rather than reporting them as reranked. The top-level reranker_model
     names which model produced every rerank_score in this response, and is null exactly when they are.
+    model_id picks the reranker from those the deployment offers; omit it for the default. The query
+    is always embedded with the tenant's embedding model, which embedding_model names.
     rerank_score orders the list and is not a percentage or a confidence: it is comparable only
     against the other scores in this one response, so never report it to a user as a match quality.
     retrieval_score is the same kind of number for the order before reranking.
@@ -435,15 +474,17 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
     if (from_ns is None) != (to_ns is None):
         raise InvalidRequest("pass both from_ns and to_ns to narrow by time, or neither")
     _require_ordered_window(from_ns, to_ns)
+    reranker = profiles.rerank_model(model_id)
     tenant = _tenant_or_default(tenant)
     classifications, classification_filter_source = _classifications_or_default(allowed_classifications)
 
-    # Four phases, and which of them hold a pooled connection is the point of the ordering: the two
+    # Five phases, and which of them hold a pooled connection is the point of the ordering: the two
     # model-gateway calls run with no connection checked out, so a query occupies a connection for
-    # its own database work and nothing else. The two checkouts are sequential and never overlap.
+    # its own database work and nothing else. The checkouts are sequential and never overlap.
     async with _budget(config.SEARCH_BUDGET_S, "search"):
+        profile = await _tenant_profile(tenant)
         async with _embedding_call("search"):
-            embedding = await generate_embedding(query, is_query=True)
+            embedding = await generate_embedding(query, profile, is_query=True)
 
         trace = new_trace(top_n)
         async with db.acquire() as conn:
@@ -456,12 +497,19 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
                 strategy=strategy,
                 content_id=content_id,
                 allowed_classifications=classifications,
+                vector_namespace=profile.namespace,
                 from_ns=from_ns,
                 to_ns=to_ns,
                 source_type=source_type,
             )
 
-        chunks = await rank_candidates(query, candidates, top_n=top_n, trace=trace)
+        chunks = await rank_candidates(
+            query,
+            candidates,
+            top_n=top_n,
+            trace=trace,
+            reranker=reranker,
+        )
 
     # Outside the search budget: the result is complete by this point, so a trace step that is slow or
     # cancelled by that budget would fail a search the caller could have used.
@@ -485,6 +533,7 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
             "from_ns": from_ns,
             "to_ns": to_ns,
             "source_type": source_type,
+            "model_id": model_id,
         },
         candidate_counts={
             "pool_size": trace.get("pool_size"),
@@ -497,18 +546,15 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
             "effective_ef_search": trace.get("effective_ef_search"),
         },
         results=[_trace_entry(c) for c in chunks],
-        # The configured reranker whether or not it answered: the result names one only when it
+        # The chosen reranker whether or not it answered: the result names one only when it
         # scored the pool, and policy_decisions says what happened.
         models={
             "embedding": {
-                "model": config.EMBEDDING_MODEL,
-                "revision": config.EMBEDDING_MODEL_REVISION or None,
-                "vector_namespace": config.vector_namespace(),
+                "model": profile.model,
+                "revision": profile.revision or None,
+                "vector_namespace": profile.namespace,
             },
-            "reranker": {
-                "model": config.RERANK_MODEL,
-                "revision": config.RERANK_MODEL_REVISION or None,
-            },
+            "reranker": {"model": reranker.model, "revision": reranker.revision or None},
         },
         policy_decisions={
             "tenant": tenant,
@@ -525,6 +571,7 @@ async def search(  # pylint: disable=too-many-arguments,too-many-positional-argu
                 wire.search_chunk(row, tenant=tenant, admitted_by=classification_filter_source) for row in chunks
             ],
             "reranker_model": trace.get("reranker_model"),
+            "embedding_model": profile.model,
         }
     )
 
@@ -696,7 +743,8 @@ async def get_index_state(
     for when a search or a lookup comes back unexpectedly empty.
 
     Pass content_id to ask about one asset, job_id to ask about the work your runtime ran under that
-    job, or both. Use it to confirm a content_id exists in this tenant at all, to see how many moments
+    job, both, or neither to ask only about the tenant as a whole: its embedding model and how many
+    moments it holds. Use it to confirm a content_id exists in this tenant at all, to see how many moments
     it has and what stretch of its timeline they cover, to check that their embeddings are built in
     the current vector namespace rather than queued or superseded, or to see how many bundles a job's
     index_chunk calls indexed, skipped and failed. Only a moment whose embedding is built can be
@@ -724,21 +772,28 @@ async def get_index_state(
     from probe_video's source.source_id or an earlier result. Never guess an identifier. Every call is
     audited; a call that cannot be audited fails with an error rather than reporting.
     """
-    if content_id is None and job_id is None:
-        raise InvalidRequest("pass content_id, job_id, or both")
     if chunk_id is not None and content_id is None:
         raise InvalidRequest("chunk_id narrows one asset's summary, so it needs a content_id")
     tenant = _tenant_or_default(tenant)
     async with _budget(config.INDEX_STATE_BUDGET_S, "get_index_state"):
         async with db.acquire() as conn:
+            profile = await profiles.tenant_embedding_profile(conn, tenant)
+            moments = await tenant_moment_count(conn, tenant)
             job = await job_summary(conn, tenant, job_id) if job_id is not None else None
             truncated = False
             if content_id is not None:
                 content_ids = [content_id]
+            elif job_id is not None:
+                content_ids, truncated = await job_assets(conn, tenant, job_id, MAX_INDEX_STATE_ASSETS)
             else:
-                # Set: a call with neither content_id nor job_id was refused above.
-                content_ids, truncated = await job_assets(conn, tenant, cast(str, job_id), MAX_INDEX_STATE_ASSETS)
-            rows = await _get_index_state(conn, tenant, content_ids, chunk_id)
+                content_ids = []
+            rows = await _get_index_state(
+                conn,
+                tenant,
+                content_ids,
+                chunk_id,
+                vector_namespace=profile.namespace,
+            )
             exposed = [row["content_id"] for row in rows if row["moment_count"] > 0]
             await _record_read(
                 conn,
@@ -748,12 +803,14 @@ async def get_index_state(
                 source_id=content_id,
                 request={"chunk_id": chunk_id},
                 exposed=exposed,
-                found=bool(exposed) or bool(job and job["calls"]),
+                found=bool(exposed) or bool(job and job["calls"]) or bool(moments),
             )
     return IndexState.model_validate(
         wire.index_state(
             tenant=tenant,
-            current_vector_namespace=config.vector_namespace(),
+            current_vector_namespace=profile.namespace,
+            embedding_model=profile.model,
+            tenant_moment_count=moments,
             job=wire.job_summary(job, job_id) if job is not None and job_id is not None else None,
             assets=[wire.asset_state(row, chunk_id) for row in rows],
             assets_truncated=truncated,
@@ -779,6 +836,7 @@ async def index_chunk(
     classification: IndexClassificationArg,
     tenant: TenantArg = None,
     job_id: JobIdArg = None,
+    model_id: IndexModelIdArg = None,
 ) -> IndexChunkResult:
     """Make video or audio moments searchable. This is the only way anything enters the index.
 
@@ -803,6 +861,9 @@ async def index_chunk(
     `duration_ns` on their `source` block when you probed it, so a later caller can tell how much of
     the asset the indexed moments cover. Pass the job_id your runtime gave you, if any, on every call
     of that job.
+
+    Every moment is embedded with the tenant's embedding model. Pass that model as model_id when your
+    pipeline chose one, and the call is refused with nothing written if the tenant's model differs.
 
     Only text is embedded, so captions, detected object labels and transcript text are what become
     searchable, while detection boxes and confidences are kept as relational metadata for
@@ -837,8 +898,16 @@ async def index_chunk(
             results[i] = _fusion_outcome(exc, keys[i][1])
 
     # Opened before any moment is written and before the embedding round trips, so a call whose
-    # record cannot be written fails as a whole and writes nothing.
+    # record cannot be written fails as a whole and writes nothing. A call naming another model than
+    # the tenant's is refused before the record, since it was never meant for this index.
     async with db.acquire() as conn:
+        profile = await profiles.tenant_embedding_profile(conn, tenant)
+        if model_id is not None and model_id != profile.model:
+            raise InvalidRequest(
+                f"{EMBEDDING_MODEL_MISMATCH}: model_id {model_id!r} is not tenant {tenant!r}'s embedding model "
+                f"({profile.model!r}); nothing was indexed. Select it with select_embedding_model "
+                f"on an empty index, or index with the tenant's model"
+            )
         record_id = await sw.create_indexing_record(
             conn,
             tenant=tenant,
@@ -854,7 +923,10 @@ async def index_chunk(
         await conn.commit()
 
     pending = [(i, d) for i, d in enumerate(descriptors) if d is not None]
-    embeddings = await generate_embeddings_batched([d["fused_caption"] for _, d in pending])
+    embeddings = await generate_embeddings_batched(
+        [descriptor["fused_caption"] for _, descriptor in pending],
+        profile,
+    )
 
     async with db.acquire() as conn:
         for (i, descriptor), embedding in zip(pending, embeddings):
@@ -876,6 +948,7 @@ async def index_chunk(
                     tenant=tenant,
                     embedding=embedding,
                     classification=classification,
+                    profile=profile,
                     job_id=job_id,
                     record_id=record_id,
                     bundle=i,
@@ -1007,10 +1080,10 @@ async def create_text_embedding(
     tenant: TenantArg = None,
     job_id: EmbedJobIdArg = None,
 ) -> TextEmbedding:
-    """Turn one piece of text into its embedding vector, using the same model that embeds indexed
-    moments and search queries.
+    """Turn one piece of text into its embedding vector, using the tenant's embedding model, the same
+    one that embeds its indexed moments and search queries.
 
-    Use to confirm which embedding model and dimension this deployment is on, or when a phrase
+    Use to confirm which embedding model and dimension the tenant is on, or when a phrase
     searched surprisingly badly and you want to know whether the model truncated it. Set
     include_vector only when you are going to compute with the numbers, such as comparing two texts by
     cosine similarity yourself; they are several hundred floats with nothing readable in them.
@@ -1029,8 +1102,9 @@ async def create_text_embedding(
     """
     tenant = _tenant_or_default(tenant)
     async with _budget(config.CREATE_TEXT_EMBEDDING_BUDGET_S, "create_text_embedding"):
+        profile = await _tenant_profile(tenant)
         async with _embedding_call("create_text_embedding"):
-            embedding, truncated = await generate_embedding_reporting_truncation(text)
+            embedding, truncated = await generate_embedding_reporting_truncation(text, profile)
     async with db.acquire() as conn:
         await _record_read(
             conn,
@@ -1042,7 +1116,7 @@ async def create_text_embedding(
                 "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
                 "text_length": len(text),
                 "include_vector": include_vector,
-                "model": config.EMBEDDING_MODEL,
+                "model": profile.model,
                 "dim": len(embedding),
                 "truncated": truncated,
             },
@@ -1050,7 +1124,7 @@ async def create_text_embedding(
             found=True,
         )
     return TextEmbedding(
-        model=config.EMBEDDING_MODEL,
+        model=profile.model,
         dim=len(embedding),
         truncated=truncated,
         embedding=embedding if include_vector else None,
@@ -1070,10 +1144,10 @@ async def reindex(
     job_id: ReindexJobIdArg = None,
     limit: ReindexLimitArg = 500,
 ) -> ReindexResult:
-    """Rebuild embeddings for moments whose vectors were built outside the deployment's current
-    vector namespace (embedding model, revision and dimension), so they become searchable again.
+    """Rebuild embeddings for moments whose vectors were built outside the tenant's current vector
+    namespace (embedding model, revision and dimension), so they become searchable again.
 
-    Use after the deployment's embedding model or its pinned revision changes, or when
+    Use after the deployment's default embedding model or a pinned revision changes, or when
     get_index_state reports moments as "stale". Vectors from different namespaces are not
     comparable, so such a moment is invisible to search until it is re-embedded. A change of
     embedding dimension is not a reindex: the index holds one fixed dimension, so that change means
@@ -1093,17 +1167,28 @@ async def reindex(
     Every row re-embedded costs an embedding call, so a whole-corpus run is a long, repeated
     operation rather than a single request.
     """
-    # Every embedding call goes to the deployment's configured model, so a different target would
-    # only relabel vectors that model produced: the stored namespace and lineage would name a model
-    # that was never called, and the rows would leave the namespace search reads from.
-    if model is not None and model != config.EMBEDDING_MODEL:
+    # Every embedding call goes to the tenant's model, so a different target would only relabel
+    # vectors that model produced: the stored namespace and lineage would name a model that was never
+    # called, and the rows would leave the namespace search reads from.
+    tenant = _tenant_or_default(tenant)
+    profile = await _tenant_profile(tenant)
+    if model is not None and model != profile.model:
         raise InvalidRequest(
-            f"model {model!r} is not the embedding model this deployment runs "
-            f"({config.EMBEDDING_MODEL!r}); omit model, or redeploy with the target model configured"
+            f"model {model!r} is not tenant {tenant!r}'s embedding model ({profile.model!r}); omit "
+            f"model. A tenant's embedding model changes only through select_embedding_model on an "
+            f"empty index"
         )
-    # No connection is checked out here: the pass runs as many short transactions as it has groups
-    # of rows to write, so there is nothing for a single handler-level checkout to cover.
-    report = await queue_reindex(tenant=_tenant_or_default(tenant), job_id=job_id, limit=limit) or {}
+    # The pass runs as many short transactions as it has groups of rows to write, so there is
+    # nothing for a single handler-level checkout to cover.
+    report = (
+        await queue_reindex(
+            tenant=tenant,
+            profile=profile,
+            job_id=job_id,
+            limit=limit,
+        )
+        or {}
+    )
     return ReindexResult.model_validate(
         {
             "chunks": {
@@ -1117,6 +1202,77 @@ async def reindex(
             },
         }
     )
+
+
+# ---------------------------------------------------------------------------
+# select_embedding_model: the tenant's embedding model, chosen once before anything is indexed.
+# ---------------------------------------------------------------------------
+@mcp.tool(title="Choose the embedding model for an empty index", annotations=_CONFIGURES_INDEX)
+async def select_embedding_model(
+    model_id: SelectEmbeddingModelIdArg,
+    tenant: TenantArg = None,
+    job_id: SelectJobIdArg = None,
+) -> EmbeddingModelSelection:
+    """Choose the embedding model that will embed every moment indexed into this tenant and every
+    query searched in it. This is the embedding model, not the reranker: search's model_id picks a
+    reranker per call.
+
+    Call it once, before the first index_chunk or start of ingestion, when the pipeline was asked for
+    a particular embedding model. Without a selection the deployment's default model applies, which
+    get_index_state reports as embedding_model.
+
+    It is refused while the tenant holds any moment, or has a reindex run open, because vectors from
+    two models cannot be compared and search reads one model's vectors only. To change the model of a
+    populated index, stop every indexing job writing to it, call clear_index, then this, then index
+    the content again. Selecting the model already in effect changes nothing and is safe to repeat.
+
+    Returns the model now in effect, the one before, whether this call changed it, and the vector
+    namespace the tenant's moments will be built in. Every change is recorded with the job_id you
+    pass.
+    """
+    tenant = _tenant_or_default(tenant)
+    async with db.acquire() as conn:
+        outcome = await profiles.select_embedding_model(
+            conn,
+            tenant=tenant,
+            model=model_id,
+            job_id=job_id,
+        )
+    return EmbeddingModelSelection.model_validate(wire.embedding_selection(outcome, tenant, job_id))
+
+
+# ---------------------------------------------------------------------------
+# clear_index: the whole tenant's index removed in one call.
+# ---------------------------------------------------------------------------
+@mcp.tool(title="Permanently delete a tenant's whole index", annotations=_DELETES_INDEX)
+async def clear_index(
+    tenant: ClearTenantArg,
+    confirm_tenant: ConfirmTenantArg,
+    job_id: ClearJobIdArg = None,
+) -> ClearIndexResult:
+    """Permanently remove every asset, moment, caption, detection, event and artifact reference the
+    tenant's index holds. Nothing in the index survives, for every caller, and nothing can be
+    restored: the only way back is deriving and indexing the content again.
+
+    Use it only when you were explicitly asked to empty a tenant's index, most often to change its
+    embedding model with select_embedding_model, which is refused while any moment remains. To
+    remove one asset, use delete_content instead.
+
+    Both tenant and confirm_tenant are required and must be the same name; there is no default
+    tenant here. Stop every indexing job writing to this tenant first: a moment committed after the
+    clear is indexed as usual. A reindex run open for the tenant is ended as superseded. The
+    tenant's embedding model, and the records of what its index did, are kept. Media files are
+    never touched.
+
+    Returns how many entries of each kind were removed and the id of the audit record every call
+    writes. Repeating it is safe and returns zero counts.
+    """
+    if confirm_tenant != tenant:
+        raise InvalidRequest("confirm_tenant must equal tenant exactly; nothing was deleted")
+    async with db.acquire() as conn:
+        outcome = await clear_tenant(conn, tenant=tenant, job_id=job_id)
+        profile = await profiles.tenant_embedding_profile(conn, tenant)
+    return ClearIndexResult.model_validate(wire.clearing(outcome, tenant, job_id, profile.model))
 
 
 # ---------------------------------------------------------------------------

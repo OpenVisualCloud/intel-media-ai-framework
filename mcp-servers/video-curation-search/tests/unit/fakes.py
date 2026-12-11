@@ -46,6 +46,7 @@ class FakeCursor:
         self._connection = connection
         self.description: list[_Column] | None = None
         self._rows: list[tuple] = []
+        self.rowcount = -1
 
     async def __aenter__(self) -> "FakeCursor":
         return self
@@ -63,12 +64,11 @@ class FakeCursor:
         if sql.strip().upper().startswith("SET "):
             return
         if not self._connection.results:
-            raise AssertionError(
-                f"the code under test ran a query this test left no result for:\n{sql}"
-            )
+            raise AssertionError(f"the code under test ran a query this test left no result for:\n{sql}")
         columns, rows = self._connection.results.pop(0)
         self.description = [_Column(name) for name in columns]
         self._rows = list(rows)
+        self.rowcount = len(self._rows)
 
     async def fetchall(self) -> list[tuple]:
         return list(self._rows)
@@ -128,8 +128,9 @@ def fake_fusion(monkeypatch, fuse, content_id: str | None = None) -> None:
     every outcome `fuse` raises names that key, as one decided after validation does; a bundle
     without one fails before a key exists, as one that never validated does."""
     monkeypatch.setattr(
-        search_server, "prepare_bundle",
-        lambda bundle: PreparedBundle("frame", bundle, content_id, bundle["at"]),
+        search_server,
+        "prepare_bundle",
+        lambda bundle: PreparedBundle("frame", bundle, content_id, bundle["at"]),  # pyright: ignore[reportArgumentType]
     )
     monkeypatch.setattr(search_server, "fuse_prepared", lambda prepared: fuse(prepared.bundle))
 
@@ -159,7 +160,11 @@ class ConnectionLedger:
     def acquire(self, get_connection):
         if not callable(get_connection):
             connection = get_connection
-            get_connection = lambda: connection  # noqa: E731
+
+            def fixed_connection():
+                return connection
+
+            get_connection = fixed_connection
 
         @asynccontextmanager
         async def _acquire(timeout=None):
@@ -181,7 +186,7 @@ class FakeResponse:
 
     def raise_for_status(self) -> None:
         if self.status_code >= 400:
-            raise httpx.HTTPStatusError(f"status {self.status_code}", request=None, response=self)
+            raise httpx.HTTPStatusError(f"status {self.status_code}", request=None, response=self)  # pyright: ignore[reportArgumentType]
 
     def json(self) -> dict:
         return self._payload
@@ -197,7 +202,9 @@ class FakeGateway:
     """
 
     def __init__(
-        self, payload: dict | None = None, error: Exception | None = None,
+        self,
+        payload: dict | None = None,
+        error: Exception | None = None,
         responses: list[tuple[int, dict]] | None = None,
     ) -> None:
         self.payload = payload or {}

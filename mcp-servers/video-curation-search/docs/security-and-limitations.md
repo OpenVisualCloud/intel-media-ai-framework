@@ -26,6 +26,11 @@
   is a control-plane concern, not something this server can see. Every call
   writes a `deletion_record` in the same transaction, so a deletion that cannot
   be audited does not happen; media bytes are never deleted here.
+- `clear_index` removes a whole tenant's index the same way. Requiring the tenant
+  twice, with no default, guards against a mistyped or defaulted argument, not
+  against a caller that means it: who may clear a tenant is the gateway's to decide.
+  `select_embedding_model` changes only an empty tenant, so it cannot make indexed
+  content unsearchable.
 - Every read is recorded: `search` in `search_trace`, `retrieve_evidence`,
   `get_index_state` and `create_text_embedding` in `read_audit`, each with the
   caller's `job_id`; an embedding call's row keeps a digest of the text, never the

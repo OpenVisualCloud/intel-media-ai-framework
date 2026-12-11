@@ -204,3 +204,62 @@ async def test_root_plan_validation_error_has_no_leading_colon(store):
     assert result.is_error
     assert ": :" not in _text(result)
     assert "start_curation: :" not in _text(result)
+
+
+async def test_models_named_beside_a_preset_are_stored_in_its_plan(store):
+    result = await _call(
+        "start_curation",
+        {
+            **START,
+            "plan": "full",
+            "vision_model": "florence2-base",
+            "speech_model": "whisper-small",
+            "embedding_model": "BAAI/bge-m3",
+        },
+    )
+
+    assert not result.is_error
+    ((kind, created),) = store.calls
+    assert kind == "create"
+    assert created["plan"]["caption"]["model_profile"] == "florence2-base"
+    assert created["plan"]["transcript"]["model_profile"] == "whisper-small"
+    assert created["plan"]["embedding_model"] == "BAAI/bge-m3"
+    assert created["plan_hash"] != server.plans.resolve("full").digest()
+
+
+async def test_a_model_for_a_step_the_preset_does_not_run_is_left_out_of_its_plan(store):
+    expected = server.plans.with_models(server.plans.resolve("transcript"), speech_model="whisper-small")
+    result = await _call(
+        "start_curation",
+        {**START, "plan": "transcript", "vision_model": "florence2-base", "speech_model": "whisper-small"},
+    )
+
+    assert not result.is_error
+    ((kind, created),) = store.calls
+    assert kind == "create"
+    assert created["plan"]["caption"] is None
+    assert created["plan"]["transcript"]["model_profile"] == "whisper-small"
+    assert created["plan_hash"] == expected.digest()
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (
+            {"plan": {"frames": {}, "caption": {"model_profile": "florence2-base"}}, "vision_model": "other"},
+            "name different models",
+        ),
+        ({"vision_model": "Florence2"}, "vision_model"),
+        ({"plan": "transcript", "vision_model": "Florence2"}, "vision_model"),
+        ({"speech_model": "x" * 65}, "speech_model"),
+        ({"embedding_model": "a\x00b"}, "embedding_model"),
+        ({"embedding_model": "a" * 257}, "embedding_model"),
+    ],
+)
+async def test_a_model_choice_that_cannot_run_is_refused_before_any_job_exists(store, change, reason):
+    result = await _call("start_curation", {**START, **change})
+
+    assert result.is_error
+    assert reason in _text(result)
+    assert "validation error for" not in _text(result)
+    assert store.calls == []

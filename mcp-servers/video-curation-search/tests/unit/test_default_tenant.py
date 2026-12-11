@@ -8,17 +8,26 @@ replaced so what is asserted is the tenant the handler passed down.
 import inspect
 
 import pytest
-
 import vectors
 from fakes import FakeConnection, fake_acquire, handler
 from media_payloads import captioned_frame_bundle
+
 from search import config, contracts, delete, search_server
 
 _TENANT = "single-tenant-demo"
 _CONTENT_ID = "c" * 64
 _TENANT_TOOLS = (
-    "search", "retrieve_evidence", "get_index_state", "index_chunk", "reindex", "delete_content",
+    "search",
+    "retrieve_evidence",
+    "get_index_state",
+    "index_chunk",
+    "reindex",
+    "delete_content",
 )
+
+
+async def _no_moments(conn, tenant):
+    return 0
 
 
 @pytest.fixture
@@ -28,17 +37,17 @@ def seen(monkeypatch):
     monkeypatch.setattr(config, "DEFAULT_TENANT", _TENANT)
     monkeypatch.setattr(search_server.db, "acquire", fake_acquire(FakeConnection))
 
-    async def fake_embed(text, is_query=False):
+    async def fake_embed(text, profile, is_query=False):
         return vectors.constant()
 
-    async def fake_embed_batch(texts, is_query=False):
+    async def fake_embed_batch(texts, profile, is_query=False):
         return [vectors.constant() for _ in texts]
 
     async def fake_retrieve(conn, trace, tenant, **kwargs):
         tenants.append(tenant)
         return []
 
-    async def fake_rank(query_text, candidates, top_n, trace):
+    async def fake_rank(query_text, candidates, top_n, trace, reranker=None):
         return []
 
     async def fake_trace(**fields):
@@ -51,13 +60,23 @@ def seen(monkeypatch):
         tenants.append(tenant)
         return []
 
-    async def fake_index_state(conn, tenant, content_ids, chunk_id):
+    async def fake_index_state(conn, tenant, content_ids, chunk_id, *, vector_namespace):
         tenants.append(tenant)
-        return [{
-            "content_id": content_id, "moment_count": 0, "searchable": 0, "pending": 0, "stale": 0,
-            "vector_namespaces": [], "index_versions": [], "covered_from_ns": None,
-            "covered_to_ns": None, "source_type_counts": {},
-        } for content_id in content_ids]
+        return [
+            {
+                "content_id": content_id,
+                "moment_count": 0,
+                "searchable": 0,
+                "pending": 0,
+                "stale": 0,
+                "vector_namespaces": [],
+                "index_versions": [],
+                "covered_from_ns": None,
+                "covered_to_ns": None,
+                "source_type_counts": {},
+            }
+            for content_id in content_ids
+        ]
 
     async def fake_log_read(conn, tenant, **kwargs):
         tenants.append(tenant)
@@ -79,12 +98,19 @@ def seen(monkeypatch):
         return {"record_id": "record-1", "deleted": dict.fromkeys(delete.DELETED_TABLES, 0)}
 
     for name, fake in {
-        "generate_embedding": fake_embed, "generate_embeddings_batched": fake_embed_batch,
-        "retrieve_candidates": fake_retrieve, "rank_candidates": fake_rank,
-        "_record_trace": fake_trace, "resolve_moment": fake_resolve_moment,
-        "resolve_range": fake_resolve_range, "_get_index_state": fake_index_state,
-        "ingest_chunk": fake_ingest, "queue_reindex": fake_queue_reindex,
-        "_delete_content": fake_delete, "log_read": fake_log_read,
+        "generate_embedding": fake_embed,
+        "generate_embeddings_batched": fake_embed_batch,
+        "retrieve_candidates": fake_retrieve,
+        "rank_candidates": fake_rank,
+        "_record_trace": fake_trace,
+        "resolve_moment": fake_resolve_moment,
+        "resolve_range": fake_resolve_range,
+        "_get_index_state": fake_index_state,
+        "ingest_chunk": fake_ingest,
+        "queue_reindex": fake_queue_reindex,
+        "_delete_content": fake_delete,
+        "log_read": fake_log_read,
+        "tenant_moment_count": _no_moments,
     }.items():
         monkeypatch.setattr(search_server, name, fake)
     return tenants
@@ -116,7 +142,8 @@ async def test_index_state_without_a_tenant_reads_and_reports_the_default_tenant
 
 async def test_index_chunk_without_a_tenant_writes_the_default_tenant(seen):
     result = await handler(search_server.index_chunk)(
-        bundles=[_frame_bundle()], classification="public",
+        bundles=[_frame_bundle()],
+        classification="public",
     )
 
     assert result.indexed == 1

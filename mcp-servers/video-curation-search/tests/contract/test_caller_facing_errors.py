@@ -23,7 +23,8 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from media_payloads import caption_of, detect_objects_of, frame, frame_bundle
 
-from search import embeddings, search_server
+from search import embeddings, profiles, search_server
+from search.contracts import EMBEDDING_MODEL_MISMATCH
 
 GATEWAY_URL = "http://gateway.internal:4000/v1/embeddings"
 DRIVER_TEXT = "FATAL: password authentication failed for user svc_curation at db.internal:5432"
@@ -49,11 +50,15 @@ def touched(monkeypatch):
         raise psycopg_error()
         yield  # pragma: no cover
 
-    async def post(input_value, timeout):
+    async def post(input_value, timeout, model):
         calls.append("embedding")
         return httpx.Response(500, request=httpx.Request("POST", GATEWAY_URL))
 
+    async def tenant_profile(tenant):
+        return profiles.default_embedding_profile()
+
     monkeypatch.setattr(search_server.db, "acquire", acquire)
+    monkeypatch.setattr(search_server, "_tenant_profile", tenant_profile)
     monkeypatch.setattr(embeddings, "_post_embeddings", post)
     return calls
 
@@ -145,7 +150,7 @@ def _index(bundles):
 
 
 def test_a_failed_write_is_reported_with_a_fixed_reason(index_chunk_stubs, monkeypatch, caplog):
-    async def embed(texts, is_query=False):
+    async def embed(texts, profile):
         return [vectors.constant() for _ in texts]
 
     async def ingest(*args, **kwargs):
@@ -164,7 +169,7 @@ def test_a_failed_write_is_reported_with_a_fixed_reason(index_chunk_stubs, monke
 
 
 def test_a_failed_embedding_is_reported_with_a_fixed_reason(index_chunk_stubs, monkeypatch, caplog):
-    async def post(input_value, timeout):
+    async def post(input_value, timeout, model):
         return httpx.Response(500, request=httpx.Request("POST", GATEWAY_URL))
 
     monkeypatch.setattr(embeddings, "_post_embeddings", post)
@@ -175,6 +180,15 @@ def test_a_failed_embedding_is_reported_with_a_fixed_reason(index_chunk_stubs, m
     assert (entry["status"], entry["reason_code"]) == ("failed", "embedding_failed")
     assert "gateway.internal" not in entry["reason"]
     assert "gateway.internal" in caplog.text
+
+
+def test_an_index_call_for_another_embedding_model_is_refused_with_a_recognisable_message(index_chunk_stubs):
+    """media-curation stops a job at the first such refusal, recognising it by its first word, so the
+    text a client receives must begin with it."""
+    message = _refusal("index_chunk", {"bundles": [_frame_bundle()], "classification": "public", "model_id": "other"})
+
+    assert message.startswith(f"{EMBEDDING_MODEL_MISMATCH}: ")
+    assert "'other'" in message
 
 
 def test_a_lone_surrogate_in_a_bundle_is_refused_without_codec_text(index_chunk_stubs):
@@ -189,8 +203,8 @@ def test_a_lone_surrogate_in_a_bundle_is_refused_without_codec_text(index_chunk_
 
 def test_a_deliberate_refusal_keeps_its_own_message(touched):
     assert "pass both from_ns and to_ns" in _refusal("search", {"query": "a dog", "from_ns": 1})
-    assert "pass content_id, job_id, or both" in _refusal("get_index_state", {})
-    assert "is not the embedding model this deployment runs" in _refusal("reindex", {"model": "not-the-model"})
+    assert "needs a content_id" in _refusal("get_index_state", {"chunk_id": "c"})
+    assert "is not tenant" in _refusal("reindex", {"model": "not-the-model"})
     assert touched == []
 
 
@@ -248,6 +262,12 @@ def test_an_integer_beyond_64_bits_is_refused_before_any_work(touched, tool, arg
         ("create_text_embedding", {"text": "a\x00b"}),
         ("reindex", {"job_id": "a\x00b"}),
         ("reindex", {"model": "a\x00b"}),
+        ("search", {"query": "dog", "model_id": "a\x00b"}),
+        ("index_chunk", {"bundles": [{}], "classification": "public", "model_id": "a\x00b"}),
+        ("select_embedding_model", {"model_id": "a\x00b"}),
+        ("select_embedding_model", {"model_id": "BAAI/bge-m3", "job_id": "a\x00b"}),
+        ("clear_index", {"tenant": "a\x00b", "confirm_tenant": "a\x00b"}),
+        ("clear_index", {"tenant": "t", "confirm_tenant": "t", "job_id": "a\x00b"}),
         ("index_chunk", {"bundles": [{}], "classification": "public", "tenant": "a\x00b"}),
         ("index_chunk", {"bundles": [{}], "classification": "public", "job_id": "a\x00b"}),
     ],
@@ -296,7 +316,7 @@ def test_equal_window_bounds_and_int64_max_are_accepted_by_schema(monkeypatch):
     async def record_trace(**_kwargs):
         return None
 
-    async def embed(_text, is_query=False):
+    async def embed(_text, _profile, is_query=False):
         return vectors.constant()
 
     monkeypatch.setattr(search_server.db, "acquire", acquire)
@@ -309,7 +329,7 @@ def test_equal_window_bounds_and_int64_max_are_accepted_by_schema(monkeypatch):
 
 
 def test_a_nul_inside_a_bundle_fails_that_bundle_alone(index_chunk_stubs, monkeypatch):
-    async def embed(texts, is_query=False):
+    async def embed(texts, profile):
         return [vectors.constant() for _ in texts]
 
     async def ingest(*args, **kwargs):

@@ -39,6 +39,9 @@ async def test_start_curation_requires_the_source_classification_and_plan(tools)
     schema = tools["start_curation"].input_schema
     assert set(schema["required"]) == {"source_uri", "source_sha256", "classification", "plan"}
     assert "tenant" in schema["properties"]
+    for argument in ("vision_model", "speech_model", "embedding_model"):
+        assert argument in schema["properties"]
+        assert schema["properties"][argument]["description"]
     for preset in plans.PRESETS:
         assert preset in schema["properties"]["plan"]["description"]
 

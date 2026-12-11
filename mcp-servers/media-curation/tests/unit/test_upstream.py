@@ -3,7 +3,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 
-from curation import upstream
+from curation import limits, upstream
 from curation.upstream import McpToolCaller, call_media, call_once
 from tests.fakes import media_error
 
@@ -28,6 +28,10 @@ def _server() -> FastMCP:
     def refuses() -> dict:
         raise ToolError("the request names an unknown profile")
 
+    @server.tool()
+    def refuses_the_model() -> dict:
+        raise ToolError(f"{limits.EMBEDDING_MODEL_MISMATCH}: model_id 'a' is not tenant 't''s embedding model")
+
     return server
 
 
@@ -48,6 +52,13 @@ async def test_a_refused_call_becomes_a_permanent_error():
     assert payload["error"]["code"] == upstream.REFUSED
     assert "unknown profile" in payload["error"]["message"]
     assert not upstream.is_retryable(payload)
+
+
+async def test_a_refusal_keeps_its_text_from_the_first_character():
+    """A job recognises search's embedding model refusal by how its text begins."""
+    payload = await McpToolCaller(_server()).call("refuses_the_model", {}, 10)
+    assert payload["error"]["code"] == upstream.REFUSED
+    assert payload["error"]["message"].startswith(f"{limits.EMBEDDING_MODEL_MISMATCH}: ")
 
 
 async def test_invalid_arguments_become_a_permanent_error():

@@ -113,7 +113,7 @@ SEARCH_TRACE_RETENTION_DAYS = _parse_retention_days(
     "SEARCH_TRACE_RETENTION_DAYS",
 )
 
-EMBEDDING_MODEL = _get("EMBEDDING_MODEL", "BAAI/bge-large-en-v1.5")
+EMBEDDING_MODEL = _get("EMBEDDING_MODEL", "BAAI/bge-m3")
 # The gateway reports no model revision, so the deployment states the one it serves. Empty means
 # unpinned: rows record no revision, and pinning one later puts them outside the current namespace.
 EMBEDDING_MODEL_REVISION = _get("EMBEDDING_MODEL_REVISION", "")
@@ -125,9 +125,9 @@ RERANK_MODEL_REVISION = _get("RERANK_MODEL_REVISION", "")
 
 # Known embedding-model families that require a query-side instruction prefix for asymmetric
 # retrieval (a short query embedded differently from a long passage), keyed by the model name's own
-# prefix, taken from each family's published usage recipe. Extend this table when EMBEDDING_MODEL is
-# pointed at a new family that needs one - nothing else has to change. An unrecognized model gets no
-# prefix, not a corrupted one.
+# prefix, taken from each family's published usage recipe. Extend this table when a new family that
+# needs one is offered - nothing else has to change. An unrecognized model gets no prefix, not a
+# corrupted one.
 EMBEDDING_QUERY_PREFIXES: dict[str, str] = {
     # bge-m3 takes queries as written, with no instruction. Listed first because the first match wins.
     "BAAI/bge-m3": "",
@@ -135,9 +135,10 @@ EMBEDDING_QUERY_PREFIXES: dict[str, str] = {
 }
 
 
-def embedding_query_prefix() -> str:
+def embedding_query_prefix(model: str | None = None) -> str:
+    name = EMBEDDING_MODEL if model is None else model
     for name_prefix, instruction in EMBEDDING_QUERY_PREFIXES.items():
-        if EMBEDDING_MODEL.startswith(name_prefix):
+        if name.startswith(name_prefix):
             return instruction
     return ""
 
@@ -146,10 +147,107 @@ def embedding_query_prefix() -> str:
 EMBEDDING_DOCUMENT_PREFIX = ""
 
 
-def vector_namespace(model: str | None = None, dim: int | None = None) -> str:
+def vector_namespace(
+    model: str | None = None,
+    dim: int | None = None,
+    revision: str | None = None,
+) -> str:
     """The space a stored vector lives in. Vectors are comparable only within one namespace, so a row
-    outside the current one needs reindexing."""
-    return f"{model or EMBEDDING_MODEL}@{EMBEDDING_MODEL_REVISION or 'unpinned'}@{dim or EMBEDDING_DIM}"
+    outside the current one needs reindexing. Without arguments, the deployment default's."""
+    if model is None:
+        revision = EMBEDDING_MODEL_REVISION
+    return f"{model or EMBEDDING_MODEL}@{revision or 'unpinned'}@{dim or EMBEDDING_DIM}"
+
+
+_MODEL_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:-]*$")
+_REVISION_PATTERN = re.compile(r"^[A-Za-z0-9._-]*$")
+
+
+def _parse_model_entries(raw: str, setting: str, parts: int) -> list[list[str]]:
+    entries = [entry.strip() for entry in raw.split(",") if entry.strip()]
+    if not entries:
+        raise ValueError(f"{setting} must name at least one model; got {raw!r}")
+    parsed = []
+    for entry in entries:
+        fields = entry.split("@")
+        if (
+            len(fields) > parts
+            or not _MODEL_NAME_PATTERN.match(fields[0])
+            or not all(_REVISION_PATTERN.match(field) for field in fields[1:])
+        ):
+            raise ValueError(f"{setting} has a malformed entry {entry!r}")
+        parsed.append(fields)
+    names = [fields[0] for fields in parsed]
+    if len(set(names)) != len(names):
+        raise ValueError(f"{setting} names a model more than once; got {raw!r}")
+    return parsed
+
+
+def parse_embedding_models(raw: str, setting: str = "EMBEDDING_MODELS") -> dict[str, tuple[str, int]]:
+    """model@revision@dim entries, comma-separated, revision empty when unpinned. Every entry must
+    have the deployment's EMBEDDING_DIM: the index holds one fixed vector width."""
+    models: dict[str, tuple[str, int]] = {}
+    for fields in _parse_model_entries(raw, setting, 3):
+        if len(fields) != 3 or not fields[2].isdigit():
+            raise ValueError(
+                f"{setting} entry {'@'.join(fields)!r} must be model@revision@dim, revision empty when unpinned"
+            )
+        dim = int(fields[2])
+        if dim != EMBEDDING_DIM:
+            raise ValueError(
+                f"{setting} entry {fields[0]!r} has dimension {dim}, but the index holds "
+                f"{EMBEDDING_DIM}-dimension vectors (EMBEDDING_DIM); a model of another width cannot "
+                f"be offered"
+            )
+        models[fields[0]] = (fields[1], dim)
+    return models
+
+
+def parse_rerank_models(raw: str, setting: str = "RERANK_MODELS") -> dict[str, str]:
+    """model or model@revision entries, comma-separated."""
+    return {fields[0]: fields[1] if len(fields) == 2 else "" for fields in _parse_model_entries(raw, setting, 2)}
+
+
+def _revision_of(entry) -> str:
+    return entry[0] if isinstance(entry, tuple) else entry
+
+
+def _require_default_listed(models: dict, default: str, stated, setting: str, default_setting: str):
+    """The deployment default is always selectable, under its own settings. A list entry naming it
+    may leave the revision empty, deferring to those settings, but may not pin another revision or
+    state another dimension, or the two would describe different vectors under one name."""
+    listed = models.get(default)
+    if listed is not None:
+        mismatch = _revision_of(listed) not in ("", _revision_of(stated)) or (
+            isinstance(listed, tuple) and listed[1] != stated[1]
+        )
+        if mismatch:
+            raise ValueError(
+                f"{setting} lists {default!r} as {listed!r}, but {default_setting} and its "
+                f"revision settings state {stated!r}; make them agree"
+            )
+    return {**models, default: stated}
+
+
+# The embedding models a tenant may select, with the revision and dimension the gateway serves each
+# at. The deployment default (EMBEDDING_MODEL) is always included.
+EMBEDDING_MODELS = _require_default_listed(
+    parse_embedding_models(_get("EMBEDDING_MODELS", "BAAI/bge-m3@@1024")),
+    EMBEDDING_MODEL,
+    (EMBEDDING_MODEL_REVISION, EMBEDDING_DIM),
+    "EMBEDDING_MODELS",
+    "EMBEDDING_MODEL",
+)
+
+# The rerankers a search may name, with the revision the gateway serves each at. The deployment
+# default (RERANK_MODEL) is always included.
+RERANK_MODELS = _require_default_listed(
+    parse_rerank_models(_get("RERANK_MODELS", "BAAI/bge-reranker-base,BAAI/bge-reranker-v2-m3")),
+    RERANK_MODEL,
+    RERANK_MODEL_REVISION,
+    "RERANK_MODELS",
+    "RERANK_MODEL",
+)
 
 
 # The tenant a tool call uses when it names none: a single-tenant deployment sets it once here.

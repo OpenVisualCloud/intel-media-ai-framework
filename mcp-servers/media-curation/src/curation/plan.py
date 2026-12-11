@@ -9,7 +9,7 @@ import hashlib
 import json
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from . import limits
 
@@ -125,6 +125,14 @@ class CaptionPlan(BaseModel):
         pattern=_PLAIN_TEXT,
         description="Approved caption prompt alias.",
     )
+    model_profile: str | None = Field(
+        default=None,
+        pattern=limits.MODEL_PROFILE_NAME_PATTERN,
+        description=(
+            "Which captioning model, by the name media-processing gives it; its caption_image "
+            "description lists the names. Omit for its default."
+        ),
+    )
     regions: bool = Field(
         default=False,
         description=(
@@ -146,11 +154,11 @@ class CaptionPlan(BaseModel):
         ge=1,
         le=limits.MAX_CAPTION_IMAGES_PER_REQUEST,
         description=(
-            "Images, frames and regions together, per caption_image call. A call that overruns its "
-            "deadline loses every caption in it, so keep a batch well inside the deadline at the "
-            "captioning model's speed. The default of 64 assumes media-processing sends a call's "
-            "images several at once (MEDIA_MCP_CAPTION_CONCURRENCY, 32 in this repository's "
-            "deployments); against one that sends them one at a time, use tens."
+            "Images, frames and regions together, per caption_image call. media-processing sizes each "
+            "call's deadline from the captioning model's measured speed, and a frame it does not reach "
+            "in time fails, so a slow model wants smaller batches. The default of 64 assumes "
+            "media-processing sends a call's images several at once (MEDIA_MCP_CAPTION_CONCURRENCY, "
+            "32 in this repository's deployments); against one that sends them one at a time, use tens."
         ),
     )
 
@@ -172,6 +180,14 @@ class TranscriptPlan(BaseModel):
         max_length=32,
         pattern=_PLAIN_TEXT,
         description="BCP-47 language hint for the transcription model. Omit to detect it.",
+    )
+    model_profile: str | None = Field(
+        default=None,
+        pattern=limits.MODEL_PROFILE_NAME_PATTERN,
+        description=(
+            "Which speech model, by the name media-processing gives it; its transcribe_audio "
+            "description lists the names. Omit for its default."
+        ),
     )
     piece_duration_ns: int = Field(
         default=DEFAULT_PIECE_DURATION_NS,
@@ -205,6 +221,18 @@ class Plan(BaseModel):
     detect: DetectPlan | None = Field(default=None, description="Detect objects in each frame.")
     caption: CaptionPlan | None = Field(default=None, description="Caption each frame.")
     transcript: TranscriptPlan | None = Field(default=None, description="Transcribe the speech.")
+    embedding_model: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=limits.MAX_MODEL_ID_LENGTH,
+        pattern=_PLAIN_TEXT,
+        description=(
+            "The embedding model the tenant is expected to use, as chosen with search's "
+            "select_embedding_model. When the tenant uses another, index_chunk refuses the job's "
+            "calls and the job stops at the first, so nothing is embedded with another model. Omit "
+            "to index with the tenant's model, whatever it is."
+        ),
+    )
 
     @model_validator(mode="after")
     def _steps(self) -> Self:
@@ -241,6 +269,45 @@ PRESET_DESCRIPTIONS: dict[str, str] = {
     "transcript": "Speech only, transcribed in 30 s pieces.",
     "full": "frames-full plus transcript.",
 }
+
+
+def _chosen(current: str | None, chosen: str | None, argument: str, field: str) -> str | None:
+    if chosen is None or chosen == current:
+        return current
+    if current is not None:
+        raise ValueError(f"{argument} and the plan's {field} name different models; give one")
+    return chosen
+
+
+def with_models(
+    plan: Plan,
+    *,
+    vision_model: str | None = None,
+    speech_model: str | None = None,
+    embedding_model: str | None = None,
+) -> Plan:
+    """The plan with the models named beside it, so a preset can be run with another model.
+
+    A captioning or speech model for a step the plan does not run is ignored, so one choice of models
+    fits every preset; it does not reach the plan or its hash. A model named both here and in the plan
+    must be the same one. The result is validated as a whole, like a plan sent in full."""
+    fields = plan.model_dump(mode="json")
+    if vision_model is not None and fields["caption"] is not None:
+        current = fields["caption"]["model_profile"]
+        fields["caption"]["model_profile"] = _chosen(current, vision_model, "vision_model", "caption.model_profile")
+    if speech_model is not None and fields["transcript"] is not None:
+        current = fields["transcript"]["model_profile"]
+        fields["transcript"]["model_profile"] = _chosen(
+            current, speech_model, "speech_model", "transcript.model_profile"
+        )
+    fields["embedding_model"] = _chosen(
+        fields["embedding_model"], embedding_model, "embedding_model", "embedding_model"
+    )
+    try:
+        return Plan.model_validate(fields)
+    except ValidationError as exc:
+        details = exc.errors(include_url=False, include_context=False, include_input=False)
+        raise ValueError("; ".join(f"{'.'.join(str(p) for p in d['loc'])}: {d['msg']}" for d in details)) from None
 
 
 def resolve(plan: str | dict | Plan) -> Plan:

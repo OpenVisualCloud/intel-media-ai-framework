@@ -9,7 +9,8 @@ exception (a psycopg-style error carrying a DSN and SQL), to see what the reply 
 Allowed: a refusal (ToolError, MCPError) and non-object JSON. Findings:
 - `reply-schema`: a success whose structured content does not validate against the tool's model;
 - `store-got-invalid`: a value reached the store outside the documented limits or patterns
-  (job id length, tenant, classification, source URI, sha256), i.e. validation was bypassed;
+  (job id length, tenant, classification, source URI, sha256, model names), i.e. validation was
+  bypassed;
 - `refused-reached-store`: a call answered with an error after the store had been written to;
 - `leak-internal`: an error reply carrying a traceback, DSN, SQL, or exception class name;
 - `extra-args-accepted`: a call carrying an undeclared field succeeded and the store saw it;
@@ -46,6 +47,17 @@ LEAKS = re.compile(
 SHA_RE = re.compile(r"^[0-9a-f]{64}\Z")
 TENANT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 JOB_ID_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,64}\Z")
+MODEL_PROFILE_RE = re.compile(limits.MODEL_PROFILE_NAME_PATTERN.removesuffix("$") + r"\Z")
+START_ARGUMENTS = {
+    "source_uri",
+    "source_sha256",
+    "classification",
+    "plan",
+    "tenant",
+    "vision_model",
+    "speech_model",
+    "embedding_model",
+}
 
 
 def _valid_workspace_uri(uri: str) -> bool:
@@ -192,12 +204,23 @@ def _check_store(_tool: str, args: dict) -> None:
                 raise fuzzlib.violation("store-got-invalid", f"tenant {kw['tenant']!r}")
             if _has_control_in_json(kw["plan"]):
                 raise fuzzlib.violation("store-got-invalid", "plan with control character reached store")
+            _check_models(kw["plan"])
         else:
             job_id = kw["job_id"]
             if not JOB_ID_RE.match(job_id):
                 raise fuzzlib.violation("store-got-invalid", f"job_id invalid {job_id!r}")
             if set(args) != {"job_id"}:
                 raise fuzzlib.violation("extra-args-accepted", f"{sorted(args)}")
+
+
+def _check_models(plan: dict) -> None:
+    for step in ("caption", "transcript"):
+        name = (plan.get(step) or {}).get("model_profile")
+        if name is not None and not MODEL_PROFILE_RE.match(name):
+            raise fuzzlib.violation("store-got-invalid", f"{step}.model_profile {name!r}")
+    embedding = plan.get("embedding_model")
+    if embedding is not None and not 1 <= len(embedding) <= limits.MAX_MODEL_ID_LENGTH:
+        raise fuzzlib.violation("store-got-invalid", f"embedding_model of {len(embedding)} characters")
 
 
 def _call(tool: str, args: dict, data: bytes) -> tuple[object | None, str]:
@@ -223,7 +246,7 @@ def _check_success(tool: str, args: dict, result, fail: bool) -> None:
     if tool != "list_curation_plans" and fail:
         raise fuzzlib.violation("fail-swallowed", "store failed but call succeeded")
     _check_store(tool, args)
-    if tool == "start_curation" and set(args) - {"source_uri", "source_sha256", "classification", "plan", "tenant"}:
+    if tool == "start_curation" and set(args) - START_ARGUMENTS:
         raise fuzzlib.violation("extra-args-accepted", f"{sorted(args)}")
     if tool == "list_curation_plans" and args:
         raise fuzzlib.violation("extra-args-accepted", f"{sorted(args)}")

@@ -68,7 +68,7 @@ def test_allowed_names_are_trimmed_and_deduplicated():
 
 
 def test_an_unexpected_failure_reaches_the_caller_without_its_text(monkeypatch):
-    async def gateway_down(_text):
+    async def gateway_down(_text, _profile):
         raise RuntimeError("POST http://10.0.0.7:4000/embeddings with key sk-123 refused")
 
     monkeypatch.setattr(search_server, "generate_embedding_reporting_truncation", gateway_down)
@@ -85,7 +85,7 @@ def test_an_unexpected_failure_reaches_the_caller_without_its_text(monkeypatch):
 def test_a_refusal_written_for_the_caller_keeps_its_message():
     async def call():
         async with Client(search_server.mcp) as client:
-            await client.call_tool("get_index_state", {})
+            await client.call_tool("get_index_state", {"chunk_id": "c"})
 
-    with pytest.raises(ToolError, match="pass content_id, job_id, or both"):
+    with pytest.raises(ToolError, match="needs a content_id"):
         asyncio.run(call())
