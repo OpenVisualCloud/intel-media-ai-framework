@@ -1,5 +1,5 @@
 import { splitThinkingContent } from "../thinking";
-import { withFlow } from "./flow";
+import { staleFlowHint, withFlow } from "./flow";
 import { collectOutputs, getOutputLabels } from "./outputs";
 import { extractSearchResults, type SearchExtraction } from "./search";
 import { readNdjson } from "./stream";
@@ -41,7 +41,9 @@ export async function runLangFlow(input: RunFlowInput, signal?: AbortSignal): Pr
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`LangFlow request failed (${response.status}). ${detail.slice(0, 300)}`);
+    throw new Error(
+      `LangFlow request failed (${response.status}). ${detail.slice(0, 300)}${staleFlowHint(response.status)}`,
+    );
   }
 
   const payload: unknown = await response.json();
@@ -179,7 +181,9 @@ export async function runLangFlowStream(
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`LangFlow request failed (${response.status}). ${detail.slice(0, 300)}`);
+    throw new Error(
+      `LangFlow request failed (${response.status}). ${detail.slice(0, 300)}${staleFlowHint(response.status)}`,
+    );
   }
 
   if (!response.body) {

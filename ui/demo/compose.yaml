@@ -22,10 +22,16 @@ services:
     volumes:
       # The media-processing workspace: input video and extracted frames.
       - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}:/workspace:ro
+      # Writable inputs/ only: the UI's video upload saves there.
+      - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/inputs:/workspace/inputs
+      # Writable frame JPEGs: Reset All deletes them.
+      - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/artifacts/frames:/workspace/artifacts/frames
+    # The workspace owner's uid (mcp-servers/.env, from up.sh), so the writable mounts above accept writes without caps.
+    user: "${MEDIA_CONTAINER_UID:-1000}:${MEDIA_CONTAINER_GID:-1000}"
     read_only: true
     tmpfs:
       - /tmp
-      - /app/node_modules/.vite-temp:uid=1000,gid=1000
+      - /app/node_modules/.vite-temp:uid=${MEDIA_CONTAINER_UID:-1000},gid=${MEDIA_CONTAINER_GID:-1000}
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped

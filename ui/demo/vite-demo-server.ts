@@ -1,7 +1,9 @@
-import { createReadStream } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { open, readdir, rename, stat, unlink } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
 import pg from "pg";
 import type { Connect, Plugin } from "vite";
 
@@ -13,12 +15,15 @@ import type { Connect, Plugin } from "vite";
  * `fusion_chunk` row of type `video_frame` per sampled frame, labelled with the
  * curation job that wrote it. The image itself is a workspace artifact,
  * `workspace://artifacts/frames/<artifact_id>.jpg`, read from the media
- * workspace mounted read-only.
+ * workspace mounted read-only (except `inputs/`, which takes uploads, and
+ * `artifacts/frames/`, which Reset All empties).
  *
  *   GET /frames/list[?since=<epoch_ms>]  -> frames written since then, else the latest job's
  *   GET /frames/img/<artifact_id>.jpg    -> the JPEG itself
  *   GET /video/info                      -> metadata for the input video
  *   GET /video/file                      -> the video stream, range-capable
+ *   POST /video/upload?name=<file>.mp4   -> raw MP4 body, saved to inputs/ (becomes the input video)
+ *   POST /reset[?video=1]                -> clears the tenant's search index and frame JPEGs (and the input videos)
  *   GET /models                          -> every model LiteLLM serves, with its mode
  */
 export type DemoServerOptions = {
@@ -29,6 +34,8 @@ export type DemoServerOptions = {
   database: pg.PoolConfig;
   liteLlmUrl: string;
   liteLlmApiKey: string;
+  /** video-curation-search's MCP endpoint; Reset All calls its clear_index tool. */
+  searchMcpUrl: string;
 };
 
 export function demoServerPlugin(options: DemoServerOptions): Plugin {
@@ -87,7 +94,7 @@ export function demoServerPlugin(options: DemoServerOptions): Plugin {
             response,
             200,
             video
-              ? { name: video.name, sizeBytes: video.sizeBytes, url: "/video/file" }
+              ? { name: video.name, sizeBytes: video.sizeBytes, url: `/video/file?v=${video.modifiedAt}` }
               : { name: null, sizeBytes: null, url: null },
           ),
         )
@@ -108,6 +115,31 @@ export function demoServerPlugin(options: DemoServerOptions): Plugin {
           response.statusCode = 500;
           response.end("Failed to read input video");
         });
+    });
+
+    middlewares.use("/video/upload", (request, response) => {
+      if (request.method !== "POST") {
+        response.statusCode = 405;
+        response.end("Use POST");
+        return;
+      }
+      void saveUpload(request, inputsDir)
+        .then((name) => sendJson(response, 201, { name }))
+        .catch((error: unknown) =>
+          sendJson(response, error instanceof UploadError ? 400 : 500, { error: message(error) }),
+        );
+    });
+
+    middlewares.use("/reset", (request, response) => {
+      if (request.method !== "POST") {
+        response.statusCode = 405;
+        response.end("Use POST");
+        return;
+      }
+      const withVideo = new URL(request.url ?? "/", "http://localhost").searchParams.get("video") === "1";
+      void resetAll(options.searchMcpUrl, options.tenant, framesDir, withVideo ? inputsDir : null)
+        .then((body) => sendJson(response, 200, body))
+        .catch((error: unknown) => sendJson(response, 502, { error: `Reset failed: ${message(error)}` }));
     });
 
     middlewares.use("/models", (_request, response) => {
@@ -330,6 +362,111 @@ function parseRange(
   end = Math.min(end, total - 1);
   if (start > end || start < 0) return "unsatisfiable";
   return { start, end };
+}
+
+// A bare file name only, so the upload cannot escape inputs/.
+const UPLOAD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.mp4$/i;
+const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
+
+class UploadError extends Error {}
+
+/**
+ * Streams the request body to a hidden temp file in inputs/, checks it is an
+ * MP4 (`ftyp` box) within the size cap, then renames it into place and
+ * deletes every other MP4 there.
+ */
+async function saveUpload(request: IncomingMessage, inputsDir: string): Promise<string> {
+  const name = new URL(request.url ?? "/", "http://localhost").searchParams.get("name") ?? "";
+  if (!UPLOAD_NAME.test(name)) throw new UploadError("Name must be a plain <name>.mp4 (letters, digits, . _ -)");
+  if (Number(request.headers["content-length"] ?? 0) > MAX_UPLOAD_BYTES) throw new UploadError("File exceeds 2 GiB");
+
+  const temp = join(inputsDir, `.upload-${randomUUID()}.part`);
+  try {
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_UPLOAD_BYTES) request.destroy(new UploadError("File exceeds 2 GiB"));
+    });
+    await pipeline(request, createWriteStream(temp, { flags: "wx", mode: 0o644 }));
+
+    const header = Buffer.alloc(8);
+    const file = await open(temp, "r");
+    await file.read(header, 0, 8, 0).finally(() => file.close());
+    if (header.toString("latin1", 4, 8) !== "ftyp") throw new UploadError("Not an MP4 file");
+
+    await rename(temp, join(inputsDir, name));
+    // The flow curates every MP4 in inputs/, so the upload must be the only one.
+    for (const entry of await readdir(inputsDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name !== name && entry.name.toLowerCase().endsWith(".mp4")) {
+        await unlink(join(inputsDir, entry.name)).catch(() => undefined);
+      }
+    }
+    return name;
+  } catch (error) {
+    await unlink(temp).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Reset All: the index first, through the search server's own clear_index (the
+ * demo's database session is read-only), then the frame JPEGs and, if asked,
+ * the input videos.
+ */
+async function resetAll(mcpUrl: string, tenant: string, framesDir: string, inputsDir: string | null) {
+  const cleared = await callMcpTool(mcpUrl, "clear_index", { tenant, confirm_tenant: tenant });
+  const deleteMatching = async (dir: string, keep: (name: string) => boolean) => {
+    let count = 0;
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (entry.isFile() && keep(entry.name)) {
+        await unlink(join(dir, entry.name));
+        count += 1;
+      }
+    }
+    return count;
+  };
+  const deletedFrames = await deleteMatching(framesDir, (name) => FRAME_FILE.test(name));
+  const deletedVideos = inputsDir ? await deleteMatching(inputsDir, (name) => name.toLowerCase().endsWith(".mp4")) : 0;
+  return { cleared, deletedFrames, deletedVideos };
+}
+
+type JsonRpcReply = {
+  result?: { isError?: boolean; content?: { text?: string }[]; structuredContent?: unknown };
+  error?: { message?: string };
+};
+
+/** One MCP tool call over streamable HTTP: initialize, then tools/call in that session. */
+async function callMcpTool(url: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+  let session: string | null = null;
+  const post = async (body: object): Promise<JsonRpcReply | null> => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...(session ? { "mcp-session-id": session } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!response.ok) throw new Error(`search MCP HTTP ${response.status}`);
+    session ??= response.headers.get("mcp-session-id");
+    const text = await response.text();
+    // An SSE reply carries the JSON-RPC message on its data: line.
+    const json = text.trimStart().startsWith("{") ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? "");
+    return json ? (JSON.parse(json) as JsonRpcReply) : null;
+  };
+
+  await post({
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "imf-demo-ui", version: "1" } },
+  });
+  await post({ method: "notifications/initialized" });
+  const reply = await post({ id: 2, method: "tools/call", params: { name, arguments: args } });
+  if (reply?.error) throw new Error(reply.error.message ?? "MCP error");
+  if (reply?.result?.isError) throw new Error(reply.result.content?.[0]?.text ?? "tool error");
+  return reply?.result?.structuredContent ?? null;
 }
 
 /** A run older than this is stale, whatever the client claims. */

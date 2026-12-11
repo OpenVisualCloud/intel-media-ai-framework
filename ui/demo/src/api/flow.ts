@@ -16,3 +16,14 @@ export function withFlow(path: string): string {
   const id = getFlowId();
   return id ? `${path}${path.includes("?") ? "&" : "?"}flow=${encodeURIComponent(id)}` : path;
 }
+
+/**
+ * A picked flow lives in localStorage and outlives a reinstall, which gives
+ * the default flow a new ID. When Langflow no longer knows it, fall back to
+ * the default (LANGFLOW_FLOW_ID) and say so.
+ */
+export function staleFlowHint(status: number): string {
+  if (status !== 404 || !getFlowId()) return "";
+  setFlowId("");
+  return " The saved Flow override no longer exists and was cleared; send again to use the default flow.";
+}

@@ -27,11 +27,16 @@ services:
       LANGFLOW_WORKER_TIMEOUT: "1800"
       LANGFLOW_WORKFLOW_EXECUTION_TIMEOUT: "1800"
       LANGFLOW_MCP_TOOL_EXECUTION_TIMEOUT: "720"
+      # Custom components in the sidebar: one folder per category (here "maif").
+      LANGFLOW_COMPONENTS_PATH: /app/imf/components
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     extra_hosts:
       - "host.docker.internal:127.0.0.1"
     volumes:
       - langflow-data:/app/langflow
       - ../control-plane/model_list.yaml:/app/imf/model_list.yaml:ro
+      - ./maif_model_selector.py:/app/imf/components/maif/maif_model_selector.py:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/health', timeout=5)"]
       interval: 30s

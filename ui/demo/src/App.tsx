@@ -4,6 +4,7 @@ import { runLangFlowStream } from "./api/langflow";
 import { resetTraceHistory } from "./api/traces";
 import { fetchVideoInfo, type VideoInfo } from "./api/video";
 import AppHeader from "./components/AppHeader";
+import ResetAllDialog from "./components/ResetAllDialog";
 import ChatPanel from "./components/ChatPanel";
 import ExtractedFramesSection from "./components/ExtractedFramesSection";
 import FrameJsonSection from "./components/FrameJsonSection";
@@ -48,18 +49,21 @@ export default function App() {
   const abortRef = useRef<AbortController | null>(null);
   const workspaceRef = useRef<DockWorkspaceHandle>(null);
 
-  // The demo always curates the same file, so the source video is read from the
-  // workspace once instead of being uploaded.
-  useEffect(() => {
+  // The input video is the newest MP4 in the workspace inputs folder; an upload
+  // lands there, so reloading the info picks it up.
+  const loadVideo = useCallback(() => {
     void fetchVideoInfo()
       .then((info) => {
         setVideoInfo(info);
+        setVideoDuration(null);
         setVideoError(null);
       })
       .catch((error: unknown) => {
         setVideoError(error instanceof Error ? error.message : String(error));
       });
   }, []);
+
+  useEffect(loadVideo, [loadVideo]);
 
   const refreshFrames = useCallback(async () => {
     try {
@@ -113,6 +117,8 @@ export default function App() {
     setSearchResults([]);
     setSearchError(null);
   }
+
+  const [resetOpen, setResetOpen] = useState(false);
 
   async function send(query: string, display: string) {
     const controller = new AbortController();
@@ -193,7 +199,21 @@ export default function App() {
 
   return (
     <div className="flex h-full min-h-screen flex-col bg-slate-100 text-slate-900">
-      <AppHeader onNewSession={newSession} onResetLayout={() => workspaceRef.current?.resetLayout()} />
+      <AppHeader
+        onNewSession={newSession}
+        onResetLayout={() => workspaceRef.current?.resetLayout()}
+        onResetAll={() => setResetOpen(true)}
+      />
+      {resetOpen && (
+        <ResetAllDialog
+          onClose={() => setResetOpen(false)}
+          onDone={() => {
+            setResetOpen(false);
+            newSession();
+            loadVideo();
+          }}
+        />
+      )}
 
       <main className="min-h-0 flex-1 p-2">
         <DockWorkspace ref={workspaceRef}>
@@ -214,6 +234,7 @@ export default function App() {
               videoDuration={videoDuration}
               videoRef={videoRef}
               onDurationLoaded={setVideoDuration}
+              onUploaded={loadVideo}
             />
           </DockPanel>
 

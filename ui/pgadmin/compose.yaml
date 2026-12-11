@@ -15,6 +15,10 @@ services:
       PGADMIN_CONFIG_UPGRADE_CHECK_ENABLED: "False"
       PGADMIN_DEFAULT_EMAIL: admin@example.com
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD in ui/pgadmin/.env}
+      # Postfix (password-reset mail, no relay here) is started with sudo as root; no-new-privileges blocks that.
+      PGADMIN_DISABLE_POSTFIX: "true"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - pgadmin-data:/var/lib/pgadmin
       - ./servers.json:/pgadmin4/servers.json:ro

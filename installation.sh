@@ -383,6 +383,18 @@ else
   ok "no proxy (public network)"
 fi
 
+S=(sudo "--preserve-env=http_proxy,https_proxy,no_proxy")
+missing=()
+for c in git curl make python3 openssl; do command -v "$c" >/dev/null || missing+=("$c"); done
+if ((${#missing[@]})); then
+  [[ $(. /etc/os-release && echo "$ID") == ubuntu ]] ||
+    die "Missing: ${missing[*]}. Install them with your package manager, then re-run $0."
+  ask "Missing: ${missing[*]}. Install them now with sudo apt-get? (y/N)" ||
+    die "Missing: ${missing[*]}. Run: sudo -E apt-get install -y ${missing[*]}"
+  "${S[@]}" apt-get update
+  "${S[@]}" apt-get install -y "${missing[@]}"
+fi
+
 if ! command -v docker >/dev/null; then
   warn "Docker is not installed. Every Intel Media AI Framework component runs in Docker."
   [[ $(. /etc/os-release && echo "$ID") == ubuntu ]] ||
@@ -396,7 +408,6 @@ if ! command -v docker >/dev/null; then
   [[ -z $conflicts ]] || die "Packages conflicting with Docker Engine are installed: $conflicts
     Check nothing depends on them, remove them, then re-run $0:
     sudo apt-get remove $conflicts"
-  S=(sudo "--preserve-env=http_proxy,https_proxy,no_proxy")
   "${S[@]}" apt-get update
   "${S[@]}" apt-get install -y ca-certificates curl
   sudo install -m 0755 -d /etc/apt/keyrings
@@ -415,7 +426,9 @@ EOF
   sudo systemctl enable --now docker
   # Post-install: https://docs.docker.com/engine/install/linux-postinstall/
   sudo usermod -aG docker "$USER"
-  die "Docker installed. Log out and back in (or run: newgrp docker), then re-run $0."
+  # This shell predates the group; sg runs the rest of the install in it. Later shells need a fresh login.
+  say "Docker installed; continuing as group docker (log out and back in before using docker yourself)"
+  exec sg docker -c "$(printf '%q ' "$0" "$@")"
 fi
 docker info >/dev/null 2>&1 || die "Cannot talk to Docker. Start it (sudo systemctl start docker) or join the group:
     sudo usermod -aG docker \"\$USER\"   # then log out and back in"
@@ -423,10 +436,6 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing (pac
 # mcp-servers/docker-compose.override.yaml uses !reset and !override.
 cv=$(docker compose version --short); cv=${cv#v}; cv=${cv%%[+-]*}
 printf '2.24.4\n%s\n' "$cv" | sort -V -C || die "Docker Compose $cv is too old; 2.24.4 or newer is needed (upgrade docker-compose-plugin)."
-
-missing=()
-for c in git curl make python3 openssl; do command -v "$c" >/dev/null || missing+=("$c"); done
-((${#missing[@]} == 0)) || die "Missing: ${missing[*]}. Run: sudo -E apt-get install -y ${missing[*]}"
 
 if [[ -n $http_proxy$https_proxy ]]; then
   # Daemon proxy (image pulls). Own drop-in file, so an admin's http-proxy.conf is not overwritten.
@@ -959,6 +968,19 @@ if any(f["name"] == flow["name"] and f.get("folder_id") == pid
        for f in call("GET", "/api/v1/flows/?get_all=true&header_flows=true")):
     say(f"flow {flow['name']} exists in {PROJECT}; kept (delete it to get the default again)")
 else:
+    # Tools the agent gets per server, and the Selector roles each server takes (none: no Selector).
+    WANT_TOOLS = {"mcp-search": {"search", "retrieve_evidence"}, "mcp-media": {"list_workspace_inputs", "probe_video"},
+                  "media-curation": {"start_curation", "get_curation_job"}}
+    ROLES = {"mcp-search": {"reranker"}, "media-curation": {"vlm", "asr"}}
+    urls = dict(kv.split("=", 1) for kv in os.environ["LF_MCP"].split())
+    def mcp_tools(url):
+        req = urllib.request.Request(url, method="POST", data=json.dumps(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+        with http.open(req, timeout=60) as r:
+            raw = r.read().decode()
+        raw = raw if raw.lstrip().startswith("{") else next(l[6:] for l in raw.splitlines() if l.startswith("data: "))
+        return json.loads(raw)["result"]["tools"]
     for node in flow["data"]["nodes"]:
         model = node["data"].get("node", {}).get("template", {}).get("model", {})
         if model.get("type") == "model":
@@ -967,9 +989,16 @@ else:
         tpl = node["data"].get("node", {}).get("template", {})
         if "mcp_server" in tpl:
             tpl["mcp_server"]["value"]["name"] = tpl["mcp_server"]["value"]["name"].removesuffix("-litellm")
-            for row in tpl.get("tools_metadata", {}).get("value") or []:
-                row["tags"] = [t.split("-", 1)[-1] for t in row.get("tags", [])]
-    # One MAIF Model Selector between each MCP Tools node and the Agent: MCP -> Selector -> Agent.
+            # The server's full tool list: Langflow re-enables every tool when the stored list differs from it.
+            server = tpl["mcp_server"]["value"]["name"]
+            tpl["tools_metadata"]["value"] = [
+                {"name": t["name"], "display_name": t["name"], "description": t.get("description", ""),
+                 "display_description": t.get("description", ""), "tags": [t["name"]],
+                 "status": t["name"] in WANT_TOOLS.get(server, ()), "approval_actions": [], "readonly": False,
+                 "args": t.get("inputSchema", {}).get("properties", {})}
+                for t in mcp_tools(urls[server])]
+    # A MAIF Model Selector between an MCP Tools node and the Agent (MCP -> Selector -> Agent) for each server
+    # with model roles, showing only those roles; the others wire straight to the Agent.
     selector = call("POST", "/api/v1/custom_component", {"code": open(os.environ["LF_SELECTOR"]).read()})
     def handle(d):
         return json.dumps(d, sort_keys=True, separators=(",", ":")).replace('"', "œ")
@@ -982,15 +1011,20 @@ else:
     edges = []
     for e in flow["data"]["edges"]:
         src = nodes[e["source"]]
-        if src["data"]["type"] != "MCP" or e["data"]["targetHandle"]["fieldName"] != "tools":
+        server = src["data"]["node"]["template"].get("mcp_server", {}).get("value", {}).get("name")
+        if src["data"]["type"] != "MCP" or e["data"]["targetHandle"]["fieldName"] != "tools" or server not in ROLES:
             edges.append(e)
             continue
         sid = "MAIFModelSelector-" + e["source"].split("-", 1)[1]
         # The Selector takes the MCP node's place; the MCP node moves one column left.
         pos = dict(src["position"])
         src["position"] = {"x": pos["x"] - 400, "y": pos["y"]}
+        node = copy.deepcopy(selector["data"])
+        for key, field in node["template"].items():
+            if key.endswith("_model") and isinstance(field, dict):
+                field["show"] = key.removesuffix("_model") in ROLES[server]
         flow["data"]["nodes"].append({"id": sid, "type": "genericNode", "position": pos, "data": {
-            "id": sid, "type": selector["type"], "node": copy.deepcopy(selector["data"]), "showNode": True}})
+            "id": sid, "type": selector["type"], "node": node, "showNode": True}})
         edges.append(edge(e["source"], e["data"]["sourceHandle"], sid,
                           {"fieldName": "tools", "id": sid, "inputTypes": ["Tool"], "type": "other"}))
         edges.append(edge(sid, {"dataType": selector["type"], "id": sid, "name": "bound_tools", "output_types": ["Tool"]},
@@ -1000,7 +1034,7 @@ else:
     call("POST", "/api/v1/flows/", {**flow, "folder_id": pid})
     say(f"flow {flow['name']} imported into {PROJECT} (model {os.environ['LF_MODEL']})")
 PY
-  ok "Langflow defaults: 3 MCP servers (direct), vLLM model provider (LiteLLM), Default_Media_Curation_Flow with MAIF Model Selectors"
+  ok "Langflow defaults: 3 MCP servers (direct), vLLM model provider (LiteLLM), Default_Media_Curation_Flow with MAIF Model Selectors (mcp-search, media-curation)"
 else
   ok "Langflow skipped"
 fi
@@ -1085,12 +1119,13 @@ PY
   [[ $ws == /* ]] || ws=$MCP/${ws#./}
   tenant=$(envval MEDIA_MCP_TENANT_ID)
   for kv in "LANGFLOW_FLOW_ID=${ids% *}" "LANGFLOW_API_KEY=${ids#* }" "LITELLM_API_KEY=$KEY" \
-    "PGPASSWORD=$PGPW" "DEMO_TENANT=${tenant:-local}"; do
+    "PGPASSWORD=$PGPW" "DEMO_TENANT=${tenant:-local}" "SEARCH_MCP_URL=http://127.0.0.1:${SEARCH_PORT:-8000}/mcp"; do
     k=${kv%%=*}
     if grep -q "^$k=" "$DEMO/.env"; then sed -i "s|^$k=.*|$kv|" "$DEMO/.env"; else echo "$kv" >>"$DEMO/.env"; fi
   done
   ui_password "$DEMO/.env" IMF_DEMO_PASSWORD >/dev/null
-  (cd "$DEMO" && MEDIA_WORKSPACE_HOST_PATH=$ws docker compose up -d --build --quiet-pull)
+  (cd "$DEMO" && MEDIA_WORKSPACE_HOST_PATH=$ws MEDIA_CONTAINER_UID=$(envval MEDIA_CONTAINER_UID) \
+    MEDIA_CONTAINER_GID=$(envval MEDIA_CONTAINER_GID) docker compose up -d --build --quiet-pull)
   wait_http http://127.0.0.1:5173/login
   ok "demo UI: flow ${ids% *}, workspace $ws"
 else

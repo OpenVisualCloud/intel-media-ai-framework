@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { formatFileSize, formatTimestamp } from "../format";
-import type { VideoInfo } from "../api/video";
+import { uploadVideo, type VideoInfo } from "../api/video";
 import ModelsTable from "./ModelsTable";
 
 type VideoSectionProps = {
@@ -8,15 +9,12 @@ type VideoSectionProps = {
   videoDuration: number | null;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   onDurationLoaded: (duration: number) => void;
+  onUploaded: () => void;
 };
 
 /**
- * Plays the fixed input video from the workspace `inputs` folder.
- *
- * Uploading is disabled for the demo: the curation pipeline always runs against
- * that same file, so letting the UI point at a different one would be
- * misleading. The picker and drop zone are kept below, commented out, for when
- * uploads become real.
+ * Plays the input video (the newest MP4 in the workspace `inputs` folder) and
+ * uploads a new one there, which then becomes the input video.
  */
 export default function VideoSection({
   videoInfo,
@@ -24,52 +22,76 @@ export default function VideoSection({
   videoDuration,
   videoRef,
   onDurationLoaded,
+  onUploaded,
 }: VideoSectionProps) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const upload = (file: File | undefined) => {
+    if (!file || progress !== null) return;
+    if (!file.name.toLowerCase().endsWith(".mp4")) {
+      setUploadError("Only .mp4 files can be uploaded.");
+      return;
+    }
+    setProgress(0);
+    setUploadError(null);
+    uploadVideo(file, setProgress)
+      .then(onUploaded)
+      .catch((error: unknown) => setUploadError(error instanceof Error ? error.message : String(error)))
+      .finally(() => setProgress(null));
+  };
+
   return (
     <section className="p-3">
-      <p className="text-sm text-slate-500">Fixed demo source video, loaded from the workspace inputs folder.</p>
+      <p className="text-sm text-slate-500">Source video: the newest MP4 in the workspace inputs folder.</p>
 
-      {/*
-        Video upload is disabled for the demo. Restore this block, along with
-        the `onSelectVideo` prop and the object-URL handling in App.tsx, to let
-        the user pick their own file again.
-
-        <label htmlFor="video-file-input" className="sr-only">
-          Choose a video file
-        </label>
+      <label
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          upload(event.dataTransfer.files[0]);
+        }}
+        className={`mt-3 flex flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-3 py-4 text-center text-sm ${
+          progress !== null
+            ? "cursor-wait border-slate-300"
+            : dragging
+              ? "cursor-copy border-blue-500 bg-blue-50"
+              : "cursor-pointer border-slate-300 hover:bg-slate-50"
+        }`}
+      >
+        {progress === null ? (
+          <>
+            <span className="font-medium text-slate-700">Drop an MP4 here, or click to browse</span>
+            <span className="text-xs text-slate-500">It replaces the current source video (max 2 GiB)</span>
+          </>
+        ) : (
+          <>
+            <span className="font-medium text-slate-700">Uploading… {Math.round(progress * 100)}%</span>
+            <progress value={progress} max={1} aria-label="Upload progress" className="h-2 w-full accent-blue-600" />
+          </>
+        )}
         <input
-          id="video-file-input"
-          ref={inputRef}
           type="file"
-          accept="video/*"
+          accept="video/mp4"
           className="sr-only"
+          disabled={progress !== null}
           onChange={(event) => {
-            handleFiles(event.target.files);
+            upload(event.target.files?.[0]);
             event.target.value = "";
           }}
         />
-
-        <div
-          onDragOver={(event) => {
-            event.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setIsDragging(false);
-            handleFiles(event.dataTransfer.files);
-          }}
-          className="mt-3 flex w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-3 py-6 text-center"
-        >
-          <p className="text-sm font-medium text-slate-700">
-            Drag and drop a video here
-          </p>
-          <button type="button" onClick={() => inputRef.current?.click()}>
-            Browse file
-          </button>
-        </div>
-      */}
+      </label>
+      {uploadError && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {uploadError}
+        </p>
+      )}
 
       {videoError ? (
         <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">

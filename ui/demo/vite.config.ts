@@ -46,6 +46,7 @@ export default defineConfig(({ mode }) => {
         },
         liteLlmUrl: env.LITELLM_URL || "http://127.0.0.1:4000",
         liteLlmApiKey: env.LITELLM_API_KEY ?? "",
+        searchMcpUrl: env.SEARCH_MCP_URL || "http://127.0.0.1:8000/mcp",
       }),
     ],
     server: {

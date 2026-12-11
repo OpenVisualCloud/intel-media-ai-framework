@@ -24,7 +24,8 @@ After editing `.env`, apply it with `docker compose up -d`.
 The container uses the host network: it reaches Langflow, LiteLLM and Postgres
 on the host's loopback, and listens on `127.0.0.1` only. Sign in as `admin` with `IMF_DEMO_PASSWORD` from `.env`. Reach
 it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
-media-processing workspace read-only at `/workspace`
+media-processing workspace read-only at `/workspace`, except `inputs/` (video
+uploads) and `artifacts/frames/` (Reset All), which are writable
 (`MEDIA_WORKSPACE_HOST_PATH`, default `../../mcp-servers/media-processing/.workspace`).
 
 For development (Node 20.19+ or 22.12+):
@@ -44,11 +45,12 @@ nothing in it reaches browser code. See `.env.example`.
 | `LANGFLOW_URL`, `LANGFLOW_FLOW_ID`, `LANGFLOW_API_KEY` | the chat: the default flow to run (the header's **Flow** field picks another), and the `x-api-key` the proxy injects |
 | `LITELLM_URL`, `LITELLM_API_KEY` | the Models table |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | the Frames and Curation JSON panels (read-only session) |
+| `SEARCH_MCP_URL` | **Reset All**: video-curation-search's MCP endpoint (default `http://127.0.0.1:8000/mcp`) |
 | `DEMO_TENANT` | the tenant the MCP servers index under (`MEDIA_MCP_TENANT_ID`) |
 | `WORKSPACE_DIR` | input video and frame images; set to `/workspace` in the container |
 
-`installation.sh` rewrites the flow ID, both API keys, the Postgres password
-and the tenant on every run. It creates a Langflow API key named `imf-demo-ui`
+`installation.sh` rewrites the flow ID, both API keys, the Postgres password,
+the tenant and `SEARCH_MCP_URL` on every run. It creates a Langflow API key named `imf-demo-ui`
 only when the stored one stops working.
 
 ## How it works
@@ -62,6 +64,8 @@ Server routes (`vite-demo-server.ts`, mounted on both `vite` and
 | `/frames/list?since=<ms>` | `fusion_chunk` rows of type `video_frame`: those indexed since the query was sent, else the latest curation job's |
 | `/frames/img/<artifact_id>.jpg` | `<workspace>/artifacts/frames/` |
 | `/video/info`, `/video/file` | the newest `.mp4` in `<workspace>/inputs/` (range requests supported) |
+| `POST /video/upload?name=<file>.mp4` | raw MP4 body saved to `<workspace>/inputs/` (2 GiB cap, `ftyp` check); every other `.mp4` there is deleted, so it is the only input |
+| `POST /reset[?video=1]` | **Reset All**: the search server's `clear_index` for `DEMO_TENANT` (`SEARCH_MCP_URL`), the frame JPEGs, and with `video=1` every `.mp4` in `<workspace>/inputs/` |
 | `/models` | LiteLLM `/v1/model/info`: every model and its mode |
 
 Search results come from the `search` tool's output. Langflow has no single

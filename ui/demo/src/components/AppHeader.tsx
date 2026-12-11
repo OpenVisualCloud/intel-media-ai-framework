@@ -4,6 +4,7 @@ import { FLOW_ID, getFlowId, setFlowId } from "../api/flow";
 type AppHeaderProps = {
   onNewSession: () => void;
   onResetLayout: () => void;
+  onResetAll: () => void;
 };
 
 const BUTTON_CLASS =
@@ -13,6 +14,7 @@ const BUTTON_CLASS =
 function FlowField() {
   const [value, setValue] = useState(getFlowId);
   const [editing, setEditing] = useState(false);
+  const [defaultId, setDefaultId] = useState("");
 
   // Nothing picked: show the default flow's ID (LANGFLOW_FLOW_ID), which only the server knows.
   useEffect(() => {
@@ -21,7 +23,9 @@ function FlowField() {
       .then((response) => (response.ok ? response.json() : null))
       .then((flow: { id?: unknown } | null) => {
         const id = flow?.id;
-        if (typeof id === "string") setValue((current) => current || id);
+        if (typeof id !== "string") return;
+        setDefaultId(id);
+        setValue((current) => current || id);
       })
       .catch(() => undefined);
   }, []);
@@ -31,7 +35,8 @@ function FlowField() {
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!valid) return;
-    setFlowId(flowId);
+    // Saving the default's ID must not pin it: a reinstall gives the default flow a new ID.
+    setFlowId(flowId === defaultId ? "" : flowId);
     setValue(flowId);
     setEditing(false);
   };
@@ -67,7 +72,7 @@ function FlowField() {
   );
 }
 
-export default function AppHeader({ onNewSession, onResetLayout }: AppHeaderProps) {
+export default function AppHeader({ onNewSession, onResetLayout, onResetAll }: AppHeaderProps) {
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
@@ -90,6 +95,14 @@ export default function AppHeader({ onNewSession, onResetLayout }: AppHeaderProp
             className={BUTTON_CLASS}
           >
             New Session
+          </button>
+          <button
+            type="button"
+            onClick={onResetAll}
+            title="Delete the search index, extracted frames and chat, and optionally the uploaded video. Asks first."
+            className={`${BUTTON_CLASS} border-red-300 text-red-700 hover:bg-red-50`}
+          >
+            Reset All
           </button>
           <a href="/logout" className={BUTTON_CLASS}>
             Log out

@@ -21,26 +21,25 @@
   - [2.4 Software Bill of Materials](#24-software-bill-of-materials)
   - [2.5 List of Models](#25-list-of-models)
 - **[3.0 Getting Started](#30-getting-started)**
-  - [3.1 Prerequisite](#31-prerequisite)
-  - [3.2 Installation](#32-installation)
-  - [3.3 Navigating the Control Plane](#33-navigating-the-control-plane)
-    - [3.3.1 Built-in Applications and Readiness Check](#331-built-in-applications-and-readiness-check)
-    - [3.3.2 MCP Tools Catalog](#332-mcp-tools-catalog)
-  - [3.4 Database Monitoring with pgAdmin](#34-database-monitoring-with-pgadmin)
-  - [3.5 Model and MCP Server Management with LiteLLM](#35-model-and-mcp-server-management-with-litellm)
-    - [3.5.1 Registering a Custom Model Endpoint](#351-registering-a-custom-model-endpoint)
-    - [3.5.2 Registering a Custom MCP Server Endpoint](#352-registering-a-custom-mcp-server-endpoint)
-  - [3.6 Langflow Pipeline Designer Walkthrough](#36-langflow-pipeline-designer-walkthrough)
-    - [3.6.1 Opening the Reference Graph](#361-opening-the-reference-graph)
-    - [3.6.2 Understanding the Graph](#362-understanding-the-graph)
-  - [3.7 Built-in Video Curation, Search and Summarization Reference
-    Implementation](#37-built-in-video-curation-search-and-summarization-reference-implementation)
-    - [3.7.1 Opening the Application](#371-opening-the-application)
-    - [3.7.2 Curating the Video](#372-curating-the-video)
-    - [3.7.3 Searching and Summarizing the Video](#373-searching-and-summarizing-the-video)
-    - [3.7.4 Reviewing Execution Traces and Starting a New
-      Session](#374-reviewing-execution-traces-and-starting-a-new-session)
-  - [3.8 Uninstalling](#38-uninstalling)
+  - [3.1 Installation](#31-installation)
+  - [3.2 Navigating the Control Plane](#32-navigating-the-control-plane)
+    - [3.2.1 Built-in Applications and Readiness Check](#321-built-in-applications-and-readiness-check)
+    - [3.2.2 MCP Tools Catalog](#322-mcp-tools-catalog)
+  - [3.3 Database Monitoring with pgAdmin](#33-database-monitoring-with-pgadmin)
+  - [3.4 Model and MCP Server Management with LiteLLM](#34-model-and-mcp-server-management-with-litellm)
+    - [3.4.1 Registering a Custom Model Endpoint](#341-registering-a-custom-model-endpoint)
+    - [3.4.2 Registering a Custom MCP Server Endpoint](#342-registering-a-custom-mcp-server-endpoint)
+  - [3.5 Langflow Pipeline Designer Walkthrough](#35-langflow-pipeline-designer-walkthrough)
+    - [3.5.1 Opening the Reference Graph](#351-opening-the-reference-graph)
+    - [3.5.2 Understanding the Graph](#352-understanding-the-graph)
+  - [3.6 Built-in Video Curation, Search and Summarization Reference
+    Implementation](#36-built-in-video-curation-search-and-summarization-reference-implementation)
+    - [3.6.1 Opening the Application](#361-opening-the-application)
+    - [3.6.2 Curating the Video](#362-curating-the-video)
+    - [3.6.3 Searching and Summarizing the Video](#363-searching-and-summarizing-the-video)
+    - [3.6.4 Reviewing Execution Traces and Starting a New
+      Session](#364-reviewing-execution-traces-and-starting-a-new-session)
+  - [3.7 Uninstalling](#37-uninstalling)
 - **[4.0 Troubleshooting and Known Limitations](#40-troubleshooting-and-known-limitations)**
   - [4.1 Endpoint Connectivity and Proxy Settings](#41-endpoint-connectivity-and-proxy-settings)
     - [4.1.1 Configuring Proxy Bypass](#411-configuring-proxy-bypass)
@@ -151,33 +150,7 @@ and deployment notes, refer to the [Software Bill of Materials](software-bill-of
 
 ## 3.0 Getting Started
 
-### 3.1 Prerequisite
-
-The listed Linux utility tools are required:
-
-- `git`
-- `curl`
-- `make`
-- `python3`
-- `openssl`
-- Docker Engine with Compose v2 2.24.4 or newer.
-
-The installer in Section 3.2 can offer to install these utility tools if they are missing. Alternatively, you can
-install them separately as described below:
-
-```bash
-sudo apt update
-sudo apt install -y git curl make python3 openssl
-```
-
-Refer to the official [Docker Engine Installation for Ubuntu](https://docs.docker.com/engine/install/ubuntu/) guide.
-Because Docker commands need to be run without `sudo`, refer to [Docker Linux
-Post-install](https://docs.docker.com/engine/install/linux-postinstall) to add your user to the `docker` group.
-
-If your organization uses a proxy server to connect to the internet, refer to [Configure Docker daemon
-proxy](https://docs.docker.com/engine/daemon/proxy/) to configure Docker daemon proxy support.
-
-### 3.2 Installation
+### 3.1 Installation
 
 Clone the repository, then start the installer:
 
@@ -192,48 +165,40 @@ cd applications.media.ai.framework
 
    ![Corporate Proxy Setup Prompt](images/installation-1.png)
 
-2. **Docker Installation Prompt:** If Docker is not installed, the installer offers to install it for you. This requires
-   your `sudo` password.
+2. **Dependency Installation Prompt:** The installer needs Ubuntu with `sudo`. If `git`, `curl`, `make`, `python3`,
+   `openssl` or Docker Engine is missing, it offers to install them (Docker from Docker's official apt repository),
+   asking for your `sudo` password, and continues on its own. Log out and back in before running `docker` yourself.
 
    ![Install Docker Prompt](images/installation-2.png)
 
-3. **Group Membership:** After Docker is installed, restart your terminal session or run `newgrp docker` to activate
-   docker group membership. Then rerun `./installation.sh`.
-
-   ![Docker Installed Notification](images/installation-3.png)
-
-4. **Make Dependency:** Follow the on-screen instructions to install `make`. Once installed, rerun the installer.
-
-   ![Install Make Prompt and Log](images/installation-4.png)
-
-5. **Hugging Face Token:** Provide a Hugging Face token when prompted (Optional). Refer to [HuggingFace Security
+3. **Hugging Face Token:** Provide a Hugging Face token when prompted (Optional). Refer to [HuggingFace Security
    Tokens](https://huggingface.co/docs/hub/security-tokens) to retrieve your token.
 
    ![Hugging Face Token Prompt](images/installation-5.png)
 
-6. **Optional Tools:** Choose whether to install Langflow and pgAdmin (Default – Yes for the Demo to work).
+4. **Optional Tools:** Choose whether to install Langflow and pgAdmin (Default – Yes for the Demo to work).
 
    ![Install Langflow and pgAdmin Prompt](images/installation-6.png)
 
-7. **Model Selection Menu:** Select the models to install. The interactive menu requires at least one selection in each
+5. **Model Selection Menu:** Select the models to install. The interactive menu requires at least one selection in each
    category. To skip the interactive menu, export the environment variable `IMF_MODELS=<model>,<model>` prior to running
    the script.
 
    ![Interactive Model Selection Menu](images/installation-7.png)
 
-8. **Disk Space Verification:** After the selections are confirmed, the installer checks available disk space and
+6. **Disk Space Verification:** After the selections are confirmed, the installer checks available disk space and
    reports notes or warnings (e.g., download size notice for 30B models).
 
    ![Model Download Warning and Confirmation](images/installation-8.png)
 
-9. **Execution:** Wait for the installation to complete. The installer runs 12 steps: it fetches and configures the
+7. **Execution:** Wait for the installation to complete. The installer runs 12 steps: it fetches and configures the
    toolkit, starts LiteLLM and the model services, prepares and launches the MCP servers, validates the services and
    models, and starts the control plane. The first run downloads container images and models, taking an hour or more
    depending on network connectivity.
 
    ![Installation Summary and Completed Endpoints](images/installation-9.png)
 
-10. **Verify Services:** Verify the services and confirm running containers:
+8. **Verify Services:** Verify the services and confirm running containers:
 
     ```bash
     docker ps --format 'table {{.Names}}\t{{.Status}}'
@@ -273,12 +238,12 @@ When the installation is complete, the stack comes with several default componen
 - **Demo UI:** The demo UI is brought up automatically, with the default flow pre-registered.
 
 > **Note:** The installer preserves your settings on reruns. To choose and install different models again, run
-`./installation.sh --models`. To remove the stack, see [3.8 Uninstalling](#38-uninstalling). For full prerequisites
+`./installation.sh --models`. To remove the stack, see [3.7 Uninstalling](#37-uninstalling). For host requirements
 and notes, see `docs/installation.md`.
 
-### 3.3 Navigating the Control Plane
+### 3.2 Navigating the Control Plane
 
-#### 3.3.1 Built-in Applications and Readiness Check
+#### 3.2.1 Built-in Applications and Readiness Check
 
 The Intel® Media AI Framework Control Plane is the central starting point for inspecting the environment and accessing
 integrated applications. Use it to review service readiness, view available models and MCP servers, and access pipeline
@@ -319,7 +284,7 @@ To check service readiness:
 Readiness checks confirm that components are available, not that they work end to end. If a required component remains
 unavailable after refreshing, report its name, status, and summary to your administrator.
 
-#### 3.3.2 MCP Tools Catalog
+#### 3.2.2 MCP Tools Catalog
 
 MCP (Model Context Protocol) servers expose tools that pipelines use to process media, curate content, and search
 indexed results. Each server provides a set of callable capabilities.
@@ -343,7 +308,7 @@ configuration and individual tool definitions.
 
 ---
 
-### 3.4 Database Monitoring with pgAdmin
+### 3.3 Database Monitoring with pgAdmin
 
 The Intel® Media AI Framework stores indexed media information in PostgreSQL with the `pgvector` extension, supporting
 vector search. Use pgAdmin to browse databases, inspect tables, and view stored records.
@@ -383,7 +348,7 @@ the database. Records appear only after media has been curated and indexed.
 
 ---
 
-### 3.5 Model and MCP Server Management with LiteLLM
+### 3.4 Model and MCP Server Management with LiteLLM
 
 LiteLLM is the model and MCP gateway for the Intel® Media AI Framework. Use its administration interface to review
 configuration and register additional custom model or MCP server endpoints.
@@ -409,7 +374,7 @@ After signing in, LiteLLM opens the **Models + Endpoints** page.
 
 ![LiteLLM Models + Endpoints Dashboard](images/litellm-management-3.png)
 
-#### 3.5.1 Registering a Custom Model Endpoint
+#### 3.4.1 Registering a Custom Model Endpoint
 
 Registering a model connects an existing model service to LiteLLM. It does not download the model or start an inference
 server. Before proceeding, obtain the model’s endpoint, model identifier, and any required API credentials.
@@ -435,7 +400,7 @@ server. Before proceeding, obtain the model’s endpoint, model identifier, and 
 > **Note:** The endpoint must be reachable from within the LiteLLM container. In container environments, `localhost`
 refers to the container itself. Refer to Section 4.1 for corporate proxy environments.
 
-#### 3.5.2 Registering a Custom MCP Server Endpoint
+#### 3.4.2 Registering a Custom MCP Server Endpoint
 
 *(Optional: All default framework MCP servers are registered automatically during setup).*
 
@@ -467,12 +432,12 @@ refers to the container itself. Refer to Section 4.1 for corporate proxy environ
 
 ---
 
-### 3.6 Langflow Pipeline Designer Walkthrough
+### 3.5 Langflow Pipeline Designer Walkthrough
 
 Langflow provides a visual canvas for building agent workflows. The Intel® Media AI Framework includes a preconfigured
 reference graph ready for validation.
 
-#### 3.6.1 Opening the Reference Graph
+#### 3.5.1 Opening the Reference Graph
 
 1. In the Control Plane, select **Pipeline Designer** → **Open Langflow** (or visit `http://127.0.0.1:7860`).
 
@@ -483,7 +448,7 @@ reference graph ready for validation.
 
 ![LangFlow Project Workspace](images/langflow-opening-reference-graph-2.png)
 
-#### 3.6.2 Understanding the Graph
+#### 3.5.2 Understanding the Graph
 
 The reference graph connects a chat interface to an agent and three MCP tool components:
 
@@ -517,14 +482,14 @@ With a video available in the media workspace:
 
 ![Langflow Playground Interactive Execution](images/langflow-running-playground-2.png)
 
-> **Note:** The reference graph powers the video application described in Section 3.7. Duplicate the flow before
+> **Note:** The reference graph powers the video application described in Section 3.6. Duplicate the flow before
 modifying it to preserve reference behavior.
 
 ---
 
-### 3.7 Built-in Video Curation, Search and Summarization Reference Implementation
+### 3.6 Built-in Video Curation, Search and Summarization Reference Implementation
 
-#### 3.7.1 Opening the Application
+#### 3.6.1 Opening the Application
 
 Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173). The application loads video assets from the
 configured workspace directory.
@@ -540,7 +505,7 @@ configured workspace directory.
 - **LangFlow Execution:** Review execution traces and tool calls.
 - **Intel Media AI Framework Results:** Toggle between text response and structured search results.
 
-#### 3.7.2 Curating the Video
+#### 3.6.2 Curating the Video
 
 1. Verify the target video is loaded in the **Video** panel.
 2. In **User Chat**, enter:
@@ -561,7 +526,7 @@ The `start_curation` tool accepts options based on prompt requests:
 
 Inspect extracted frames and JSON records under the **Extracted Frames** tab once complete.
 
-#### 3.7.3 Searching and Summarizing the Video
+#### 3.6.3 Searching and Summarizing the Video
 
 1. Submit a search prompt (e.g., `Find scenes showing a mango juice box.`).
 2. Review the matching frames in **Search Results**.
@@ -570,7 +535,7 @@ Inspect extracted frames and JSON records under the **Extracted Frames** tab onc
    - `Summarize the curated video.`
    - `What is the transcript of the video?`
 
-#### 3.7.4 Reviewing Execution Traces and Starting a New Session
+#### 3.6.4 Reviewing Execution Traces and Starting a New Session
 
 Select **LangFlow Execution** or view the **Flow Activity** dashboard to inspect latency, token counts, and tool
 invocation steps.
@@ -581,7 +546,7 @@ Click **New Session** to reset conversation state without affecting the underlyi
 
 ![New Session Button in Demo UI](images/demo-execution-traces-new-session-2.png)
 
-### 3.8 Uninstalling
+### 3.7 Uninstalling
 
 Run the installer with `--uninstall`. It lists every container, network and volume it is about to remove, then asks
 for confirmation:

@@ -16,17 +16,16 @@ when it asks, and it prints every address at the end.
   needs against what the host has, and warns when the host has less; the install goes on anyway.
   Memory is each model's measured need plus its KV cache (`VLLM_CPU_KVCACHE_SPACE`); a model already
   downloaded needs no disk.
-- **Docker:** Docker Engine with Compose v2 **2.24.4 or newer**, and your user in the `docker`
-  group. If Docker is missing, the script offers to install it, then asks you to log out and back
-  in (or run `newgrp docker`) and run it again.
-- **Tools:** `git`, `curl`, `make`, `python3` and `openssl`. If any is missing, the script prints
-  the `apt-get` command to install it. It installs `yq` and `uv` into `~/.local/bin` itself.
-  Node and pip are not needed on the host.
+- **Software:** nothing beyond the host. The script installs what is missing, asking first and using
+  `sudo apt-get`: `git`, `curl`, `make`, `python3`, `openssl`, and Docker Engine with Compose v2 from
+  Docker's apt repository (it needs **2.24.4 or newer**; an older Compose stops the script). It adds you
+  to the `docker` group and carries on under it; log out and back in before running `docker` yourself.
+  It installs `yq` and `uv` into `~/.local/bin`. Node and pip are not needed on the host.
 - **Network:** outbound IPv4 access to Hugging Face, Docker Hub, GitHub, PyPI, the npm registry,
   astral.sh and storage.openvinotoolkit.org.
   - **Behind a proxy:** the script asks for the proxy once and offers your login environment's proxy
     as the default. It configures Docker with `sudo`, which restarts Docker once. It does not
-    configure `apt`.
+    configure `apt`; its `apt-get` runs pass the proxy on through `sudo`.
 - **Hugging Face token:** optional. The models are public; a token only avoids rate limits.
 
 ## Install
