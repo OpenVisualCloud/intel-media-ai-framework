@@ -30,6 +30,7 @@ from typing import Literal, Protocol, TypedDict, TypeVar, cast
 from anyio import CancelScope, get_cancelled_exc_class
 
 from media_mcp.contracts.common import ErrorCategory, StructuredError
+from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import (
     IdempotencyConflict,
     IdempotencyRepository,
@@ -377,6 +378,21 @@ def _diagnostics(source: object | None) -> _Diagnostics:
 
 
 # Keyword-only collaborators, each injected by the tool that runs the operation.
+def request_scope(context: LocalExecutionContext, tool_contract: str, key: str) -> IdempotencyScope:
+    """Who is asking which tool what, in this server's workspace: the identity one idempotency key names.
+
+    Every tool checks that a request names this server's workspace before it runs, so the workspace here
+    is the context's own.
+    """
+    return IdempotencyScope(
+        principal_id=context.identity.principal_id,
+        tenant_id=context.identity.tenant_id,
+        workspace_id=context.workspace_handle.workspace_id,
+        tool_contract=tool_contract,
+        key=key,
+    )
+
+
 async def run_idempotent_operation(  # pylint: disable=too-many-arguments
     *,
     repository: IdempotencyRepository,

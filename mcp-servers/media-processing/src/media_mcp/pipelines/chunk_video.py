@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import cast
 
 from anyio import CancelScope, current_time, fail_after
 
@@ -26,9 +27,9 @@ from media_mcp.contracts.chunk import (
     ChunkVideoResult,
     VideoChunkRecord,
 )
-from media_mcp.contracts.common import ExecutionRef, SourceIdentity
+from media_mcp.contracts.common import BusOutcome, ExecutionRef, PipelineFinalState, SourceIdentity
 from media_mcp.execution import LocalExecutionContext
-from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
+from media_mcp.idempotency.memory import IdempotencyRepository
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.chunk import (
     ChunkPlan,
@@ -48,7 +49,7 @@ from media_mcp.pipelines.envelope import (
     validate_video_envelope,
 )
 from media_mcp.pipelines.gst_chunk import CHUNK_ELEMENTS
-from media_mcp.pipelines.operation import OperationFailure, run_idempotent_operation
+from media_mcp.pipelines.operation import OperationFailure, request_scope, run_idempotent_operation
 from media_mcp.sources.workspace import (
     ResolvedSource,
     SourcePolicyError,
@@ -57,10 +58,7 @@ from media_mcp.sources.workspace import (
 
 TOOL_CONTRACT = "chunk_video@0.1.0"
 CHUNK_MEDIA_TYPE = "video/mp4"
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 # One configuration identity for the one thing this tool does: copy compressed video into fragments
 # cut at the source's own access points. It is hashed into every chunk's artifact id, so a change to
 # how the bytes are produced changes every id a caller may have recorded.
@@ -88,7 +86,7 @@ class ChunkVideoService:
     prefix of them, and the idempotency key replays the whole operation.
     """
 
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
         self,
         *,
         execution_context: LocalExecutionContext,
@@ -115,32 +113,18 @@ class ChunkVideoService:
         execution = self._execution_ref()
         started_ns = monotonic_ns()
 
-        def error_result(
-            operation_id: str, failure: OperationFailure
-        ) -> ChunkVideoResult:
-            return self._error_result(
-                execution, operation_id, None, started_ns, failure
-            )
+        def error_result(operation_id: str, failure: OperationFailure) -> ChunkVideoResult:
+            return self._error_result(execution, operation_id, None, started_ns, failure)
 
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return error_result(
-                token_urlsafe(18), OperationFailure.source_unavailable()
-            )
+            return error_result(token_urlsafe(18), OperationFailure.source_unavailable())
 
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
-            scope=IdempotencyScope(
-                principal_id=self._execution_context.identity.principal_id,
-                tenant_id=self._execution_context.identity.tenant_id,
-                workspace_id=request.workspace_id,
-                tool_contract=TOOL_CONTRACT,
-                key=request.idempotency_key,
-            ),
+            scope=request_scope(self._execution_context, TOOL_CONTRACT, request.idempotency_key),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, operation_id, execution, started_ns, progress
-            ),
+            execute=lambda operation_id: self._execute(request, operation_id, execution, started_ns, progress),
             error_result=error_result,
             cancelled_error_type=VideoChunkingCancelled,
         )
@@ -171,26 +155,16 @@ class ChunkVideoService:
 
         try:
             with fail_after(request.execution.timeout_seconds) as deadline_scope:
-                async with self._source_resolver.lease(
-                    self._execution_context, request.source
-                ) as resolved:
+                async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                     resolved_for_error = resolved
                     await self._report_progress(progress, 25, "Source verified.")
-                    discovered = await self._discoverer.discover(
-                        resolved.path, self._remaining_seconds(deadline_scope)
-                    )
+                    discovered = await self._discoverer.discover(resolved.path, self._remaining_seconds(deadline_scope))
                     duration_ns = self._validate_discovered_media(discovered)
-                    self._validate_chunk_count(
-                        duration_ns, request.options.target_chunk_duration_ns
-                    )
+                    self._validate_chunk_count(duration_ns, request.options.target_chunk_duration_ns)
                     await self._report_progress(progress, 40, "Media admitted.")
-                    published = await self._write_chunks(
-                        request, resolved, duration_ns, deadline_scope, observed
-                    )
+                    published = await self._write_chunks(request, resolved, duration_ns, deadline_scope, observed)
                     await self._report_progress(progress, 90, "Chunks written.")
-                    return self._success_result(
-                        request, operation_id, execution, started_ns, published
-                    )
+                    return self._success_result(request, operation_id, execution, started_ns, published)
         except SourcePolicyError as error:
             return failed(OperationFailure.source_policy(error.code, str(error)))
         except VideoChunkingCancelled as error:
@@ -239,9 +213,7 @@ class ChunkVideoService:
         async with AsyncExitStack() as stack:
             staged = tuple(
                 [
-                    await stack.enter_async_context(
-                        self._artifact_store.stage(self._execution_context)
-                    )
+                    await stack.enter_async_context(self._artifact_store.stage(self._execution_context))
                     for _ in range(MAX_CHUNKS_PER_REQUEST)
                 ]
             )
@@ -282,9 +254,7 @@ class ChunkVideoService:
             )
             records = tuple(
                 self._chunk_record(index, chunk, identity, item)
-                for index, (chunk, identity, item) in enumerate(
-                    zip(chunking.chunks, identities, stored)
-                )
+                for index, (chunk, identity, item) in enumerate(zip(chunking.chunks, identities, stored))
             )
         return _PublishedChunks(
             chunking=chunking,
@@ -334,9 +304,7 @@ class ChunkVideoService:
         actual_range = SourceTimeRange(
             start_ns=records[0].source_range.start_ns,
             end_ns=final.end_ns,
-            discontinuity=any(
-                record.source_range.discontinuity for record in records
-            ),
+            discontinuity=any(record.source_range.discontinuity for record in records),
         )
         return ChunkVideoResult(
             status="ok",
@@ -347,8 +315,7 @@ class ChunkVideoService:
                 requested_source_range=self._requested_source_range(published),
                 actual_source_range=actual_range,
                 chunk_count=len(records),
-                final_chunk_is_short=(final.end_ns - final.start_ns)
-                < chunk_duration_ns,
+                final_chunk_is_short=(final.end_ns - final.start_ns) < chunk_duration_ns,
                 chunks=list(records),
             ),
             artifacts=[record.artifact for record in records],
@@ -356,10 +323,12 @@ class ChunkVideoService:
             pipeline=self._pipeline_lineage(published.chunking.gstreamer_version),
             metrics=ChunkVideoMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
-                bus_outcome=published.chunking.bus_outcome,
-                pipeline_final_state=published.chunking.pipeline_final_state,
+                bus_outcome=cast(BusOutcome, published.chunking.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState, published.chunking.pipeline_final_state),
                 chunk_count=len(records),
             ),
+            warnings=[],
+            error=None,
         )
 
     @staticmethod
@@ -393,9 +362,7 @@ class ChunkVideoService:
             or "video/quicktime" not in discovered.container
             or "video/x-h264" not in discovered.video_streams[0].codec
         ):
-            raise VideoChunkingError(
-                "UNSUPPORTED_MEDIA", "The media source is not supported for chunking."
-            )
+            raise VideoChunkingError("UNSUPPORTED_MEDIA", "The media source is not supported for chunking.")
         if discovered.duration_ns > MAX_SOURCE_DURATION_NS:
             raise VideoChunkingError(
                 "SOURCE_LIMIT_EXCEEDED",
@@ -452,9 +419,7 @@ class ChunkVideoService:
     def _request_hash(request: ChunkVideoRequest) -> str:
         payload = request.model_dump(mode="json")
         payload.pop("idempotency_key")
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -494,9 +459,7 @@ class ChunkVideoService:
         return sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _source_identity(
-        request: ChunkVideoRequest, resolved: ResolvedSource
-    ) -> SourceIdentity:
+    def _source_identity(request: ChunkVideoRequest, resolved: ResolvedSource) -> SourceIdentity:
         return SourceIdentity(
             uri=request.source.uri,
             source_id=resolved.source_id,
@@ -505,9 +468,7 @@ class ChunkVideoService:
         )
 
     @staticmethod
-    def _optional_source_identity(
-        request: ChunkVideoRequest, resolved: ResolvedSource | None
-    ) -> SourceIdentity | None:
+    def _optional_source_identity(request: ChunkVideoRequest, resolved: ResolvedSource | None) -> SourceIdentity | None:
         if resolved is None:
             return None
         return ChunkVideoService._source_identity(request, resolved)
@@ -542,8 +503,9 @@ class ChunkVideoService:
             ),
             metrics=ChunkVideoMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState | None, failure.pipeline_final_state),
             ),
+            warnings=[],
             error=failure.structured_error,
         )

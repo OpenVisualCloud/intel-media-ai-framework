@@ -1,10 +1,12 @@
+from typing import cast
+
 import pytest
 
-from media_mcp.pipelines.frames import frame_selection, sampling_targets
-from media_mcp.pipelines.frames import FrameSamplingError
+from media_mcp.pipelines.frames import FrameSamplingError, frame_selection, sampling_targets
 from media_mcp.pipelines.gst_frames import _KeyframeFrameCapture
-from media_mcp.pipelines.gst_support import FrameTimestampTracker
 from media_mcp.pipelines.gst_graph import READ_THE_BUS
+from media_mcp.pipelines.gst_support import FrameTimestampTracker
+from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
 from media_mcp.pipelines.sample_frames import SampleFramesService
 
 KEYFRAME_SELECTION = frame_selection(
@@ -91,7 +93,7 @@ def test_keyframe_selection_names_no_instant_and_leaves_truncation_to_the_run(
         max_frames=max_frames,
     )
 
-    assert selection.targets_ns == ()
+    assert not selection.targets_ns
     assert selection.truncated is False
     assert selection.output_count == max_frames
     assert (selection.start_ns, selection.end_ns) == (100, 2_000_000_000)
@@ -137,9 +139,7 @@ def test_frame_timestamp_tracker_accepts_vfr_gaps_and_rejects_discontinuity() ->
 def test_frame_dimensions_preserve_display_aspect_without_upscale(
     width, height, par_numerator, par_denominator, expected
 ) -> None:
-    assert SampleFramesService._bounded_dimensions(
-        width, height, par_numerator, par_denominator
-    ) == expected
+    assert SampleFramesService._bounded_dimensions(width, height, par_numerator, par_denominator) == expected
 
 
 def test_frame_dimensions_reject_unknown_pixel_aspect_ratio() -> None:
@@ -173,9 +173,7 @@ class _FakeProbeInfo:
     def __init__(self, buffer: _FakeBuffer | None = None, *, event: str | None = None) -> None:
         self._buffer = buffer
         self._event = None if event is None else _FakeEvent(event)
-        self.type = (
-            _FakeGst.PadProbeType.BUFFER if event is None else _FakeGst.PadProbeType.EVENT_FLUSH
-        )
+        self.type = _FakeGst.PadProbeType.BUFFER if event is None else _FakeGst.PadProbeType.EVENT_FLUSH
 
     def get_buffer(self) -> _FakeBuffer | None:
         return self._buffer
@@ -256,7 +254,8 @@ def _attached_keyframe_capture(tmp_path):
     )
     elements = {name: _FakeElement() for name in ("parser", "parser_caps", "sink")}
     lifecycle = _RecordingLifecycle()
-    capture.attach(_FakeGst, elements, lifecycle)
+    # The recorder stands in for the lifecycle controller, and records only what is handed to it.
+    capture.attach(_FakeGst, elements, cast(GstPipelineLifecycle, lifecycle))
     return capture, lifecycle, elements
 
 
@@ -365,4 +364,3 @@ def test_keyframe_capture_forgets_pre_roll_units_that_arrive_after_its_reset(tmp
 
     assert capture.consume(100_000_000) is READ_THE_BUS
     assert capture._access_point(1_000_000_000) is True
-

@@ -60,20 +60,20 @@ by then the files are written and the rejection arrives as an untyped error rath
 but a short tail is not such a set. It is the one exception the geometry has always had.
 """
 
+import wave
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic_ns
-from typing import Any, Literal, TypeVar
-import wave
+from typing import Any, Literal, TypeVar, cast
 
 from media_mcp.pipelines.audio import (
     AudioExtraction,
     AudioExtractionCancelled,
     AudioExtractionError,
-    AudioPiecePlan,
     AudioPieceOutput,
+    AudioPiecePlan,
     audio_piece_spans,
 )
 from media_mcp.pipelines.gst_graph import (
@@ -97,7 +97,7 @@ from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
 #: Any failure raised between two runs, which is decorated with the diagnostics of the run before
 #: it. Cancellation derives from `BaseException` and the coded failure from `RuntimeError`, and both
 #: carry the same three diagnostic fields from `pipelines/operation.py`.
-_FailureT = TypeVar("_FailureT", bound=BaseException)
+_FailureT = TypeVar("_FailureT", AudioExtractionError, AudioExtractionCancelled)
 #: What a measured piece turned out to be. `_piece_verdict` owns which is which, and the two that
 #: are not `"tiles"` both end the set — one by publishing the piece and one by discarding it.
 PieceVerdict = Literal["tiles", "ends-the-set", "covers-nothing-new"]
@@ -111,9 +111,7 @@ AUDIO_PTS_TOLERANCE_NS = _NS_PER_AUDIO_SAMPLE
 # S16LE mono, so two bytes carry one sample.
 _BYTES_PER_SAMPLE = 2
 
-_MISSING_AUDIO_MESSAGE = (
-    "The media source does not contain the requested audio stream."
-)
+_MISSING_AUDIO_MESSAGE = "The media source does not contain the requested audio stream."
 _STATE_WAIT = StateWaitDiagnostics(
     error_type=AudioExtractionError,
     deadline_message="Audio extraction exceeded its deadline.",
@@ -142,9 +140,7 @@ _GRAPH = GraphSpec(
     ),
     demux_media_prefix="audio/",
     demux_downstream="decoder",
-    decoded=DecodedBranch(
-        decoder="decoder", media_prefix="audio/x-raw", downstream="convert"
-    ),
+    decoded=DecodedBranch(decoder="decoder", media_prefix="audio/x-raw", downstream="convert"),
 )
 _DIAGNOSTICS = GraphDiagnostics(
     state_wait=_STATE_WAIT,
@@ -171,10 +167,7 @@ class AudioTimestampTracker:
         if self.first_pts_ns is None:
             self.first_pts_ns = pts_ns
         else:
-            expected_pts_ns = (
-                self.first_pts_ns
-                + self.emitted_samples * 1_000_000_000 // AUDIO_SAMPLE_RATE_HZ
-            )
+            expected_pts_ns = self.first_pts_ns + self.emitted_samples * 1_000_000_000 // AUDIO_SAMPLE_RATE_HZ
             if abs(pts_ns - expected_pts_ns) > AUDIO_PTS_TOLERANCE_NS:
                 return False
         self.emitted_samples += sample_count
@@ -214,21 +207,15 @@ class _AudioWriter:
         elements["source"].set_property("location", str(self._source_path))
         elements["caps"].set_property(
             "caps",
-            gst.Caps.from_string(
-                "audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved"
-            ),
+            gst.Caps.from_string("audio/x-raw,format=S16LE,rate=16000,channels=1,layout=interleaved"),
         )
         elements["sink"].set_property("location", str(self._output_path))
         elements["sink"].set_property("sync", False)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
         self._gst = gst
         sample_pad = elements["caps"].get_static_pad("src")
-        lifecycle.track_probe(
-            sample_pad, sample_pad.add_probe(gst.PadProbeType.BUFFER, self._count_samples)
-        )
+        lifecycle.track_probe(sample_pad, sample_pad.add_probe(gst.PadProbeType.BUFFER, self._count_samples))
 
     def _count_samples(self, _pad: Any, info: Any) -> Any:
         gst = self._gst
@@ -245,7 +232,7 @@ class _AudioWriter:
         self.sample_count += buffer_sample_count
         return gst.PadProbeReturn.OK
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """A sample-accurate seek to the piece's span, stopping one nanosecond short of its end.
 
         **A segment stop is inclusive and our ranges are half-open, and that nanosecond is the whole
@@ -282,7 +269,7 @@ class _AudioWriter:
         self._tracker = AudioTimestampTracker()
         self._discontinuity = False
 
-    def consume(self, slice_ns: int) -> Consumption:
+    def consume(self, slice_ns: int) -> Consumption:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Nothing to take: the probe above already ran on the streaming thread."""
         return READ_THE_BUS
 
@@ -291,9 +278,7 @@ class _AudioWriter:
 
     def finish(self) -> None:
         if self._discontinuity:
-            raise AudioExtractionError(
-                "UNSUPPORTED_MEDIA", "The audio stream contains a timestamp discontinuity."
-            )
+            raise AudioExtractionError("UNSUPPORTED_MEDIA", "The audio stream contains a timestamp discontinuity.")
         # An end of stream that produced nothing is the only missing-stream evidence this side
         # of the running state, and it subsumes the linker: a stream that never linked delivers
         # no buffers to the probe either.
@@ -304,9 +289,7 @@ class _AudioWriter:
         self._gst = None
 
 
-def _piece_spans(
-    plan: AudioPiecePlan, *, origin_ns: int | None = None
-) -> tuple[tuple[int, int], ...]:
+def _piece_spans(plan: AudioPiecePlan, *, origin_ns: int | None = None) -> tuple[tuple[int, int], ...]:
     """The spans this plan asks for, tiled from `origin_ns` when a run has measured one.
 
     The arithmetic itself is `audio_piece_spans`, shared with the service so the set staged and the
@@ -319,9 +302,7 @@ def _piece_spans(
     why it is a coded failure and not an `IndexError` in the loop below.
     """
     requested = plan.requested_range
-    start_ns, end_ns = (
-        (0, plan.source_duration_ns) if requested is None else requested
-    )
+    start_ns, end_ns = (0, plan.source_duration_ns) if requested is None else requested
     spans = audio_piece_spans(
         start_ns=start_ns if origin_ns is None else origin_ns,
         end_ns=end_ns,
@@ -400,9 +381,7 @@ def trim_to_samples(path: Path, keep_samples: int) -> None:
         rewritten.writeframes(frames)
 
 
-def _quantised_to_span(
-    span: tuple[int, int], measured: AudioPieceOutput
-) -> AudioPieceOutput:
+def _quantised_to_span(span: tuple[int, int], measured: AudioPieceOutput) -> AudioPieceOutput:
     """The piece on the grid the set is tiled on, where it landed inside one sample of it.
 
     **A nanosecond is not drift.** The tiling is integer arithmetic from an origin the runtime reports
@@ -429,9 +408,7 @@ def _quantised_to_span(
     )
 
 
-def _trimmed_to_span(
-    path: Path, span: tuple[int, int], measured: AudioPieceOutput
-) -> AudioPieceOutput:
+def _trimmed_to_span(path: Path, span: tuple[int, int], measured: AudioPieceOutput) -> AudioPieceOutput:
     """The piece as its span holds it, with a one-sample overshoot taken off the file.
 
     **Why an overshoot happens at all, once the seek is led.** The 48 kHz codec frame and the 16 kHz
@@ -535,8 +512,7 @@ def _measured_piece(index: int, writer: _AudioWriter) -> AudioPieceOutput:
         output_index=index,
         sample_count=writer.sample_count,
         actual_start_ns=start_ns,
-        actual_end_ns=start_ns
-        + writer.sample_count * 1_000_000_000 // AUDIO_SAMPLE_RATE_HZ,
+        actual_end_ns=start_ns + writer.sample_count * 1_000_000_000 // AUDIO_SAMPLE_RATE_HZ,
     )
 
 
@@ -567,7 +543,8 @@ class _PieceRuns:
         remaining = self.plan.timeout_seconds - spent
         if remaining > 0:
             return remaining
-        raise self._decorated(_STATE_WAIT.deadline())
+        # `_STATE_WAIT` builds its failures as `AudioExtractionError`; `deadline()` is typed for every tool.
+        raise self._decorated(cast(AudioExtractionError, _STATE_WAIT.deadline()))
 
     def check_cancelled(self) -> None:
         """Between two pieces there is no pipeline, so this is where a cancel is seen promptly.
@@ -637,23 +614,22 @@ class GstAudioExtractor:
         clock: Callable[[], int] = monotonic_ns,
     ) -> None:
         self._clock = clock
-        self._runner = GraphRunner(
-            _GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
+        self._runner = GraphRunner(_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
 
     async def extract(self, plan: AudioPiecePlan) -> AudioExtraction:
         interruptions: list[AudioExtractionCancelled] = []
         return await run_native(self._extract_sync, plan, interruptions=interruptions)
 
-    def _extract_sync(
-        self, plan: AudioPiecePlan, interruptions: list[AudioExtractionCancelled]
-    ) -> AudioExtraction:
+    def _extract_sync(self, plan: AudioPiecePlan, interruptions: list[AudioExtractionCancelled]) -> AudioExtraction:
         """Every piece the plan admits, in source order, sharing one budget and one lifecycle.
 
         The native bindings are imported here rather than at module scope, so the fast test layers
         keep running on a bare host and can put something else behind this import.
         """
         initialize_gst()
+        # Imported here, on the native thread and after initialize_gst(); each gi.require_version must
+        # precede the module it versions.
+        # pylint: disable=import-outside-toplevel
         import gi
 
         gi.require_version("Gst", "1.0")
@@ -683,9 +659,7 @@ class GstAudioExtractor:
             first = self._led_first_piece(runs, spans[0], first)
         return runs.extraction(self._tiled_pieces(runs, spans, first))
 
-    def _led_first_piece(
-        self, runs: _PieceRuns, span: tuple[int, int], measured: AudioPieceOutput
-    ) -> AudioPieceOutput:
+    def _led_first_piece(self, runs: _PieceRuns, span: tuple[int, int], measured: AudioPieceOutput) -> AudioPieceOutput:
         """The first piece again, with the seek led by the skip this source turns out to have.
 
         **Measured on the corrected run rather than on the first one**, and that is the whole reason
@@ -728,9 +702,7 @@ class GstAudioExtractor:
                 break
         return tuple(pieces)
 
-    def _run_piece(
-        self, runs: _PieceRuns, index: int, span: tuple[int, int]
-    ) -> AudioPieceOutput:
+    def _run_piece(self, runs: _PieceRuns, index: int, span: tuple[int, int]) -> AudioPieceOutput:
         """One piece: a fresh writer, one whole pipeline lifecycle, and its own measurement.
 
         The writer is per run and never reused. Its accumulators are what a pre-rolled buffer has

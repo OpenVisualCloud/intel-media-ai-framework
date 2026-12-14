@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines  # one adapter, and the scripted toolkit its cases share
 """What the multi-piece audio adapter decides, provable without the media runtime.
 
 `gi` is not importable outside the pinned container, so the toolkit is scripted here the way
@@ -20,17 +21,18 @@ here rather than assumed: a run that kept what pre-roll counted reports a piece 
 source origin instead of at the range it was seeked to, and every span assertion below would move.
 """
 
+import sys
+import wave
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-import sys
 from threading import Event
 from types import ModuleType
 from typing import NamedTuple
-import wave
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.pipelines.audio import (
     AudioExtractionCancelled,
@@ -69,10 +71,7 @@ def _write_silence(path: Path, samples: int, *, first_sample: int = 0) -> None:
         staged.setsampwidth(2)
         staged.setframerate(16_000)
         staged.writeframes(
-            b"".join(
-                ((first_sample + index) % 30_000).to_bytes(2, "little")
-                for index in range(samples)
-            )
+            b"".join(((first_sample + index) % 30_000).to_bytes(2, "little") for index in range(samples))
         )
 
 
@@ -180,16 +179,12 @@ class _FakeSource:
         # The skip lands inside the track rather than before it: a seek aimed at the head of a file
         # whose audio starts late delivers that start and nothing earlier, which is the case measured
         # at target 0, while a seek past it delivers one skip late.
-        start_ns = max(requested_start_ns + skip_ns, self.first_pts_ns) + dict(
-            self.drift_ns
-        ).get(requested_start_ns, 0)
+        start_ns = max(requested_start_ns + skip_ns, self.first_pts_ns) + dict(self.drift_ns).get(requested_start_ns, 0)
         last_ns = self.end_ns - _NS_PER_SAMPLE
         if seek_range is not None:
             last_ns = min(
                 last_ns,
-                seek_range[1]
-                + skip_ns
-                + dict(self.end_overshoot_ns).get(requested_start_ns, 0),
+                seek_range[1] + skip_ns + dict(self.end_overshoot_ns).get(requested_start_ns, 0),
             )
         return start_ns, last_ns
 
@@ -357,8 +352,9 @@ class _FakeGst:
             def make(_factory, name) -> _FakeElement:
                 return _FakeElement(name, outer.pipelines[-1])
 
-        self.Pipeline = _Pipeline
-        self.ElementFactory = _ElementFactory
+        # Named as the bindings name them, because the adapter reaches them as `Gst.Pipeline`.
+        self.Pipeline = _Pipeline  # pylint: disable=invalid-name
+        self.ElementFactory = _ElementFactory  # pylint: disable=invalid-name
 
     @staticmethod
     def init(_argv) -> None:
@@ -411,9 +407,7 @@ def _spans(extraction) -> list[tuple[int, int]]:
 
 
 @pytest.mark.anyio
-async def test_a_bare_request_extracts_one_piece_with_no_seek_at_all(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_bare_request_extracts_one_piece_with_no_seek_at_all(tmp_path, monkeypatch) -> None:
     """The default request shape: no range, no split, no seek.
 
     A seek here would be both pointless and a behaviour change — the graph ends in `wavenc`, and the
@@ -440,9 +434,7 @@ async def test_a_bare_request_extracts_one_piece_with_no_seek_at_all(
 
 
 @pytest.mark.anyio
-async def test_one_piece_over_a_requested_range_seeks_accurately_to_it(
-    tmp_path, monkeypatch
-) -> None:
+async def test_one_piece_over_a_requested_range_seeks_accurately_to_it(tmp_path, monkeypatch) -> None:
     """A range is a seek even for a single piece, because its boundary is the sample.
 
     The stop asked for is one nanosecond short of the range's end, and the span measured back is the
@@ -452,9 +444,7 @@ async def test_one_piece_over_a_requested_range_seeks_accurately_to_it(
     gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=_FIXTURE_AUDIO_END_NS))
     _install_the_toolkit(monkeypatch, gst)
 
-    extraction = await GstAudioExtractor().extract(
-        _plan(tmp_path, requested_range=(500_000_000, 1_500_000_000))
-    )
+    extraction = await GstAudioExtractor().extract(_plan(tmp_path, requested_range=(500_000_000, 1_500_000_000)))
 
     assert len(gst.pipelines) == 1
     assert gst.pipelines[0].seek_range == (500_000_000, 1_499_999_999)
@@ -468,9 +458,7 @@ async def test_one_piece_over_a_requested_range_seeks_accurately_to_it(
 
 
 @pytest.mark.anyio
-async def test_each_piece_runs_its_own_pipeline_into_its_own_slot_in_source_order(
-    tmp_path, monkeypatch
-) -> None:
+async def test_each_piece_runs_its_own_pipeline_into_its_own_slot_in_source_order(tmp_path, monkeypatch) -> None:
     """The whole point of the change: N pieces, one graph run each, one after another.
 
     The spans are the ones `ExtractAudioResult.validate_the_pieces_tile_the_range_as_described`
@@ -519,9 +507,7 @@ async def test_each_piece_runs_its_own_pipeline_into_its_own_slot_in_source_orde
 
 
 @pytest.mark.anyio
-async def test_the_tiling_is_re_derived_from_the_origin_the_first_run_measured(
-    tmp_path, monkeypatch
-) -> None:
+async def test_the_tiling_is_re_derived_from_the_origin_the_first_run_measured(tmp_path, monkeypatch) -> None:
     """An audio stream that starts late moves the whole set, and costs it its tail.
 
     Planned from the requested origin the first piece would be short — it was asked for 0 to 6 s and
@@ -570,9 +556,7 @@ async def test_the_tiling_is_re_derived_from_the_origin_the_first_run_measured(
 
 
 @pytest.mark.anyio
-async def test_an_audio_track_ending_inside_a_span_publishes_that_piece_short_and_stops(
-    tmp_path, monkeypatch
-) -> None:
+async def test_an_audio_track_ending_inside_a_span_publishes_that_piece_short_and_stops(tmp_path, monkeypatch) -> None:
     """The container's duration is the video's, and an audio track shorter than it is ordinary.
 
     The tiling is planned against 15 s because that is all the container declares, but the audio
@@ -642,9 +626,7 @@ async def test_a_measured_tail_that_covers_nothing_new_is_dropped_rather_than_re
 
 
 @pytest.mark.anyio
-async def test_a_final_span_that_is_not_a_whole_number_of_samples_keeps_its_last_sample(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_final_span_that_is_not_a_whole_number_of_samples_keeps_its_last_sample(tmp_path, monkeypatch) -> None:
     """The last span ends where the range does, and a range end need not sit on the sample grid.
 
     These are the numbers the pinned image produced on 2026-09-04 for the committed fixture: the
@@ -679,9 +661,7 @@ async def test_a_final_span_that_is_not_a_whole_number_of_samples_keeps_its_last
 
 
 @pytest.mark.anyio
-async def test_an_interior_piece_that_drifts_off_its_span_is_refused(
-    tmp_path, monkeypatch
-) -> None:
+async def test_an_interior_piece_that_drifts_off_its_span_is_refused(tmp_path, monkeypatch) -> None:
     """A set that the result's geometry validator would reject never leaves the adapter.
 
     One sample of drift on one piece breaks the exact overlap the published set promises, so it is a
@@ -718,9 +698,7 @@ async def test_an_interior_piece_that_drifts_off_its_span_is_refused(
 
 
 @pytest.mark.anyio
-async def test_a_uniform_seek_skip_is_measured_and_compensated_rather_than_refused(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_uniform_seek_skip_is_measured_and_compensated_rather_than_refused(tmp_path, monkeypatch) -> None:
     """Ordinary AAC delivers every seek one codec frame late, and a refused set is no answer at all.
 
     **This is the case that made splitting unusable.** Against the admitted footage in the pinned
@@ -740,11 +718,7 @@ async def test_a_uniform_seek_skip_is_measured_and_compensated_rather_than_refus
     and `test_a_ranged_request_seeks_to_the_range_and_publishes_one_piece` is what holds that unchanged.
     """
     frame_ns = 21_333_333
-    gst = _FakeGst(
-        _FakeSource(
-            first_pts_ns=frame_ns, end_ns=15 * _SECOND, seek_skip_ns=frame_ns
-        )
-    )
+    gst = _FakeGst(_FakeSource(first_pts_ns=frame_ns, end_ns=15 * _SECOND, seek_skip_ns=frame_ns))
     _install_the_toolkit(monkeypatch, gst)
     lifecycle: list[str] = []
 
@@ -782,9 +756,7 @@ async def test_a_uniform_seek_skip_is_measured_and_compensated_rather_than_refus
 
 
 @pytest.mark.anyio
-async def test_a_first_piece_that_drifts_again_after_the_skip_is_compensated_is_refused(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_first_piece_that_drifts_again_after_the_skip_is_compensated_is_refused(tmp_path, monkeypatch) -> None:
     """The correction is two measurements, not a search: a third landing is a coded failure.
 
     A uniform skip is compensated, which is the case above. What is refused is a source whose seeks
@@ -821,9 +793,7 @@ async def test_a_first_piece_that_drifts_again_after_the_skip_is_compensated_is_
 
 
 @pytest.mark.anyio
-async def test_a_piece_landing_inside_one_sample_of_its_span_is_quantised_onto_it(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_piece_landing_inside_one_sample_of_its_span_is_quantised_onto_it(tmp_path, monkeypatch) -> None:
     """A nanosecond is not drift: it is the timestamp grid the set is tiled on, seen from the side.
 
     Measured in the pinned image on 2026-09-04, with the seek lead in place: pieces 0 to 2 of a set
@@ -838,9 +808,7 @@ async def test_a_piece_landing_inside_one_sample_of_its_span_is_quantised_onto_i
     bound the timestamp tracker uses for the same reason, and
     `test_an_interior_piece_that_drifts_off_its_span_is_refused` holds that end of it.
     """
-    gst = _FakeGst(
-        _FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, drift_ns=((3 * _SECOND, 1),))
-    )
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, drift_ns=((3 * _SECOND, 1),)))
     _install_the_toolkit(monkeypatch, gst)
 
     extraction = await GstAudioExtractor().extract(
@@ -863,9 +831,7 @@ async def test_a_piece_landing_inside_one_sample_of_its_span_is_quantised_onto_i
 
 
 @pytest.mark.anyio
-async def test_a_piece_one_sample_past_its_span_is_trimmed_to_it(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_piece_one_sample_past_its_span_is_trimmed_to_it(tmp_path, monkeypatch) -> None:
     """The residue of a compensated seek is one sample, and one sample breaks the tiling.
 
     Measured in the same container run: with every seek led by the skip, pieces 1 and 2 of a six-piece
@@ -913,9 +879,7 @@ async def test_a_piece_one_sample_past_its_span_is_trimmed_to_it(
 
 
 @pytest.mark.anyio
-async def test_a_piece_further_past_its_span_than_one_sample_is_still_refused(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_piece_further_past_its_span_than_one_sample_is_still_refused(tmp_path, monkeypatch) -> None:
     """Trimming absorbs the grid, and nothing else. Two samples is a stop that was not honoured.
 
     The bound is what the measurement supports: one sample is the phase artefact, and a set that
@@ -962,9 +926,7 @@ def test_trimming_a_staged_piece_keeps_the_samples_its_span_holds(tmp_path) -> N
 
     with closing(wave.open(str(staged), "rb")) as trimmed:
         assert trimmed.getnframes() == 4
-        assert trimmed.readframes(4) == b"".join(
-            (7 + index).to_bytes(2, "little") for index in range(4)
-        )
+        assert trimmed.readframes(4) == b"".join((7 + index).to_bytes(2, "little") for index in range(4))
         assert (trimmed.getnchannels(), trimmed.getframerate(), trimmed.getsampwidth()) == (
             1,
             16_000,
@@ -1017,9 +979,7 @@ async def test_the_whole_set_shares_one_deadline(tmp_path, monkeypatch) -> None:
 
 
 @pytest.mark.anyio
-async def test_a_tiling_that_outgrew_its_staged_slots_is_refused_before_any_pipeline(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_tiling_that_outgrew_its_staged_slots_is_refused_before_any_pipeline(tmp_path, monkeypatch) -> None:
     """Nothing may be written anywhere but a slot the service staged, so the set is refused.
 
     Unreachable through the service, which stages from this same arithmetic and can only ever have
@@ -1043,13 +1003,11 @@ async def test_a_tiling_that_outgrew_its_staged_slots_is_refused_before_any_pipe
 
     assert refused.value.code == "UNSUPPORTED_MEDIA"
     assert "4 pieces" in str(refused.value)
-    assert gst.pipelines == []
+    assert not gst.pipelines
 
 
 @pytest.mark.anyio
-async def test_a_piece_that_produced_no_samples_is_still_the_missing_stream_evidence(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_piece_that_produced_no_samples_is_still_the_missing_stream_evidence(tmp_path, monkeypatch) -> None:
     """Per-piece failure behaviour is unchanged: an end of stream that produced nothing."""
     gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=0))
     _install_the_toolkit(monkeypatch, gst)
@@ -1063,9 +1021,7 @@ async def test_a_piece_that_produced_no_samples_is_still_the_missing_stream_evid
 
 
 @pytest.mark.anyio
-async def test_a_cancellation_between_pieces_stops_the_set_before_the_next_pipeline(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_cancellation_between_pieces_stops_the_set_before_the_next_pipeline(tmp_path, monkeypatch) -> None:
     """Cancellation is observed between pieces, so no pipeline is built to be cancelled.
 
     The worker is held inside the first run's terminal callback until the scope is cancelled, which
@@ -1116,7 +1072,7 @@ async def test_a_cancellation_between_pieces_stops_the_set_before_the_next_pipel
             # A generous deadline is a deadlock breaker, not a promptness bound: `reached_teardown`
             # is set from inside the worker thread, so a run that never got there would otherwise
             # block this thread forever and the task group could never unwind.
-            assert await anyio.to_thread.run_sync(reached_teardown.wait, 30)
+            assert await to_thread.run_sync(reached_teardown.wait, 30)
             assert cancel_scope is not None
             cancel_scope.cancel()
         finally:

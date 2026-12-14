@@ -115,6 +115,8 @@ def _keyframe_alignment_at_the_parser() -> tuple[str | None, str | None]:
     handle — the same route `tests/fault/test_sample_frames_cleanup.py` takes to reach a running
     pipeline. Filtering on the running state picks out the one this operation owns.
     """
+    # Imported here: gi is importable only in the pinned image, and this module is collected anywhere.
+    # pylint: disable=import-outside-toplevel
     import gi
 
     gi.require_version("Gst", "1.0")
@@ -124,8 +126,7 @@ def _keyframe_alignment_at_the_parser() -> tuple[str | None, str | None]:
     running = [
         pipeline
         for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-        and pipeline.current_state == Gst.State.PLAYING
+        if isinstance(pipeline, Gst.Pipeline) and pipeline.current_state == Gst.State.PLAYING
     ]
     assert len(running) == 1
     pinned = running[0].get_by_name("parser_caps")
@@ -168,7 +169,7 @@ async def test_sample_frames_returns_expected_source_times(tmp_path) -> None:
         1_500_000_000,
     ]
     assert all(
-        frame.target_pts_ns <= frame.source_pts_ns < 2_000_000_000
+        frame.target_pts_ns is not None and frame.target_pts_ns <= frame.source_pts_ns < 2_000_000_000
         for frame in result.data.frames
     )
     assert result.metrics.bus_outcome == "eos"
@@ -226,9 +227,7 @@ async def test_sample_frames_preserves_anamorphic_display_aspect(tmp_path) -> No
     assert result.data is not None
     assert len(result.data.frames) == 1
     frame = result.data.frames[0]
-    artifact_path = workspace_root / "artifacts" / frame.artifact.uri.removeprefix(
-        "workspace://artifacts/"
-    )
+    artifact_path = workspace_root / "artifacts" / frame.artifact.uri.removeprefix("workspace://artifacts/")
     assert (frame.width, frame.height) == (720, 540)
     assert _jpeg_dimensions(artifact_path.read_bytes()) == (720, 540)
 
@@ -278,17 +277,13 @@ async def test_sampled_frames_have_checksums_and_source_evidence(tmp_path) -> No
     assert result.artifacts == [frame.artifact for frame in result.data.frames]
     for frame in result.data.frames:
         artifact = frame.artifact
-        artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix(
-            "workspace://artifacts/"
-        )
+        artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix("workspace://artifacts/")
         artifact_bytes = artifact_path.read_bytes()
         assert artifact.media_type == "image/jpeg"
         assert artifact.size_bytes == len(artifact_bytes) <= 2 * 1024 * 1024
         assert artifact.sha256 == f"sha256:{sha256(artifact_bytes).hexdigest()}"
         assert artifact.source_range.start_ns == frame.source_pts_ns
-        assert artifact.source_range.end_ns == (
-            frame.source_pts_ns + frame.source_duration_ns
-        )
+        assert artifact.source_range.end_ns == (frame.source_pts_ns + frame.source_duration_ns)
         assert frame.evidence.source_id == result.source.source_id
         assert frame.evidence.artifact_id == artifact.artifact_id == frame.frame_id
         assert frame.evidence.source_pts_ns == frame.source_pts_ns
@@ -367,7 +362,7 @@ async def test_sample_frames_publishes_one_artifact_per_duplicate_target(tmp_pat
     written = sorted(artifact_root.rglob("*.jpg"))
     assert len(written) == 32
     assert len({path.read_bytes() for path in written}) == len(decoded_times)
-    assert list(artifact_root.rglob("*.partial")) == []
+    assert not list(artifact_root.rglob("*.partial"))
 
 
 @pytest.mark.integration
@@ -427,9 +422,7 @@ async def test_keyframe_mode_returns_an_image_at_every_access_point(tmp_path) ->
 
     # Two access points are two distinct images, not one artifact reported twice.
     for frame in result.data.frames:
-        artifact_path = workspace_root / "artifacts" / frame.artifact.uri.removeprefix(
-            "workspace://artifacts/"
-        )
+        artifact_path = workspace_root / "artifacts" / frame.artifact.uri.removeprefix("workspace://artifacts/")
         artifact_bytes = artifact_path.read_bytes()
         assert frame.artifact.sha256 == f"sha256:{sha256(artifact_bytes).hexdigest()}"
         assert frame.artifact.source_range.start_ns == frame.source_pts_ns
@@ -437,7 +430,7 @@ async def test_keyframe_mode_returns_an_image_at_every_access_point(tmp_path) ->
         assert _jpeg_dimensions(artifact_bytes) == (frame.width, frame.height) == (320, 240)
     assert len({frame.artifact.sha256 for frame in result.data.frames}) == 2
     assert len(list((workspace_root / "artifacts").rglob("*.jpg"))) == 2
-    assert list((workspace_root / "artifacts").rglob("*.partial")) == []
+    assert not list((workspace_root / "artifacts").rglob("*.partial"))
 
 
 @pytest.mark.integration
@@ -543,8 +536,8 @@ async def test_keyframe_mode_refuses_a_range_holding_no_access_point(tmp_path) -
     assert result.metrics.pipeline_final_state == "NULL"
     assert lifecycle == ["PLAYING", "NULL"]
     artifact_root = workspace_root / "artifacts"
-    assert list(artifact_root.rglob("*.jpg")) == []
-    assert list(artifact_root.rglob("*.partial")) == []
+    assert not list(artifact_root.rglob("*.jpg"))
+    assert not list(artifact_root.rglob("*.partial"))
 
 
 @pytest.mark.integration
@@ -574,8 +567,8 @@ async def test_sample_frames_rejects_incomplete_target_set(tmp_path) -> None:
     assert result.metrics.pipeline_final_state == "NULL"
     assert lifecycle == ["PLAYING", "NULL"]
     artifact_root = workspace_root / "artifacts"
-    assert list(artifact_root.rglob("*.jpg")) == []
-    assert list(artifact_root.rglob("*.partial")) == []
+    assert not list(artifact_root.rglob("*.jpg"))
+    assert not list(artifact_root.rglob("*.partial"))
 
 
 @pytest.mark.integration
@@ -600,7 +593,7 @@ async def test_sample_frames_fails_cleanly_without_video(tmp_path) -> None:
     assert result.artifacts == []
     assert result.pipeline is None
     assert result.metrics.pipeline_final_state is None
-    assert lifecycle == []
+    assert not lifecycle
     artifact_root = workspace_root / "artifacts"
     assert not artifact_root.exists() or not any(artifact_root.rglob("*.jpg"))
 
@@ -628,6 +621,6 @@ async def test_sample_frames_returns_stable_corrupt_media_error(tmp_path) -> Non
     assert result.artifacts == []
     assert result.pipeline is None
     assert result.metrics.pipeline_final_state is None
-    assert lifecycle == []
+    assert not lifecycle
     artifact_root = workspace_root / "artifacts"
     assert not artifact_root.exists() or not any(artifact_root.rglob("*.jpg"))

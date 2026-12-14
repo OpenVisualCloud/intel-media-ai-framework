@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import cast
 
 from anyio import CancelScope, current_time, fail_after
 
@@ -16,7 +17,7 @@ from media_mcp.artifacts.workspace import (
     ArtifactStoreError,
 )
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
-from media_mcp.contracts.common import ExecutionRef, SourceIdentity
+from media_mcp.contracts.common import BusOutcome, ExecutionRef, PipelineFinalState, SourceIdentity
 from media_mcp.contracts.frames import (
     FrameEvidence,
     FramePipelineLineage,
@@ -28,7 +29,7 @@ from media_mcp.contracts.frames import (
     SampleFramesResult,
 )
 from media_mcp.execution import LocalExecutionContext
-from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
+from media_mcp.idempotency.memory import IdempotencyRepository
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.discover import (
     DiscoveredMedia,
@@ -47,7 +48,7 @@ from media_mcp.pipelines.frames import (
     FrameSelection,
     frame_selection,
 )
-from media_mcp.pipelines.operation import OperationFailure, run_idempotent_operation
+from media_mcp.pipelines.operation import OperationFailure, request_scope, run_idempotent_operation
 from media_mcp.sources.workspace import (
     ResolvedSource,
     SourcePolicyError,
@@ -83,10 +84,7 @@ PIPELINE_ELEMENTS_BY_MODE: dict[FrameSelectionMode, list[str]] = {
         *_DECODE_TO_JPEG_ELEMENTS,
     ],
 }
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 ProgressReporter = Callable[[float, float | None, str | None], Awaitable[None]]
 
 
@@ -104,7 +102,7 @@ class _SamplingContext:
 
 
 class SampleFramesService:
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
         self,
         *,
         execution_context: LocalExecutionContext,
@@ -139,30 +137,18 @@ class SampleFramesService:
             started_ns=monotonic_ns(),
         )
 
-        def error_result(
-            operation_id: str, failure: OperationFailure
-        ) -> SampleFramesResult:
+        def error_result(operation_id: str, failure: OperationFailure) -> SampleFramesResult:
             return self._error_result(operation_id, context, None, failure)
 
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return error_result(
-                token_urlsafe(18), OperationFailure.source_unavailable()
-            )
+            return error_result(token_urlsafe(18), OperationFailure.source_unavailable())
 
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
-            scope=IdempotencyScope(
-                principal_id=self._execution_context.identity.principal_id,
-                tenant_id=self._execution_context.identity.tenant_id,
-                workspace_id=request.workspace_id,
-                tool_contract=TOOL_CONTRACT,
-                key=request.idempotency_key,
-            ),
+            scope=request_scope(self._execution_context, TOOL_CONTRACT, request.idempotency_key),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, operation_id, context, progress
-            ),
+            execute=lambda operation_id: self._execute(request, operation_id, context, progress),
             error_result=error_result,
             cancelled_error_type=FrameSamplingCancelled,
         )
@@ -188,31 +174,21 @@ class SampleFramesService:
 
         try:
             with fail_after(request.execution.timeout_seconds) as deadline_scope:
-                async with self._source_resolver.lease(
-                    self._execution_context, request.source
-                ) as resolved:
+                async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                     resolved_for_error = resolved
                     source = self._source_identity(request, resolved)
                     await self._report_progress(progress, 25, "Source verified.")
                     remaining_seconds = deadline_scope.deadline - current_time()
                     if remaining_seconds <= 0:
                         raise TimeoutError
-                    discovered = await self._discoverer.discover(
-                        resolved.path, remaining_seconds
-                    )
-                    width, height = self._validate_discovered_media(
-                        discovered, request
-                    )
+                    discovered = await self._discoverer.discover(resolved.path, remaining_seconds)
+                    width, height = self._validate_discovered_media(discovered, request)
                     await self._report_progress(progress, 40, "Media admitted.")
                     selection = self._selection(request)
                     async with AsyncExitStack() as stack:
                         staged = tuple(
                             [
-                                await stack.enter_async_context(
-                                    self._artifact_store.stage(
-                                        self._execution_context
-                                    )
-                                )
+                                await stack.enter_async_context(self._artifact_store.stage(self._execution_context))
                                 for _ in range(selection.output_count)
                             ]
                         )
@@ -246,8 +222,7 @@ class SampleFramesService:
                                     start_ns=frame.source_pts_ns,
                                     end_ns=min(
                                         request.options.source_range.end_ns,
-                                        frame.source_pts_ns
-                                        + frame.source_duration_ns,
+                                        frame.source_pts_ns + frame.source_duration_ns,
                                     ),
                                 ),
                             )
@@ -258,9 +233,7 @@ class SampleFramesService:
                             tuple(
                                 ArtifactPublication(
                                     staged=staged[frame.output_index],
-                                    relative_path=PurePosixPath(
-                                        "frames", f"{artifact_id}.jpg"
-                                    ),
+                                    relative_path=PurePosixPath("frames", f"{artifact_id}.jpg"),
                                     origin=ArtifactOrigin(
                                         artifact_id=artifact_id,
                                         media_type="image/jpeg",
@@ -274,9 +247,7 @@ class SampleFramesService:
                         )
                         artifacts = []
                         records = []
-                        for (frame, artifact_id, source_range), stored in zip(
-                            prepared, stored_artifacts
-                        ):
+                        for (frame, artifact_id, source_range), stored in zip(prepared, stored_artifacts):
                             artifact = ArtifactRef(
                                 artifact_id=artifact_id,
                                 uri=stored.uri,
@@ -304,18 +275,14 @@ class SampleFramesService:
                                 )
                             )
                     actual_start_ns = records[0].source_pts_ns
-                    actual_end_ns = max(
-                        record.artifact.source_range.end_ns for record in records
-                    )
+                    actual_end_ns = max(record.artifact.source_range.end_ns for record in records)
                     return SampleFramesResult(
                         status="ok",
                         operation_id=operation_id,
                         source=source,
                         data=SampleFramesData(
                             requested_source_range=request.options.source_range,
-                            actual_source_range=SourceTimeRange(
-                                start_ns=actual_start_ns, end_ns=actual_end_ns
-                            ),
+                            actual_source_range=SourceTimeRange(start_ns=actual_start_ns, end_ns=actual_end_ns),
                             mode=request.options.mode,
                             interval_ns=request.options.interval_ns,
                             max_frames=request.options.max_frames,
@@ -329,16 +296,16 @@ class SampleFramesService:
                         ),
                         artifacts=artifacts,
                         execution=context.execution,
-                        pipeline=self._pipeline_lineage(
-                            context.mode, sampling.gstreamer_version
-                        ),
+                        pipeline=self._pipeline_lineage(context.mode, sampling.gstreamer_version),
                         metrics=SampleFramesMetrics(
                             elapsed_ns=monotonic_ns() - context.started_ns,
                             decoded_frame_count=sampling.decoded_frame_count,
                             selected_frame_count=len(records),
-                            bus_outcome=sampling.bus_outcome,
-                            pipeline_final_state=sampling.pipeline_final_state,
+                            bus_outcome=cast(BusOutcome, sampling.bus_outcome),
+                            pipeline_final_state=cast(PipelineFinalState, sampling.pipeline_final_state),
                         ),
+                        warnings=[],
+                        error=None,
                     )
         except SourcePolicyError as error:
             return failed(OperationFailure.source_policy(error.code, str(error)))
@@ -370,9 +337,7 @@ class SampleFramesService:
         )
 
     @staticmethod
-    def _validate_discovered_media(
-        discovered: DiscoveredMedia, request: SampleFramesRequest
-    ) -> tuple[int, int]:
+    def _validate_discovered_media(discovered: DiscoveredMedia, request: SampleFramesRequest) -> tuple[int, int]:
         if (
             not discovered.seekable
             or discovered.duration_ns is None
@@ -400,9 +365,7 @@ class SampleFramesService:
             )
         stream = discovered.video_streams[request.options.stream_index]
         if "video/x-h264" not in stream.codec:
-            raise FrameSamplingError(
-                "UNSUPPORTED_MEDIA", "The selected video stream is not supported."
-            )
+            raise FrameSamplingError("UNSUPPORTED_MEDIA", "The selected video stream is not supported.")
         # The dimension and frame-rate bounds are the source envelope's, shared with every other
         # media tool, and the admitted dimensions come back rather than being re-asserted here.
         width, height = validate_video_envelope(stream, FrameSamplingError)
@@ -425,12 +388,7 @@ class SampleFramesService:
         par_numerator: int | None,
         par_denominator: int | None,
     ) -> tuple[int, int]:
-        if (
-            par_numerator is None
-            or par_denominator is None
-            or par_numerator <= 0
-            or par_denominator <= 0
-        ):
+        if par_numerator is None or par_denominator is None or par_numerator <= 0 or par_denominator <= 0:
             raise FrameSamplingError(
                 "UNSUPPORTED_MEDIA",
                 "The selected video stream has unknown pixel aspect ratio.",
@@ -439,9 +397,7 @@ class SampleFramesService:
         display_denominator = height * par_denominator
         maximum_width = min(width, 1280)
         maximum_height = min(height, 720)
-        if maximum_width * display_denominator <= (
-            maximum_height * display_numerator
-        ):
+        if maximum_width * display_denominator <= (maximum_height * display_numerator):
             return maximum_width, max(
                 1,
                 maximum_width * display_denominator // display_numerator,
@@ -455,9 +411,7 @@ class SampleFramesService:
     def _request_hash(request: SampleFramesRequest) -> str:
         payload = request.model_dump(mode="json")
         payload.pop("idempotency_key")
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -480,16 +434,12 @@ class SampleFramesService:
         return sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
-    async def _report_progress(
-        reporter: ProgressReporter | None, progress: float, message: str
-    ) -> None:
+    async def _report_progress(reporter: ProgressReporter | None, progress: float, message: str) -> None:
         if reporter is not None:
             await reporter(progress, 100, message)
 
     @staticmethod
-    def _source_identity(
-        request: SampleFramesRequest, resolved: ResolvedSource
-    ) -> SourceIdentity:
+    def _source_identity(request: SampleFramesRequest, resolved: ResolvedSource) -> SourceIdentity:
         return SourceIdentity(
             uri=request.source.uri,
             source_id=resolved.source_id,
@@ -506,9 +456,7 @@ class SampleFramesService:
         return SampleFramesService._source_identity(request, resolved)
 
     @staticmethod
-    def _pipeline_lineage(
-        mode: FrameSelectionMode, gstreamer_version: str
-    ) -> FramePipelineLineage:
+    def _pipeline_lineage(mode: FrameSelectionMode, gstreamer_version: str) -> FramePipelineLineage:
         return FramePipelineLineage(
             image=RUNTIME_IMAGE,
             gstreamer=gstreamer_version,
@@ -530,16 +478,15 @@ class SampleFramesService:
             artifacts=[],
             execution=context.execution,
             pipeline=(
-                SampleFramesService._pipeline_lineage(
-                    context.mode, failure.gstreamer_version
-                )
+                SampleFramesService._pipeline_lineage(context.mode, failure.gstreamer_version)
                 if failure.gstreamer_version is not None
                 else None
             ),
             metrics=SampleFramesMetrics(
                 elapsed_ns=monotonic_ns() - context.started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState | None, failure.pipeline_final_state),
             ),
+            warnings=[],
             error=failure.structured_error,
         )

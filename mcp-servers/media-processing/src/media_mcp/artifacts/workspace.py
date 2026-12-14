@@ -90,9 +90,7 @@ def _apply_published_mode(descriptor: int, policy_mode: int, *, subject: str) ->
 def _publish_file_mode(name: str | Path, *, dir_fd: int | None = None) -> None:
     """Apply the published file mode to `name`, opening it to hold a descriptor while doing so."""
 
-    descriptor = os.open(
-        name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=dir_fd
-    )
+    descriptor = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=dir_fd)
     try:
         _apply_published_mode(descriptor, PUBLISHED_FILE_MODE, subject="artifact")
     finally:
@@ -137,9 +135,7 @@ class _PreparedArtifact:
 
 
 class ArtifactStore(Protocol):
-    def stage(
-        self, context: LocalExecutionContext
-    ) -> AsyncContextManager[StagedArtifact]: ...
+    def stage(self, context: LocalExecutionContext) -> AsyncContextManager[StagedArtifact]: ...
 
     async def finalize(
         self,
@@ -161,9 +157,7 @@ class WorkspaceArtifactStore:
         self._transaction_locks: dict[Path, Lock] = {}
 
     @asynccontextmanager
-    async def stage(
-        self, context: LocalExecutionContext
-    ) -> AsyncIterator[StagedArtifact]:
+    async def stage(self, context: LocalExecutionContext) -> AsyncIterator[StagedArtifact]:
         try:
             staged = await to_thread.run_sync(
                 self._create_staged_file,
@@ -189,9 +183,7 @@ class WorkspaceArtifactStore:
         relative_path: PurePosixPath,
         origin: ArtifactOrigin,
     ) -> StoredArtifact:
-        publication = ArtifactPublication(
-            staged=staged, relative_path=relative_path, origin=origin
-        )
+        publication = ArtifactPublication(staged=staged, relative_path=relative_path, origin=origin)
         return (await self.finalize_many(context, (publication,)))[0]
 
     async def finalize_many(
@@ -203,9 +195,7 @@ class WorkspaceArtifactStore:
             raise ArtifactStoreError("At least one artifact must be finalized.")
         for publication in artifacts:
             self._validate_relative_path(publication.relative_path)
-        if len({publication.relative_path for publication in artifacts}) != len(
-            artifacts
-        ):
+        if len({publication.relative_path for publication in artifacts}) != len(artifacts):
             raise ArtifactStoreError("Artifact paths must be unique.")
         artifact_root = context.workspace_root / "artifacts"
         transaction_lock = self._transaction_locks.setdefault(artifact_root, Lock())
@@ -231,26 +221,20 @@ class WorkspaceArtifactStore:
                 try:
                     file_descriptor = os.open(
                         filename,
-                        os.O_WRONLY
-                        | os.O_CREAT
-                        | os.O_EXCL
-                        | os.O_CLOEXEC
-                        | os.O_NOFOLLOW,
+                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
                         0o600,
                         dir_fd=staging_fd,
                     )
                 except FileExistsError:
                     continue
                 os.close(file_descriptor)
-                return StagedArtifact(
-                    path=artifact_root / ".staging" / filename
-                )
+                return StagedArtifact(path=artifact_root / ".staging" / filename)
         finally:
             os.close(staging_fd)
         raise OSError("could not allocate artifact staging file")
 
     @staticmethod
-    def _finalize_many_sync(
+    def _finalize_many_sync(  # pylint: disable=too-many-branches  # one transaction, rolled back as a whole
         artifact_root: Path,
         artifacts: tuple[ArtifactPublication, ...],
     ) -> tuple[StoredArtifact, ...]:
@@ -262,9 +246,7 @@ class WorkspaceArtifactStore:
             # idempotency protocol shields, and a transaction interrupted between links is exactly
             # what that shielding exists to prevent.
             with publication.staged.path.open("rb") as artifact_file:
-                checksum, size_bytes = sha256_stream(
-                    artifact_file, check_cancelled=False
-                )
+                checksum, size_bytes = sha256_stream(artifact_file, check_cancelled=False)
                 os.fsync(artifact_file.fileno())
             if size_bytes == 0:
                 raise ValueError("empty artifact")
@@ -274,9 +256,7 @@ class WorkspaceArtifactStore:
                     relative_path=publication.relative_path,
                     size_bytes=size_bytes,
                     checksum=checksum,
-                    provenance=ArtifactProvenance.measured(
-                        publication.origin, sha256=checksum, size_bytes=size_bytes
-                    ),
+                    provenance=ArtifactProvenance.measured(publication.origin, sha256=checksum, size_bytes=size_bytes),
                 )
             )
 
@@ -285,9 +265,7 @@ class WorkspaceArtifactStore:
         stored_artifacts: list[StoredArtifact] = []
         try:
             for item in prepared:
-                parent_fd = WorkspaceArtifactStore._open_directory(
-                    artifact_root, item.relative_path.parts[:-1]
-                )
+                parent_fd = WorkspaceArtifactStore._open_directory(artifact_root, item.relative_path.parts[:-1])
                 parent_descriptors.append(parent_fd)
                 final_name = item.relative_path.parts[-1]
                 # Set before the link, so the name never exists at a mode the policy did not choose.
@@ -309,9 +287,7 @@ class WorkspaceArtifactStore:
                         dir_fd=parent_fd,
                     )
                     with os.fdopen(existing_fd, "rb") as existing_file:
-                        existing_checksum, _ = sha256_stream(
-                            existing_file, check_cancelled=False
-                        )
+                        existing_checksum, _ = sha256_stream(existing_file, check_cancelled=False)
                         if existing_checksum != item.checksum:
                             raise ValueError("immutable artifact conflict") from None
                         # A file an earlier build published carries that build's mode, and the
@@ -331,9 +307,7 @@ class WorkspaceArtifactStore:
                 )
                 parent_descriptors.append(record_fd)
                 created_links.extend(
-                    WorkspaceArtifactStore._record_provenance(
-                        record_fd, f"{final_name}.json", item.provenance
-                    )
+                    WorkspaceArtifactStore._record_provenance(record_fd, f"{final_name}.json", item.provenance)
                 )
                 final_path = artifact_root.joinpath(*item.relative_path.parts)
                 stored_artifacts.append(
@@ -362,9 +336,7 @@ class WorkspaceArtifactStore:
         return tuple(stored_artifacts)
 
     @staticmethod
-    def _record_provenance(
-        parent_fd: int, name: str, provenance: ArtifactProvenance
-    ) -> tuple[tuple[int, str], ...]:
+    def _record_provenance(parent_fd: int, name: str, provenance: ArtifactProvenance) -> tuple[tuple[int, str], ...]:
         """Write one provenance record, and report the rollback entry only if it created the file.
 
         Returning the entry rather than appending to the transaction's list is what keeps the one
@@ -394,9 +366,7 @@ class WorkspaceArtifactStore:
                 # The creation mode above is masked by the operator's umask; this is not. The record
                 # carries the same mode as the bytes, because a reader that can open one and not the
                 # other cannot say what it has and has to refuse the artifact.
-                _apply_published_mode(
-                    record_file.fileno(), PUBLISHED_FILE_MODE, subject="record"
-                )
+                _apply_published_mode(record_file.fileno(), PUBLISHED_FILE_MODE, subject="record")
                 os.fsync(record_file.fileno())
         except Exception:
             # **The file exists from the moment `O_EXCL` succeeded, and a half-written one is worse
@@ -442,12 +412,8 @@ class WorkspaceArtifactStore:
                 )
             except FileExistsError:
                 pass
-            directory_fd = os.open(
-                artifact_root.name, flags, dir_fd=workspace_fd
-            )
-            _apply_published_mode(
-                directory_fd, PUBLISHED_DIRECTORY_MODE, subject="artifact root"
-            )
+            directory_fd = os.open(artifact_root.name, flags, dir_fd=workspace_fd)
+            _apply_published_mode(directory_fd, PUBLISHED_DIRECTORY_MODE, subject="artifact root")
             for part in parts:
                 try:
                     os.mkdir(part, directory_mode, dir_fd=directory_fd)
@@ -456,9 +422,7 @@ class WorkspaceArtifactStore:
                 next_fd = os.open(part, flags, dir_fd=directory_fd)
                 os.close(directory_fd)
                 directory_fd = next_fd
-                _apply_published_mode(
-                    directory_fd, directory_mode, subject="artifact directory"
-                )
+                _apply_published_mode(directory_fd, directory_mode, subject="artifact directory")
             return directory_fd
         except Exception:
             if directory_fd is not None:

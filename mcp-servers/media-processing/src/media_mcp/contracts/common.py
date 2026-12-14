@@ -40,6 +40,11 @@ IdempotencyKeyArgument = Annotated[str, Field(min_length=1, max_length=256, desc
 
 
 ApplicationStatus = Literal["ok", "partial", "cancelled", "error"]
+#: What the media tools' metrics admit as a run's bus outcome and final state. The graph runner reports
+#: both as plain strings and the metrics model validates them, so a `cast` to these only tells the type
+#: checker what that validation already enforces.
+BusOutcome = Literal["eos", "error", "cancelled"]
+PipelineFinalState = Literal["NULL"]
 
 ErrorCategory = Literal[
     "source",

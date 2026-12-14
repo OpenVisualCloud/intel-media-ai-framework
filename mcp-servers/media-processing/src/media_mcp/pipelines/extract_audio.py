@@ -7,6 +7,7 @@ from itertools import zip_longest
 from pathlib import Path, PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import cast
 
 from anyio import CancelScope, current_time, fail_after
 from pydantic import ValidationError
@@ -19,18 +20,18 @@ from media_mcp.artifacts.workspace import (
 )
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.audio import (
+    MAX_AUDIO_PIECES_PER_RESULT,
     AudioPipelineLineage,
     ExtractAudioData,
     ExtractAudioMetrics,
     ExtractAudioRequest,
     ExtractAudioResult,
-    MAX_AUDIO_PIECES_PER_RESULT,
     next_whole_sample,
     quantize_to_sample,
 )
-from media_mcp.contracts.common import ExecutionRef, SourceIdentity
+from media_mcp.contracts.common import BusOutcome, ExecutionRef, PipelineFinalState, SourceIdentity
 from media_mcp.execution import LocalExecutionContext
-from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
+from media_mcp.idempotency.memory import IdempotencyRepository
 from media_mcp.pipelines.audio import (
     AudioExtraction,
     AudioExtractionCancelled,
@@ -50,7 +51,7 @@ from media_mcp.pipelines.envelope import (
     MAX_SOURCE_DURATION_NS,
     validate_video_envelope,
 )
-from media_mcp.pipelines.operation import OperationFailure, run_idempotent_operation
+from media_mcp.pipelines.operation import OperationFailure, request_scope, run_idempotent_operation
 from media_mcp.sources.workspace import (
     ResolvedSource,
     SourcePolicyError,
@@ -73,10 +74,7 @@ PIPELINE_ELEMENTS = [
     "wavenc",
     "filesink",
 ]
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 ProgressReporter = Callable[[float, float | None, str | None], Awaitable[None]]
 
 
@@ -106,7 +104,7 @@ class _PiecePublication:
 
 
 class ExtractAudioService:
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
         self,
         *,
         execution_context: LocalExecutionContext,
@@ -138,37 +136,23 @@ class ExtractAudioService:
             reproducibility="deterministic",
         )
 
-        def error_result(
-            operation_id: str, failure: OperationFailure
-        ) -> ExtractAudioResult:
-            return self._error_result(
-                operation_id, execution, None, started_ns, failure
-            )
+        def error_result(operation_id: str, failure: OperationFailure) -> ExtractAudioResult:
+            return self._error_result(operation_id, execution, None, started_ns, failure)
 
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return error_result(
-                token_urlsafe(18), OperationFailure.source_unavailable()
-            )
+            return error_result(token_urlsafe(18), OperationFailure.source_unavailable())
 
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
-            scope=IdempotencyScope(
-                principal_id=self._execution_context.identity.principal_id,
-                tenant_id=self._execution_context.identity.tenant_id,
-                workspace_id=request.workspace_id,
-                tool_contract=TOOL_CONTRACT,
-                key=request.idempotency_key,
-            ),
+            scope=request_scope(self._execution_context, TOOL_CONTRACT, request.idempotency_key),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, operation_id, execution, started_ns, progress
-            ),
+            execute=lambda operation_id: self._execute(request, operation_id, execution, started_ns, progress),
             error_result=error_result,
             cancelled_error_type=AudioExtractionCancelled,
         )
 
-    async def _execute(
+    async def _execute(  # pylint: disable=too-many-return-statements  # one early return per refusal
         self,
         request: ExtractAudioRequest,
         operation_id: str,
@@ -191,34 +175,22 @@ class ExtractAudioService:
 
         try:
             with fail_after(request.execution.timeout_seconds) as deadline_scope:
-                async with self._source_resolver.lease(
-                    self._execution_context, request.source
-                ) as resolved:
+                async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                     resolved_for_error = resolved
                     source = self._source_identity(request, resolved)
-                    await self._report_progress(
-                        progress, 25, "Source verified."
-                    )
-                    discovered = await self._discoverer.discover(
-                        resolved.path, self._remaining_seconds(deadline_scope)
-                    )
+                    await self._report_progress(progress, 25, "Source verified.")
+                    discovered = await self._discoverer.discover(resolved.path, self._remaining_seconds(deadline_scope))
                     duration_ns = self._validate_discovered_media(discovered, request)
                     spans = self._piece_spans(duration_ns, request)
                     self._validate_servable_geometry(spans, request)
-                    await self._report_progress(
-                        progress, 40, "Media admitted."
-                    )
+                    await self._report_progress(progress, 40, "Media admitted.")
                     async with AsyncExitStack() as stack:
                         # One staged file per span the geometry admits. Nothing sits anywhere but a
                         # private staging file until the whole set is published in one transaction,
                         # which is what makes a failure leave no piece of a set behind.
                         staged = tuple(
                             [
-                                await stack.enter_async_context(
-                                    self._artifact_store.stage(
-                                        self._execution_context
-                                    )
-                                )
+                                await stack.enter_async_context(self._artifact_store.stage(self._execution_context))
                                 for _ in spans
                             ]
                         )
@@ -232,27 +204,19 @@ class ExtractAudioService:
                             )
                         )
                         extracted_for_error = extracted
-                        await self._report_progress(
-                            progress, 90, "Audio emitted."
-                        )
-                        publications = self._piece_publications(
-                            resolved, request, extracted
-                        )
+                        await self._report_progress(progress, 90, "Audio emitted.")
+                        publications = self._piece_publications(resolved, request, extracted)
                         # Both gates run **before** any byte is committed. The result's own validators
                         # would catch the same faults after `finalize_many`, where a ValidationError
                         # escapes untyped and leaves a published set that no result references.
-                        self._verify_the_measured_set(
-                            extracted, publications, len(staged), request
-                        )
+                        self._verify_the_measured_set(extracted, publications, len(staged), request)
                         data = self._data_block(request, publications)
                         stored_artifacts = await self._artifact_store.finalize_many(
                             self._execution_context,
                             tuple(
                                 ArtifactPublication(
                                     staged=staged[publication.output_index],
-                                    relative_path=PurePosixPath(
-                                        "audio", f"{publication.artifact_id}.wav"
-                                    ),
+                                    relative_path=PurePosixPath("audio", f"{publication.artifact_id}.wav"),
                                     origin=ArtifactOrigin(
                                         artifact_id=publication.artifact_id,
                                         media_type="audio/wav",
@@ -282,14 +246,14 @@ class ExtractAudioService:
                         data=data,
                         artifacts=artifacts,
                         execution=execution,
-                        pipeline=self._pipeline_lineage(
-                            extracted.gstreamer_version
-                        ),
+                        pipeline=self._pipeline_lineage(extracted.gstreamer_version),
                         metrics=ExtractAudioMetrics(
                             elapsed_ns=monotonic_ns() - started_ns,
-                            bus_outcome=extracted.bus_outcome,
-                            pipeline_final_state=extracted.pipeline_final_state,
+                            bus_outcome=cast(BusOutcome, extracted.bus_outcome),
+                            pipeline_final_state=cast(PipelineFinalState, extracted.pipeline_final_state),
                         ),
+                        warnings=[],
+                        error=None,
                     )
         except SourcePolicyError as error:
             return failed(OperationFailure.source_policy(error.code, str(error)))
@@ -339,9 +303,7 @@ class ExtractAudioService:
         return remaining_seconds
 
     @staticmethod
-    def _piece_spans(
-        source_duration_ns: int, request: ExtractAudioRequest
-    ) -> tuple[tuple[int, int], ...]:
+    def _piece_spans(source_duration_ns: int, request: ExtractAudioRequest) -> tuple[tuple[int, int], ...]:
         """Every span the requested geometry publishes, in source order.
 
         Pure arithmetic on the request and the discovered duration, so the shape of the answer is
@@ -351,11 +313,7 @@ class ExtractAudioService:
         from what it measured are one definition rather than three that must agree.
         """
         requested = request.options.source_range
-        start_ns, end_ns = (
-            (requested.start_ns, requested.end_ns)
-            if requested is not None
-            else (0, source_duration_ns)
-        )
+        start_ns, end_ns = (requested.start_ns, requested.end_ns) if requested is not None else (0, source_duration_ns)
         return audio_piece_spans(
             start_ns=start_ns,
             end_ns=end_ns,
@@ -376,9 +334,7 @@ class ExtractAudioService:
         return quantize_to_sample(request.options.piece_duration_ns)
 
     @staticmethod
-    def _validate_servable_geometry(
-        spans: tuple[tuple[int, int], ...], request: ExtractAudioRequest
-    ) -> None:
+    def _validate_servable_geometry(spans: tuple[tuple[int, int], ...], request: ExtractAudioRequest) -> None:
         """Refuse a set that one response cannot carry, before opening a pipeline.
 
         Permanently impossible rather than merely unbuilt, so the message names the smallest piece
@@ -427,9 +383,7 @@ class ExtractAudioService:
         return AudioPiecePlan(
             source_path=source_path,
             output_paths=output_paths,
-            requested_range=(
-                None if requested is None else (requested.start_ns, requested.end_ns)
-            ),
+            requested_range=(None if requested is None else (requested.start_ns, requested.end_ns)),
             source_duration_ns=source_duration_ns,
             piece_duration_ns=ExtractAudioService._applied_piece_duration_ns(request),
             overlap_ns=quantize_to_sample(request.options.overlap_ns or 0),
@@ -452,17 +406,13 @@ class ExtractAudioService:
             _PiecePublication(
                 output_index=piece.output_index,
                 artifact_id=ExtractAudioService._artifact_id(resolved, request, piece),
-                source_range=SourceTimeRange(
-                    start_ns=piece.actual_start_ns, end_ns=piece.actual_end_ns
-                ),
+                source_range=SourceTimeRange(start_ns=piece.actual_start_ns, end_ns=piece.actual_end_ns),
             )
             for piece in extracted.pieces
         )
 
     @staticmethod
-    def _measurement_refused(
-        extracted: AudioExtraction | None, message: str
-    ) -> AudioExtractionError:
+    def _measurement_refused(extracted: AudioExtraction | None, message: str) -> AudioExtractionError:
         """A refusal decided from what a run measured, carrying that run's own diagnostics.
 
         The pipeline has reached its terminal state by the time the service can compare the set
@@ -473,12 +423,8 @@ class ExtractAudioService:
             "UNSUPPORTED_MEDIA",
             message,
             bus_outcome=None if extracted is None else extracted.bus_outcome,
-            pipeline_final_state=(
-                None if extracted is None else extracted.pipeline_final_state
-            ),
-            gstreamer_version=(
-                None if extracted is None else extracted.gstreamer_version
-            ),
+            pipeline_final_state=(None if extracted is None else extracted.pipeline_final_state),
+            gstreamer_version=(None if extracted is None else extracted.gstreamer_version),
         )
 
     @staticmethod
@@ -507,17 +453,14 @@ class ExtractAudioService:
                 "The selected audio stream produced no audio for the requested range.",
             )
         indexes = [publication.output_index for publication in publications]
-        if len(set(indexes)) != len(indexes) or not all(
-            0 <= index < staged_count for index in indexes
-        ):
+        if len(set(indexes)) != len(indexes) or not all(0 <= index < staged_count for index in indexes):
             raise ExtractAudioService._measurement_refused(
                 extracted,
                 f"The extraction reported pieces at output indexes {indexes}, which do not each "
                 f"name one of the {staged_count} staged outputs.",
             )
         measured = tuple(
-            (publication.source_range.start_ns, publication.source_range.end_ns)
-            for publication in publications
+            (publication.source_range.start_ns, publication.source_range.end_ns) for publication in publications
         )
         promised = audio_piece_spans(
             start_ns=measured[0][0],
@@ -525,9 +468,7 @@ class ExtractAudioService:
             piece_duration_ns=ExtractAudioService._applied_piece_duration_ns(request),
             overlap_ns=quantize_to_sample(request.options.overlap_ns or 0),
         )
-        for index, (measured_span, promised_span) in enumerate(
-            zip_longest(measured, promised)
-        ):
+        for index, (measured_span, promised_span) in enumerate(zip_longest(measured, promised)):
             if measured_span != promised_span:
                 raise ExtractAudioService._measurement_refused(
                     extracted,
@@ -536,9 +477,7 @@ class ExtractAudioService:
                 )
 
     @staticmethod
-    def _data_block(
-        request: ExtractAudioRequest, publications: tuple[_PiecePublication, ...]
-    ) -> ExtractAudioData:
+    def _data_block(request: ExtractAudioRequest, publications: tuple[_PiecePublication, ...]) -> ExtractAudioData:
         """The geometry of the set, read off the measured pieces before any of them is published.
 
         `piece_count` is how many pieces exist rather than how many were planned, and
@@ -559,9 +498,7 @@ class ExtractAudioService:
             requested_piece_duration_ns=request.options.piece_duration_ns,
             # With no length named, the one piece published *is* the whole range, so its own measured
             # span is the applied length.
-            piece_duration_ns=(
-                covered.end_ns - covered.start_ns if applied is None else applied
-            ),
+            piece_duration_ns=(covered.end_ns - covered.start_ns if applied is None else applied),
             overlap_ns=quantize_to_sample(request.options.overlap_ns or 0),
             requested_source_range=request.options.source_range,
             actual_source_range=covered,
@@ -571,9 +508,7 @@ class ExtractAudioService:
     def _request_hash(request: ExtractAudioRequest) -> str:
         payload = request.model_dump(mode="json")
         payload.pop("idempotency_key")
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -586,9 +521,7 @@ class ExtractAudioService:
             await reporter(progress, 100, message)
 
     @staticmethod
-    def _validate_discovered_media(
-        discovered: DiscoveredMedia, request: ExtractAudioRequest
-    ) -> int:
+    def _validate_discovered_media(discovered: DiscoveredMedia, request: ExtractAudioRequest) -> int:
         """Admit the source, and return the duration the geometry is then planned against.
 
         The admitted duration comes back rather than being read again downstream, for the reason
@@ -596,7 +529,7 @@ class ExtractAudioService:
         here, and returning the figure is what stops a second reader having to re-decide what an
         absent one means.
         """
-        if (
+        if (  # pylint: disable=too-many-boolean-expressions  # the admitted envelope, one clause per field
             not discovered.seekable
             or discovered.duration_ns is None
             or not discovered.video_streams
@@ -658,15 +591,9 @@ class ExtractAudioService:
             "stream_index": request.options.stream_index,
             "piece_index": piece.output_index,
             "requested_start_ns": (
-                None
-                if request.options.source_range is None
-                else request.options.source_range.start_ns
+                None if request.options.source_range is None else request.options.source_range.start_ns
             ),
-            "requested_end_ns": (
-                None
-                if request.options.source_range is None
-                else request.options.source_range.end_ns
-            ),
+            "requested_end_ns": (None if request.options.source_range is None else request.options.source_range.end_ns),
             "actual_start_ns": piece.actual_start_ns,
             "actual_end_ns": piece.actual_end_ns,
         }
@@ -674,9 +601,7 @@ class ExtractAudioService:
         return sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _source_identity(
-        request: ExtractAudioRequest, resolved: ResolvedSource
-    ) -> SourceIdentity:
+    def _source_identity(request: ExtractAudioRequest, resolved: ResolvedSource) -> SourceIdentity:
         return SourceIdentity(
             uri=request.source.uri,
             source_id=resolved.source_id,
@@ -722,8 +647,9 @@ class ExtractAudioService:
             ),
             metrics=ExtractAudioMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState | None, failure.pipeline_final_state),
             ),
+            warnings=[],
             error=failure.structured_error,
         )

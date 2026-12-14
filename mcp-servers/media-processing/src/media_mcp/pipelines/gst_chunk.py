@@ -226,8 +226,7 @@ class ChunkLedger:
 
         decode_ns = unit.pts_ns if unit.dts_ns is None else unit.dts_ns
         if self._previous_decode_ns is not None and (
-            unit.discontinuity
-            or (decode_ns is not None and decode_ns <= self._previous_decode_ns)
+            unit.discontinuity or (decode_ns is not None and decode_ns <= self._previous_decode_ns)
         ):
             group.discontinuous = True
         if decode_ns is not None:
@@ -245,14 +244,9 @@ class ChunkLedger:
             tally = tallies[index]
             tally.frame_count += group.frame_count
             tally.discontinuous = tally.discontinuous or group.discontinuous
-            if group.end_ns is not None and (
-                tally.end_ns is None or group.end_ns > tally.end_ns
-            ):
+            if group.end_ns is not None and (tally.end_ns is None or group.end_ns > tally.end_ns):
                 tally.end_ns = group.end_ns
-        return tuple(
-            self._chunk(index, start_ns, tallies[index])
-            for index, start_ns in enumerate(starts_ns)
-        )
+        return tuple(self._chunk(index, start_ns, tallies[index]) for index, start_ns in enumerate(starts_ns))
 
     @staticmethod
     def _fragment_of(starts_ns: list[int], group_start_ns: int) -> int | None:
@@ -306,7 +300,7 @@ class _ChunkWriter:
         self._gst: Any = None
         self.ledger = ChunkLedger(fragment_limit=len(plan.output_paths))
 
-    def configure(self, gst: Any, elements: dict[str, Any]) -> None:
+    def configure(self, gst: Any, elements: dict[str, Any]) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         elements["source"].set_property("location", str(self._plan.source_path))
         sink = elements["sink"]
         # Both of these, or there is no split: a threshold to cut at, and a destination per
@@ -315,18 +309,12 @@ class _ChunkWriter:
         sink.set_property("max-size-time", self._plan.requested_chunk_duration_ns)
         sink.set_property("muxer-factory", MUXER_FACTORY)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
         self._gst = gst
         sink = elements["sink"]
-        lifecycle.track_handler(
-            sink, sink.connect("format-location-full", self._open_fragment)
-        )
+        lifecycle.track_handler(sink, sink.connect("format-location-full", self._open_fragment))
         parse_pad = elements["parse"].get_static_pad("src")
-        lifecycle.track_probe(
-            parse_pad, parse_pad.add_probe(gst.PadProbeType.BUFFER, self._observe)
-        )
+        lifecycle.track_probe(parse_pad, parse_pad.add_probe(gst.PadProbeType.BUFFER, self._observe))
 
     def _open_fragment(self, _sink: Any, fragment_id: int, sample: Any) -> str | None:
         """Where fragment `fragment_id` is written, and where it starts.
@@ -353,7 +341,7 @@ class _ChunkWriter:
             self.ledger.observe(access_unit(gst, buffer))
         return gst.PadProbeReturn.OK
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Never. This graph ends in a muxer, and a seek there corrupts every fragment."""
 
         return None
@@ -361,7 +349,7 @@ class _ChunkWriter:
     def reset(self) -> None:
         self.ledger.reset()
 
-    def consume(self, slice_ns: int) -> Consumption:
+    def consume(self, slice_ns: int) -> Consumption:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Nothing to take: the observations above already ran on the streaming thread."""
 
         return READ_THE_BUS
@@ -390,9 +378,7 @@ class _ChunkWriter:
         chunks = self.ledger.chunks()
         for chunk in chunks:
             if chunk.frame_count == 0 or chunk.end_ns <= chunk.start_ns:
-                raise VideoChunkingError(
-                    "MEDIA_CORRUPT", "A chunk was written with no measurable content."
-                )
+                raise VideoChunkingError("MEDIA_CORRUPT", "A chunk was written with no measurable content.")
         for earlier, later in zip(chunks, chunks[1:]):
             if earlier.end_ns != later.start_ns:
                 raise VideoChunkingError(
@@ -453,18 +439,17 @@ class GstVideoChunker:
         lifecycle_observer: Callable[[str], None] | None = None,
         clock: Callable[[], int] = monotonic_ns,
     ) -> None:
-        self._runner = GraphRunner(
-            _CHUNK_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
+        self._runner = GraphRunner(_CHUNK_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
 
     async def chunk(self, plan: ChunkPlan) -> VideoChunking:
         interruptions: list[VideoChunkingCancelled] = []
         return await run_native(self._chunk_sync, plan, interruptions=interruptions)
 
-    def _chunk_sync(
-        self, plan: ChunkPlan, interruptions: list[VideoChunkingCancelled]
-    ) -> VideoChunking:
+    def _chunk_sync(self, plan: ChunkPlan, interruptions: list[VideoChunkingCancelled]) -> VideoChunking:
         initialize_gst()
+        # Imported here, on the native thread and after initialize_gst(); each gi.require_version must
+        # precede the module it versions.
+        # pylint: disable=import-outside-toplevel
         import gi
 
         gi.require_version("Gst", "1.0")
