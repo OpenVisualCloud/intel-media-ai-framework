@@ -34,6 +34,13 @@ declare -A YQ_SHA256=(
   [x86_64]=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
   [aarch64]=8c12fcc10e14774ca6624cc282f092a526568b036fe1192258c3aecbad56d063
 )
+# docker-compose for the installer's option tests, which render the toolkit services installation.sh deploys. Pinned
+# here so the test does not depend on the Compose plugin a host or CI runner happens to have (or lack).
+COMPOSE_VERSION=5.1.0
+declare -A COMPOSE_SHA256=(
+  [x86_64]=5633cb21e06a7c88c7ca48a9334d3d0f7f892e9605ae9e9a45f9a095d4ffceb8
+  [aarch64]=da671ae15b4d7c68c38b572a2e9ceba89f09657d2682c2d2e34ad6db828e7442
+)
 TRIVY_VERSION=0.76.2
 declare -A TRIVY_SHA256=(
   [x86_64]=bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
@@ -344,6 +351,28 @@ ensure_yq() {
   log "installed yq $YQ_VERSION"
 }
 
+compose_digest() { digest "$COMPOSE_VERSION"; }
+
+compose_ready() {
+  [ -x "$BIN_DIR/docker-compose" ] && stamp_matches docker-compose "$(compose_digest)"
+}
+
+ensure_compose() {
+  local arch work want
+  want=$(compose_digest)
+  if compose_ready; then
+    return 0
+  fi
+  arch=$(machine_arch)
+  work=$(fetch_verified "https://github.com/docker/compose/releases/download/v$COMPOSE_VERSION/docker-compose-linux-$arch" \
+    "${COMPOSE_SHA256[$arch]}")
+  mkdir -p "$BIN_DIR"
+  install -m 0755 "$work/download" "$BIN_DIR/docker-compose"
+  rm -rf "$work"
+  stamp_write docker-compose "$want"
+  log "installed docker-compose $COMPOSE_VERSION"
+}
+
 # nodejs_wheel's bin/npm launcher is broken as shipped, so npm runs through npm-cli.js.
 tools_npm() { tools_node "$(tools_node_dir)/lib/node_modules/npm/bin/npm-cli.js" "$@"; }
 
@@ -488,6 +517,8 @@ test_envs_ready() {
   local project
   resolve_uv || return 1
   yq_ready || return 1
+  compose_ready || return 1
+  trivy_ready || return 1
   for project in "$@"; do
     project_env_ready "$project" || return 1
   done
@@ -500,9 +531,11 @@ ensure_test_envs() {
     ensure_project_env "$project"
   done
   ensure_yq
+  ensure_compose
+  ensure_trivy   # the installer test checks the rendered toolkit services against the Compose policy
 }
 
-# Ensures uv, yq and the listed project environments exist and match their stamps.
+# Ensures uv, yq, docker-compose, trivy and the listed project environments exist and match their stamps.
 # Lock-free when already up to date; acquires a scoped lock only if installation is needed.
 deploy_test_envs() {
   if ! test_envs_ready "$@"; then

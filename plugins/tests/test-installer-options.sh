@@ -4,7 +4,8 @@
 #
 # Runs on a scratch copy of the pinned toolkit (TK_REF) with plugins/enterprise-agentic-toolkit.patch applied, taken
 # from IMF_TOOLKIT (default: the installer's clone, enterprise-agent-toolkit/) or cloned when there is none.
-# Needs bash, git, yq v4, the docker CLI (no daemon) and trivy (.tools/bin); nothing deployed.
+# Needs bash, git and yq v4, plus docker-compose and trivy in .tools/bin (./check.sh --test installs them); nothing
+# deployed.
 #
 # Usage: test-installer-options.sh
 set -euo pipefail
@@ -131,7 +132,7 @@ rendered=$scratch/rendered
 mkdir -p "$rendered"
 cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
 render() {
-  (cd "$TK/docker" && docker compose -f docker-compose.yml -f docker-compose.vllm.yml -f docker-compose.florence2.yml \
+  (cd "$TK/docker" && "$ROOT/.tools/bin/docker-compose" -f docker-compose.yml -f docker-compose.vllm.yml -f docker-compose.florence2.yml \
     config "${deployed[@]}" 2>&1 >"$rendered/compose.yaml" | grep -v 'level=warning') || true
   yq '.services | keys | .[]' "$rendered/compose.yaml" | sort
 }
