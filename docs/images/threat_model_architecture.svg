@@ -203,10 +203,10 @@
 <text x="1693" y="745.5" class="nd" text-anchor="middle">:6379</text>
 <rect x="1172" y="858" width="384" height="132" rx="6" class="comp"/>
 <text x="1364" y="918.5" class="nt" text-anchor="middle">vLLM CPU Servers</text>
-<text x="1364" y="943.5" class="nd" text-anchor="middle">:2080-2088</text>
+<text x="1364" y="943.5" class="nd" text-anchor="middle">model-net only</text>
 <rect x="1588" y="858" width="210" height="132" rx="6" class="comp"/>
 <text x="1693" y="918.5" class="nt" text-anchor="middle">Florence-2</text>
-<text x="1693" y="943.5" class="nd" text-anchor="middle">:2089</text>
+<text x="1693" y="943.5" class="nd" text-anchor="middle">model-net only</text>
 <path d="M176,96 L1686,96 L1686,158" class="flow" marker-end="url(#ab)"/>
 <path d="M1233,96 L1233,158" class="flow" marker-end="url(#ab)"/>
 <path d="M1465,96 L1465,158" class="flow" marker-end="url(#ab)"/>

@@ -10,7 +10,7 @@ import json
 import re
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
@@ -70,6 +70,27 @@ class DockerApi:
     def restart(self, ref: str) -> None:
         with self._client(300.0) as client:
             client.post(f"/containers/{quote(ref)}/restart", params={"t": 30}).raise_for_status()
+
+    def pull(self, image: str) -> None:
+        with self._client(600.0) as client:
+            client.post("/images/create", params={"fromImage": image}).raise_for_status()
+
+    def create(self, name: str, body: Mapping[str, Any]) -> str:
+        with self._client() as client:
+            response = client.post("/containers/create", params={"name": name}, json=dict(body))
+            return str(response.raise_for_status().json()["Id"])
+
+    def connect(self, network: str, ref: str) -> None:
+        with self._client() as client:
+            client.post(f"/networks/{quote(network)}/connect", json={"Container": ref}).raise_for_status()
+
+    def start(self, ref: str) -> None:
+        with self._client() as client:
+            client.post(f"/containers/{quote(ref)}/start").raise_for_status()
+
+    def remove(self, ref: str) -> None:
+        with self._client() as client:
+            client.delete(f"/containers/{quote(ref)}", params={"force": 1}).raise_for_status()
 
 
 @dataclass(frozen=True)
@@ -132,6 +153,59 @@ def published_url(doc: Mapping[str, Any], port: str, path: str = "") -> str | No
         if host_port := next((str(b["HostPort"]) for b in ports.get(key) or [] if b.get("HostPort")), None):
             return f"http://127.0.0.1:{host_port}{path}"
     return None
+
+
+RELAY_LABEL = "maif.bench.relay"
+
+
+class Relays:
+    """Loopback ports for the engines that publish none. An engine on internal networks only (the model servers
+    on model-net) has no published port, so the benchmark's requests and /metrics scrapes go through a relay: a
+    socat container on the engine's network and Docker's default bridge, published on 127.0.0.1 for the run and
+    removed at its end. The engine itself, and its network, are left as they are. For the length of the run, a
+    container on the default bridge could reach the engine through its relay; installation.sh puts none there."""
+
+    def __init__(self, docker: DockerApi) -> None:
+        self.docker = docker
+        self.started: list[str] = []
+        for stale in docker.containers(RELAY_LABEL):  # left by a run that did not finish
+            docker.remove(str(stale["Id"]))
+
+    def close(self) -> None:
+        for ref in self.started:
+            self.docker.remove(ref)
+
+    def attach(self, found: tuple[Container, ...], docs: Mapping[str, Mapping[str, Any]]) -> tuple[Container, ...]:
+        """``found``, with each engine that has a metrics path but no published URL pointed at its relay."""
+        return tuple(self._relayed(c, docs[c.name]) if self._needs_relay(c) else c for c in found)
+
+    @staticmethod
+    def _needs_relay(c: Container) -> bool:
+        return not c.metrics_url and service_role(c.project, c.service)[1] is not None
+
+    def _relayed(self, c: Container, doc: Mapping[str, Any]) -> Container:
+        port, image = load_contracts()["engine_port"], load_contracts()["relay_image"]
+        target = port.split("/")[0]
+        if not self.started:
+            self.docker.pull(image)
+        ref = self.docker.create(f"imf-bench-relay-{c.name}", {
+            "Image": image,
+            "User": "65534:65534",
+            "Cmd": [f"tcp-listen:{target},fork,reuseaddr", f"tcp:{c.name}:{target}"],
+            "Labels": {RELAY_LABEL: c.name},
+            "ExposedPorts": {port: {}},
+            "HostConfig": {
+                "NetworkMode": sorted((doc.get("NetworkSettings") or {}).get("Networks") or {})[0],
+                "PortBindings": {port: [{"HostIp": "127.0.0.1", "HostPort": ""}]},
+                "CapDrop": ["ALL"], "SecurityOpt": ["no-new-privileges:true"], "ReadonlyRootfs": True,
+                "PidsLimit": 256, "Memory": 64 * 2**20,
+            },
+        })  # fmt: skip
+        self.started.append(ref)
+        self.docker.connect("bridge", ref)  # a network that is not internal, so Docker publishes the port
+        self.docker.start(ref)
+        metrics = service_role(c.project, c.service)[1]
+        return replace(c, metrics_url=published_url(self.docker.inspect(ref), port, metrics or ""))
 
 
 def effective_cpuset(roots: Roots, cgroup: str) -> tuple[int, ...]:

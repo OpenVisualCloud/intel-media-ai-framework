@@ -8,7 +8,7 @@ TK_URL=https://github.com/intel/enterprise-agent-toolkit.git
 TK_REF=aca53c2
 # One or more models per category (5 to 10 in all); the first option (throughput-oriented) is the default, and the
 # first picked in a category is the one the MCP servers use by default (a caller may choose another ASR or VLM pick).
-# vLLM models serve on 2080-2088 in this order; Florence (not vLLM) on 2089.
+# The model servers publish no port: they are reached through LiteLLM.
 CATS=(Reasoning Embedding Reranker ASR VLM)
 OPTS=("RedHatAI/Qwen3.5-9B-quantized.w8a8 Qwen/Qwen3-30B-A3B"
       "BAAI/bge-m3"
@@ -294,7 +294,7 @@ pg_check_passwords() {
 # By name, so an install from any checkout goes: the container names are fixed, and the volume and network names
 # come from the Compose project names, which do not depend on the checkout.
 UNINSTALL_CONTAINERS='^(agentic-|mcp-servers-|imf-)'
-UNINSTALL_NETWORKS="docker_agentic-net mcp-servers_mcp-net"
+UNINSTALL_NETWORKS="docker_agentic-net docker_db-net docker_db-host docker_model-net mcp-servers_mcp-net"
 DATA_VOLUMES="docker_postgres-data docker_redis-data docker_flowise-data docker_clickhouse-data docker_minio-data
               mcp-servers_pgvector-data imf-langflow_langflow-data imf-pgadmin_pgadmin-data"
 MODEL_VOLUMES='^docker_(vllm-models|vllm-model-cache-.+|florence2-model-cache)$'
@@ -644,10 +644,13 @@ mem_free=$(($(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo) + $(en
 disk_free=$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" 2>/dev/null | tail -1 | tr -dc 0-9) || true
 resource_check "$mem_free" "$disk_free"
 
-# Download on the host (faster than inside the containers); step 5 binds each model's cache volume to its directory.
+# Download on the host: the model servers have no route out (model-net is internal). Step 5 binds each model's cache
+# volume to its directory, Florence-2's included.
 dl_token=$HF_TOKEN; cfg_written && dl_token=$(cfgval hugging_face_token)
+FLORENCE_ID=$(yq '.services["florence2-base"].environment.MODEL_ID' "$ROOT/plugins/florence2/docker-compose.florence2.yml")
+dl_models=$MODELS; [[ $FLORENCE == no ]] || dl_models+=,$FLORENCE_ID
 # Total size from the Hub, speed from a 10 s single-connection sample (hf_transfer is usually faster).
-HF_TOKEN=$dl_token IMF_DL_MODELS=$MODELS uv run -q --no-project --with 'huggingface_hub<1' python - <<'PY' || warn "could not estimate the download time"
+HF_TOKEN=$dl_token IMF_DL_MODELS=$dl_models uv run -q --no-project --with 'huggingface_hub<1' python - <<'PY' || warn "could not estimate the download time"
 import os, time
 from huggingface_hub import HfApi, hf_hub_url
 from huggingface_hub.utils import build_hf_headers, get_session
@@ -670,7 +673,7 @@ eta = total / speed
 print(f"  models total {total / 1e9:.1f} GB at about {speed / 1e6:.1f} MB/s: "
       f"about {int(eta // 3600)} h {int(eta % 3600 // 60)} min if nothing is cached yet")
 PY
-for m in ${MODELS//,/ }; do
+for m in ${dl_models//,/ }; do
   dir=$HF_CACHE_ROOT/${m//\//--}
   mkdir -p "$dir"
   say "downloading $m to $dir"
@@ -710,21 +713,17 @@ vllm=(); for m in "${models[@]}"; do vllm+=("$(vllm_name "$m")"); done
 for n in $(docker ps -a --format '{{.Names}}' | grep '^agentic-vllm-' || true); do
   [[ " ${vllm[*]} " == *" $n "* ]] || { docker rm -f "$n" >/dev/null && say "removed stale $n"; }
 done
-# deploy.sh never recreates a running container (--no-recreate): remove those whose port, cache volume or CPUs changed.
-port_is() { [[ $(docker port "$1" 8000/tcp 2>/dev/null | head -1) == *":$2" ]]; }
+# deploy.sh never recreates a running container (--no-recreate): remove those whose cache volume or CPUs changed.
 for i in "${!vllm[@]}"; do
   n=${vllm[i]}
   docker inspect "$n" >/dev/null 2>&1 || continue
   mounts=" $(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$n")"
   bind=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$n" | sed -n 's/^VLLM_CPU_OMP_THREADS_BIND=//p')
-  port_is "$n" $((2080 + i)) && [[ $mounts == *" docker_vllm-model-cache-${n#agentic-vllm-} "* ]] &&
+  [[ $mounts == *" docker_vllm-model-cache-${n#agentic-vllm-} "* ]] &&
     [[ $bind == "$(yq ".models[\"${models[i]}\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$TK/docker/model-configs.yaml")" ]] &&
     continue
-  docker rm -f "$n" >/dev/null && say "removed $n to recreate it (port, cache or CPUs changed)"
+  docker rm -f "$n" >/dev/null && say "removed $n to recreate it (cache or CPUs changed)"
 done
-if docker inspect agentic-florence2-base >/dev/null 2>&1 && ! port_is agentic-florence2-base 2089; then
-  docker rm -f agentic-florence2-base >/dev/null && say "removed agentic-florence2-base to recreate it on port 2089"
-fi
 # Caches were named by list position before the toolkit patch named them by model.
 old_caches=$(docker volume ls -q | grep -E '^docker_vllm-model-cache-[0-9]+$' | paste -sd' ' || true)
 [[ -z $old_caches ]] || warn "Old model caches are no longer used (each model has its own now). To free the disk: docker volume rm $old_caches"
@@ -732,12 +731,13 @@ for n in agentic-langfuse-web agentic-langfuse-worker agentic-clickhouse agentic
   docker inspect "$n" >/dev/null 2>&1 || continue
   docker rm -f "$n" >/dev/null && say "removed $n (observability is off; volumes kept)"
 done
-# Bind the vLLM model caches to the host downloads; an existing cache volume is kept as it is.
-for i in "${!vllm[@]}"; do
-  vol=docker_vllm-model-cache-${vllm[i]#agentic-vllm-}
-  docker volume inspect "$vol" >/dev/null 2>&1 ||
-    docker volume create --driver local --opt type=none --opt o=bind --opt device="$HF_CACHE_ROOT/${models[i]//\//--}" "$vol" >/dev/null
-done
+# Bind the model caches to the host downloads; an existing cache volume is kept as it is.
+bind_cache() {
+  docker volume inspect "$1" >/dev/null 2>&1 ||
+    docker volume create --driver local --opt type=none --opt o=bind --opt device="$HF_CACHE_ROOT/${2//\//--}" "$1" >/dev/null
+}
+for i in "${!vllm[@]}"; do bind_cache "docker_vllm-model-cache-${vllm[i]#agentic-vllm-}" "${models[i]}"; done
+[[ $FLORENCE == no ]] || bind_cache docker_florence2-model-cache "$FLORENCE_ID"
 read -r IMF_UID IMF_GID < <(container_uid_gid)
 export IMF_UID IMF_GID   # deploy.sh starts the containers too, before its .env has them
 (cd "$TK/docker" && bash deploy.sh --skip-confirmation)
@@ -1166,9 +1166,8 @@ $( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173      
   MCP curation    http://127.0.0.1:$CURATION_PORT/mcp
 $( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860      (user admin, password: LANGFLOW_SUPERUSER_PASSWORD in $ROOT/ui/langflow/.env)" )
 $( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (user admin@example.com, password: PGADMIN_PASSWORD in $ROOT/ui/pgadmin/.env; server agentic-postgres pre-registered)" )
-$(p=2080; for i in 0 1 2 3 4; do for m in ${sel[i]}; do
-  if [[ $m == microsoft/Florence-2-base ]]; then q=2089; else q=$((p++)); fi
-  printf '  %-15s %s (port %s)\n' "${CATS[i]}" "$m" "$q"; done; done)
+$(for i in 0 1 2 3 4; do for m in ${sel[i]}; do printf '  %-15s %s\n' "${CATS[i]}" "$m"; done; done)
+  (served through LiteLLM; the model servers publish no port)
 
   Keys (not printed): LiteLLM master key in $TK/docker/.env (LITELLM_MASTER_KEY),
   copied to $MCP/.env and $CP/.env. HF token in $TK/docker/config.cfg.

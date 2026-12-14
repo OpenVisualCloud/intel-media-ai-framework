@@ -257,7 +257,7 @@ It removes the install from whichever checkout made it. Docker resources are mat
 
 - **Containers:** every `agentic-*` (LiteLLM, the vLLM engines, Florence-2, Postgres, Redis), `mcp-servers-*` and
   `imf-*` (control plane, demo UI, Langflow, pgAdmin) container, with the anonymous volumes they own.
-- **Networks:** `docker_agentic-net` and `mcp-servers_mcp-net`.
+- **Networks:** `docker_agentic-net`, `docker_db-net`, `docker_db-host`, `docker_model-net` and `mcp-servers_mcp-net`.
 - **Data volumes:** the databases and the search index (`docker_postgres-data`, `docker_redis-data`,
   `mcp-servers_pgvector-data`), Langflow's flows (`imf-langflow_langflow-data`), pgAdmin's settings
   (`imf-pgadmin_pgadmin-data`) and the toolkit's unused `docker_flowise-data`, `docker_clickhouse-data` and

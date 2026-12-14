@@ -27,33 +27,26 @@ services:
     image: agentic-florence2-base:local
     container_name: agentic-florence2-base
     hostname: agentic-florence2-base
-    user: "5000:5000"  # the image's florence2 user
+    # The host user, to read the model cache installation.sh downloads on the host and binds to the volume.
+    user: "${IMF_UID:-5000}:${IMF_GID:-5000}"
     tmpfs:
       - /tmp:size=256m,noexec,nosuid,nodev
     environment:
       HOME: /tmp
       XDG_CACHE_HOME: /tmp/.cache
       MODEL_ID: florence-community/Florence-2-base
+      # No route out on model-net: the weights come from that cache.
+      HF_HUB_OFFLINE: "1"
       # Intel Media AI Framework: installation.sh puts in the VLM's CPUs (plugins/engine-cpus.sh), or drops the line.
       # The server runs a worker per 4 of them, at most one per 2 GB of the memory limit or of half the memory the host has free at start (plugins/florence2/pool.py).
       FLORENCE_CPUS: "@IMF_CPUS_VLM@"
-      HF_TOKEN: ${HF_TOKEN}
-      HTTP_PROXY: ${HTTP_PROXY}
-      HTTPS_PROXY: ${HTTPS_PROXY}
-      http_proxy: ${HTTP_PROXY}
-      https_proxy: ${HTTPS_PROXY}
-      NO_PROXY: ${NO_PROXY}
-      no_proxy: ${NO_PROXY}
-    ports:
-      # Intel Media AI Framework: vLLM models take 2080-2088 (up to 9 picked); Florence comes after them.
-      # Loopback only: it has no authentication, and LiteLLM reaches it by name on agentic-net.
-      - "127.0.0.1:2089:8000"
+    # No ports: it has no authentication, and LiteLLM reaches it by name on model-net.
     volumes:
       - florence2-model-cache:/cache/huggingface
     mem_limit: 32g
     restart: unless-stopped
     networks:
-      - agentic-net
+      - model-net
     healthcheck:
       # Intel Media AI Framework: python:3.11-slim has no curl.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
@@ -63,8 +56,9 @@ services:
       start_period: 300s
 
 networks:
-  agentic-net:
-    name: docker_agentic-net
+  model-net:
+    name: docker_model-net
+    internal: true
 
 volumes:
   florence2-model-cache:

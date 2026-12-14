@@ -1,7 +1,8 @@
 # Intel Media AI Framework wiring, loaded automatically by `docker compose` and up.sh in this folder. installation.sh needs it:
 # the search index lives in the Enterprise Agent Toolkit's Postgres (agentic-postgres, database agentdb)
-# instead of the bundled pgvector-db, and both servers join the toolkit's network to reach LiteLLM by name.
-# It needs the toolkit running (network docker_agentic-net) and Compose >= 2.24.4.
+# instead of the bundled pgvector-db, reached on the toolkit's internal database network (docker_db-net), which
+# media-processing does not join; every server joins the toolkit's network (docker_agentic-net) to reach LiteLLM.
+# It needs the toolkit running (both networks) and Compose >= 2.24.4.
 # To run these servers standalone, with the bundled pgvector-db: docker compose -f docker-compose.yaml ...
 services:
   pgvector-db:
@@ -21,7 +22,7 @@ services:
       - ${POSTGRES_USER}
       - -d
       - ${POSTGRES_DB}
-    networks: [mcp-net, agentic-net]
+    networks: [mcp-net, db-net]
 
   video-curation-search:
     restart: unless-stopped
@@ -30,7 +31,7 @@ services:
     depends_on: !override
       video-curation-search-schema:
         condition: service_completed_successfully
-    networks: [mcp-net, agentic-net]
+    networks: [mcp-net, db-net, agentic-net]
 
   media-processing:
     restart: unless-stopped
@@ -45,9 +46,12 @@ services:
         condition: service_healthy
       media-processing:
         condition: service_healthy
-    networks: [mcp-net, agentic-net]
+    networks: [mcp-net, db-net, agentic-net]
 
 networks:
   agentic-net:
     name: docker_agentic-net
+    external: true
+  db-net:
+    name: docker_db-net
     external: true

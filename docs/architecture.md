@@ -71,13 +71,13 @@ A core design principle is **decoupling between MCP services**:
 | Component | Role | Endpoint / Port | Network |
 |---|---|---|---|
 | `media-processing` | 13 MCP tools for probing, sampling, clipping, chunking, object detection, tracking, OCR, captioning, and transcription (with GStreamer/MP4/WAV media parsers) | `127.0.0.1:8765` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
-| `media-curation` | 4 MCP tools for asynchronous end-to-end video curation jobs | `127.0.0.1:8766` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
-| `video-curation-search` | 7 MCP tools for hybrid search, evidence retrieval, indexing, re-indexing, deletion, and text embeddings | `127.0.0.1:8000` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
-| `agentic-postgres` | PostgreSQL 16 + `pgvector` hosting `agentdb` (search index, persisted model output, and `curation` job schema) and `litellm` | `127.0.0.1:5432` | `agentic-net` |
-| `agentic-litellm` | OpenAI-compatible model gateway routing chat, embeddings, reranking, transcription, and vision requests; admin UI at `/ui` | `127.0.0.1:4000` | `agentic-net` |
-| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and optional VLM) | `127.0.0.1:2080-2088` | `agentic-net` |
-| `agentic-florence2-base` | Default lightweight vision-language model server | `127.0.0.1:2089` | `agentic-net` |
-| `agentic-redis` | Redis Stack routing cache for LiteLLM | Not published | `agentic-net` |
+| `media-curation` | 4 MCP tools for asynchronous end-to-end video curation jobs | `127.0.0.1:8766` (`/mcp`, `/health`) | `mcp-net`, `db-net`, `agentic-net` |
+| `video-curation-search` | 7 MCP tools for hybrid search, evidence retrieval, indexing, re-indexing, deletion, and text embeddings | `127.0.0.1:8000` (`/mcp`, `/health`) | `mcp-net`, `db-net`, `agentic-net` |
+| `agentic-postgres` | PostgreSQL 16 + `pgvector` hosting `agentdb` (search index, persisted model output, and `curation` job schema) and `litellm` | `127.0.0.1:5432` | `db-net` (`internal`), `db-host` |
+| `agentic-litellm` | OpenAI-compatible model gateway routing chat, embeddings, reranking, transcription, and vision requests; admin UI at `/ui` | `127.0.0.1:4000` | `agentic-net`, `db-net`, `model-net` |
+| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and optional VLM) | Not published (through LiteLLM) | `model-net` (`internal`) |
+| `agentic-florence2-base` | Default lightweight vision-language model server | Not published (through LiteLLM) | `model-net` (`internal`) |
+| `agentic-redis` | Redis Stack routing cache for LiteLLM | Not published | `db-net` (`internal`) |
 | Control Plane | Read-only platform status dashboard and service launcher | `127.0.0.1:8080` | `agentic-net` |
 | Langflow | Visual agent-flow builder and runtime calling LiteLLM and the MCP servers | `127.0.0.1:7860` | `agentic-net` |
 | Demo UI | Chat front end for the default Langflow flow; reads frames from PostgreSQL, media from the workspace, and models from LiteLLM | `127.0.0.1:5173` | `agentic-net` |
@@ -149,11 +149,11 @@ All model inference flows through LiteLLM (`:4000`), which routes requests by mo
 
 | Category | Default model | Alternative | Backend |
 |---|---|---|---|
-| Reasoning | `RedHatAI/Qwen3.5-9B-quantized.w8a8` | `Qwen/Qwen3-30B-A3B` (quality) | vLLM CPU (`:2080+`) |
-| Embedding | `BAAI/bge-m3` | none | vLLM CPU (`:2080+`) |
-| Reranker | `BAAI/bge-reranker-base` | `BAAI/bge-reranker-v2-m3` (quality) | vLLM CPU (`:2080+`) |
-| Speech (ASR) | `openai/whisper-small` | `openai/whisper-large-v3-turbo` (throughput), `openai/whisper-large-v3` (quality) | vLLM CPU (`:2080+`) |
-| Vision (VLM) | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` (quality) | Florence-2 (`:2089`) / vLLM CPU |
+| Reasoning | `RedHatAI/Qwen3.5-9B-quantized.w8a8` | `Qwen/Qwen3-30B-A3B` (quality) | vLLM CPU |
+| Embedding | `BAAI/bge-m3` | none | vLLM CPU |
+| Reranker | `BAAI/bge-reranker-base` | `BAAI/bge-reranker-v2-m3` (quality) | vLLM CPU |
+| Speech (ASR) | `openai/whisper-small` | `openai/whisper-large-v3-turbo` (throughput), `openai/whisper-large-v3` (quality) | vLLM CPU |
+| Vision (VLM) | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` (quality) | Florence-2 / vLLM CPU |
 
 `plugins/florence2/` wraps `florence-community/Florence-2-base` in a minimal FastAPI `/v1/chat/completions` server
 because Florence-2's task-prompt encoder-decoder architecture is not natively served by vLLM. When multiple models
@@ -253,14 +253,15 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
 
 `installation.sh` deploys the entire stack on one Ubuntu host with Docker Engine and Compose v2:
 
-- **Toolkit stack (`enterprise-agent-toolkit/docker/`):** Creates the `docker_agentic-net` bridge network running
-  `agentic-postgres`, `agentic-redis`, `agentic-litellm`, one `agentic-vllm-*` container per selected vLLM model,
-  and `agentic-florence2-base`.
+- **Toolkit stack (`enterprise-agent-toolkit/docker/`):** Creates the `docker_agentic-net` bridge network, the
+  internal `docker_db-net` (PostgreSQL, Redis) and `docker_model-net` (model servers, LiteLLM) networks, and
+  `docker_db-host` (PostgreSQL's host port), running `agentic-postgres`, `agentic-redis`, `agentic-litellm`, one
+  `agentic-vllm-*` container per selected vLLM model, and `agentic-florence2-base`.
 - **MCP stack (`mcp-servers/`):** `docker-compose.yaml` defines `mcp-net` and the three MCP services plus a
   standalone `pgvector-db` for isolated development (`docker compose -f docker-compose.yaml ...`). By default,
   `docker-compose.override.yaml` disables `pgvector-db`, attaches all three MCP services to both `mcp-net` and
-  `docker_agentic-net`, and points `video-curation-search` and `media-curation` at `agentic-postgres` (`agentdb`)
-  and `agentic-litellm`.
+  `docker_agentic-net`, adds `video-curation-search` and `media-curation` (not `media-processing`) to
+  `docker_db-net`, and points them at `agentic-postgres` (`agentdb`) and `agentic-litellm`.
 - **UI stack (`ui/`):** Control Plane, Langflow, pgAdmin and the Demo UI join `docker_agentic-net` and publish on
   `127.0.0.1` only. The browser uses `localhost` URLs; server-side probes, flows and the Demo UI's routes reach the
   services by container name. The Demo UI is installed only together with Langflow.

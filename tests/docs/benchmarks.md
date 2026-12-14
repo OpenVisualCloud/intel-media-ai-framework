@@ -23,6 +23,9 @@ the end-to-end scenarios, and uses the same configuration (see the README's Conf
   one stack at once, and a host lock, so two benchmark runs on one host never overlap.
 - **Linux with cgroup v2.** Every container needs its own cgroup: rootful Docker, or rootless Docker with systemd
   delegation. The benchmark refuses other hosts (exit 4).
+- **A relay to the model servers.** They are on an internal network and publish no port, so for the run the
+  benchmark starts one relay container per engine (`relay_image` in `src/maif_bench/contracts.yaml`), published on
+  `127.0.0.1`, and removes it at the end. The engines themselves are not changed.
 - **Optional:** `perf` for memory bandwidth and cache misses, either as the user (`kernel.perf_event_paranoid` <= 0)
   or through `sudo -n perf`. Without it these numbers are marked absent, and everything else is measured.
 

@@ -85,8 +85,6 @@ After installation, the stack listens on these ports:
 
 | Port | Service | Bound to | Authentication | Action |
 |---|---|---|---|---|
-| 2080-2088 | vLLM model servers | `127.0.0.1` | **None** | Keep on loopback |
-| 2089 | Florence-2 | `127.0.0.1` | **None** | Keep on loopback |
 | 4000 | LiteLLM gateway and admin UI | `127.0.0.1` (`LITELLM_BIND_ADDR`) | Master key | Keep on loopback unless remote clients need it |
 | 5432 | PostgreSQL | `127.0.0.1` | Password | Keep on loopback |
 | 8000, 8765, 8766 | MCP servers | `127.0.0.1` | **None** | Keep on loopback |
@@ -95,12 +93,32 @@ After installation, the stack listens on these ports:
 | 5050 | pgAdmin | `127.0.0.1` | Password | Keep on loopback |
 | 5173 | Demo UI | `127.0.0.1` | Password | Keep on loopback |
 
-Redis (6379) is not published: only the stack's containers reach it. No container uses the host's network. Check
-the listeners on your host; nothing of the stack should appear:
+Redis (6379) and the model servers (vLLM, Florence-2) are not published: they are on internal networks (below),
+and the models are reached through LiteLLM. No container uses the host's network. Check the listeners on your
+host; nothing of the stack should appear:
 
 ```bash
 sudo ss -ltnp | grep -v '127.0.0.1'
 ```
+
+### Network segmentation
+
+The containers share networks only where they talk to each other:
+
+| Network | Members | Internal (no route out) |
+|---|---|---|
+| `docker_agentic-net` | LiteLLM, the MCP servers, the control plane, Langflow, pgAdmin, the Demo UI | No |
+| `docker_db-net` | PostgreSQL, Redis, and their clients: LiteLLM, video-curation-search, media-curation, pgAdmin, the Demo UI | Yes |
+| `docker_model-net` | The vLLM engines, Florence-2, and LiteLLM | Yes |
+| `docker_db-host` | PostgreSQL only, so its `127.0.0.1:5432` port is published | No |
+
+So media-processing (which parses untrusted media) and Langflow (which runs user code) cannot reach the database
+directly, nothing but LiteLLM reaches the model servers, and the model servers cannot reach the internet: the
+installer downloads their weights on the host. Both can still call every tool of the search and curation MCP servers,
+which have no authentication, so they can change the index through those tools
+([section 6](#6-ai-agents-and-mcp-clients)). The trivy hook checks this layout (`.github/linters/policies/`). The
+benchmark (`tests/scenarios/bench`) reaches the model servers through a relay it starts for the run
+(`tests/docs/benchmarks.md`).
 
 ### Firewall as defense in depth
 

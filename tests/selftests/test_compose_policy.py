@@ -32,10 +32,11 @@ HARDENED: dict[str, Any] = {
 }
 
 
-def failures(tmp_path: Path, services: dict[str, Any]) -> list[str]:
+def failures(tmp_path: Path, services: dict[str, Any], networks: dict[str, Any] | None = None) -> list[str]:
     if not TRIVY.is_file():
         pytest.skip("trivy is not installed (./check.sh --install-only)")
-    (tmp_path / "compose.yaml").write_text(str(yaml.safe_dump({"services": services})), encoding="utf-8")
+    doc = {"services": services, **({"networks": networks} if networks else {})}
+    (tmp_path / "compose.yaml").write_text(str(yaml.safe_dump(doc)), encoding="utf-8")
     run = subprocess.run(  # nosec B603
         [str(TRIVY), "config", "--quiet", "--format", "json", "--misconfig-scanners", "yaml",
          "--check-namespaces", "user", "--config-check", str(POLICIES), "--cache-dir", str(tmp_path / "cache"),
@@ -120,3 +121,44 @@ def test_each_rule_reports_its_violation(tmp_path: Path, change: dict[str, Any],
     service = {key: value for key, value in service.items() if value is not None}
     found = failures(tmp_path, {"app": service})
     assert any(reported in message for message in found), found
+
+
+@pytest.mark.parametrize(
+    ("services", "networks", "reported"),
+    [
+        ({"app": HARDENED}, {"db-net": {"name": "docker_db-net"}}, 'network "db-net" is not internal'),
+        ({"app": HARDENED}, {"data": {"name": "docker_model-net"}}, 'network "data" is not internal'),
+        (
+            {"media-processing": {**HARDENED, "networks": ["db-net", "model-net"]}},
+            {"db-net": None, "model-net": None},
+            'network "db-net" is not internal',
+        ),
+        ({"media-processing": {**HARDENED, "networks": ["db-net"]}}, {"db-net": None}, "joins db-net"),
+        ({"vllm-qwen": {**HARDENED, "networks": ["model-net", "agentic-net"]}}, None, "model-net and nothing else"),
+        ({"florence2-base": {**HARDENED, "networks": {"agentic-net": {}}}}, None, "model-net and nothing else"),
+        ({"vllm-qwen": HARDENED}, None, "model-net and nothing else"),
+        ({"media-processing": {**HARDENED, "networks": ["agentic-net", "db-net"]}}, None, "joins db-net"),
+        ({"langflow": {**HARDENED, "networks": ["model-net"]}}, None, "joins model-net"),
+        ({"new-service": {**HARDENED, "networks": ["db-net"]}}, None, "joins db-net"),
+        (
+            {"media-processing": {**HARDENED, "networks": ["database"]}},
+            {"database": {"name": "docker_db-net", "external": True}},
+            "joins db-net",
+        ),
+    ],
+)
+def test_each_network_rule_reports_its_violation(
+    tmp_path: Path, services: dict[str, Any], networks: dict[str, Any] | None, reported: str
+) -> None:
+    found = failures(tmp_path, services, networks)
+    assert any(reported in message for message in found), found
+
+
+def test_the_segmentation_itself_passes(tmp_path: Path) -> None:
+    services = {
+        "vllm-qwen": {**HARDENED, "networks": ["model-net"]},
+        "media-processing": {**HARDENED, "networks": ["agentic-net"]},
+        "video-curation-search": {**HARDENED, "networks": {"db-net": {}, "agentic-net": {}}},
+    }
+    networks = {"model-net": {"internal": True}, "db-net": {"external": True, "name": "docker_db-net"}}
+    assert failures(tmp_path, services, networks) == []

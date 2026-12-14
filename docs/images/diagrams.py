@@ -531,12 +531,12 @@ HOST_NODES: tuple[HostNode, ...] = (
     HostNode(
         "vllm",
         Box(752, 838, 384, 132),
-        ("vLLM CPU Servers", ":2080-2088"),
+        ("vLLM CPU Servers", "model-net only"),
         "comp-llm",
         "comp",
         arch_badges=("Agentic Toolkit",),
     ),
-    HostNode("florence", Box(1168, 838, 210, 132), ("Florence-2", ":2089"), "comp-llm", "comp"),
+    HostNode("florence", Box(1168, 838, 210, 132), ("Florence-2", "model-net only"), "comp-llm", "comp"),
 )
 
 # Shared flows strictly in Initiator -> Destination direction.

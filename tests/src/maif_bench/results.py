@@ -179,6 +179,7 @@ def open_run(endpoints: Any, root: Path, *, restart_stack: bool = False, roots: 
     start edge, pin the harness, start the sampler; at close the end edge and report.md."""
     roots, docker = roots or Roots(), docker or stack.DockerApi()
     lock = take_lock(LOCKS)  # read at call time, so a test's LOCKS applies
+    relays: stack.Relays | None = None
     try:
         if running := stack.bench_running(docker):
             raise Refused(f"#14's benchmark is running ({', '.join(running)}); wait for it to finish")
@@ -188,6 +189,8 @@ def open_run(endpoints: Any, root: Path, *, restart_stack: bool = False, roots: 
             stack.restart(docker, found)
             found, docs = stack.discover(docker, roots)
             _check_host(roots, found, docs)
+        relays = stack.Relays(docker)
+        found = relays.attach(found, docs)
         host = read_host(roots)
         prefix, perf_mode = decide_mode(host.perf_event_paranoid)
         commit, dirty = manifest.checkout_state(endpoints.config.checkout)
@@ -218,4 +221,8 @@ def open_run(endpoints: Any, root: Path, *, restart_stack: bool = False, roots: 
                 print(f"maif_bench: report.md not written ({type(exc).__name__}: {exc}); "
                       f"run: python -m maif_bench report {folder}", file=sys.stderr)  # fmt: skip
     finally:
-        os.close(lock)
+        try:
+            if relays:
+                relays.close()
+        finally:
+            os.close(lock)

@@ -22,7 +22,7 @@ services:
       - /var/log/pgadmin:size=64m,uid=5050,gid=5050,noexec,nosuid,nodev
     ports:
       - "127.0.0.1:5050:5050"
-    networks: [agentic-net]
+    networks: [agentic-net, db-net]  # db-net: PostgreSQL
     environment:
       HOME: /tmp
       PGADMIN_LISTEN_ADDRESS: 0.0.0.0
@@ -52,6 +52,9 @@ services:
 networks:
   agentic-net:
     name: docker_agentic-net
+    external: true
+  db-net:
+    name: docker_db-net
     external: true
 
 volumes:
