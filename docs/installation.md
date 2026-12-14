@@ -57,7 +57,7 @@ On the first run the script asks for:
 | Reasoning | `RedHatAI/Qwen3.5-9B-quantized.w8a8` | `Qwen/Qwen3-30B-A3B` |
 | Embedding | `BAAI/bge-m3` | `BAAI/bge-m3` |
 | Reranker | `BAAI/bge-reranker-base` | `BAAI/bge-reranker-v2-m3` |
-| ASR | `openai/whisper-small`, `openai/whisper-large-v3-turbo` (2-3x faster than large-v3) | `openai/whisper-large-v3` |
+| ASR | `openai/whisper-small`, `openai/whisper-large-v3-turbo` (faster than large-v3) | `openai/whisper-large-v3` |
 | VLM | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` |
 
 Without a terminal it takes the default models. To pick models without the menu, set
@@ -100,28 +100,15 @@ threads per core, CPU `n` and CPU `n+128` here are the two threads of one core.
 ### 2. Pick the CPUs
 
 - **Give it the CPUs no other work uses.** If other jobs on the host are pinned to CPUs, leave those out: even
-  three busy threads of another job on the reasoning model's cores made it 4 times slower in our tests.
+  a few busy threads of another job on the reasoning model's cores slow it down a lot.
 - **Give whole cores:** both threads of each core, for example `0-31` together with `128-159`.
 - **Prefer a whole NUMA node, or more.** The reasoning model's speed is set by the memory bandwidth of its node,
   and the other models then fit beside it.
 - **More cores make curation faster;** the reasoning model needs one node.
-
-How much each size gives, measured on a host with two Intel Xeon 6767P (64 cores per socket) curating the
-90-second test video with the benchmarks in `tests/scenarios/bench/`. The whole-host row is the median of 7 runs, the
-others are one run each. Other CPUs give other numbers:
-
-| CPUs for the Media AI Framework | Video fully searchable | First searchable | Reasoning model | Short answers |
-|---|---|---|---|---|
-| The whole host: 2 sockets, 128 cores | 43 s | 3 s | 43 tokens/s | 7-16 s |
-| One socket: 64 cores, `0-63,128-191` | 48 s | 15 s | 43 tokens/s | 7-16 s |
-| Half a socket: 32 cores, `0-31,128-159` | 66 s | 20 s | 38 tokens/s | 10-23 s |
-| A quarter of a socket: 16 cores, `0-15,128-143` | 103 s | 25 s | 27 tokens/s | 12-26 s |
-
 - **For the full performance, give it the whole host:** run the script without `IMF_CPUS`. A second socket mainly
   speeds up curation and search; the reasoning model already runs at its full speed on one socket.
-- **One socket is the best share of a shared host:** curation takes about 10 % longer, and answers are as fast.
-- **Below one socket, everything slows down.** Against the whole host, half a socket answers about 1.4 times slower
-  and curates 1.5 times slower; a quarter answers about 1.7 times slower and curates 2.4 times slower.
+- **One socket is the best share of a shared host:** curation takes somewhat longer, and answers are about as fast.
+- **Below one socket, everything slows down.** The fewer cores, the slower both answers and curation.
 - **16 cores with their second threads is the smallest set the script splits;** below that, or with first threads
   only (such as `0-63` here), every engine shares the whole set, and the script warns.
 

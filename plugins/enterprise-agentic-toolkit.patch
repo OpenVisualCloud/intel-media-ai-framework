@@ -275,7 +275,7 @@ index 578798c..6fb917e 100644
 +    resources:
 +      memory: "64g"
 +      shm_size: "8g"
-+  # Intel Media AI Framework: as whisper-large-v3, with 4 decoder layers instead of 32: 2-3x faster.
++  # Intel Media AI Framework: as whisper-large-v3, with 4 decoder layers instead of 32: faster.
 +  "openai/whisper-large-v3-turbo":
 +    served_name: "whisper-large-v3-turbo"
 +    litellm_mode: "audio_transcription"
