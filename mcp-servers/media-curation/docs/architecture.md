@@ -184,8 +184,9 @@ on its own.
 
 `extract_audio` runs once for the whole range and returns pieces of `piece_duration_ns` (30 s by
 default). Each piece is transcribed in its own unit, and each segment becomes one bundle. A source
-with no audio records a warning. A failed extraction records an error and ends the speech stage,
-and the frames still run.
+with no audio records a warning, and so does speech that ends more than a second before the range
+does: the pieces that came back are indexed, and the warning says how far they reach. A failed
+extraction records an error and ends the speech stage, and the frames still run.
 
 ### Frames the video does not have
 

@@ -440,6 +440,34 @@ async def test_a_failed_extraction_records_an_error_and_ends_the_speech_stage():
     assert media.calls_to("transcribe_audio") == []
 
 
+@pytest.mark.parametrize(
+    ("audio_reaches_ns", "warned"),
+    [
+        pytest.param(95 * SECOND, False, id="whole-range"),
+        # An AAC track ordinarily ends a frame or so before the container's declared duration.
+        pytest.param(95 * SECOND - 21_333_333, False, id="ordinary-short-audio-tail"),
+        pytest.param(60 * SECOND, True, id="two-of-four-pieces"),
+        pytest.param(30 * SECOND, True, id="first-piece-only"),
+    ],
+)
+async def test_speech_extracted_well_short_of_the_range_is_reported_not_silently_indexed(audio_reaches_ns, warned):
+    """media-processing can answer `ok` with less audio than was asked for, and say so only in its ranges.
+
+    That is how most of a benchmark's speech went missing behind a job that `succeeded` with empty
+    errors and warnings: `extract_audio` stopped after the first 30 s piece of each clip, and this
+    pipeline transcribed what came back without comparing `actual_source_range` with
+    `requested_source_range`. Whatever made the pieces stop, the job has to say that the speech index
+    covers less than the source. It still indexes the pieces it did get. A tail a few milliseconds
+    short is ordinary media and must not warn on every job.
+    """
+    media = FakeMedia(duration_ns=95 * SECOND, audio_reaches_ns=audio_reaches_ns)
+    _, _, job = await _run("transcript", media=media)
+
+    assert job.totals["speech"] == len(media.calls_to("transcribe_audio")) > 0
+    assert job.errors() == []
+    assert bool(job.warnings()) is warned, job.warnings()
+
+
 async def test_a_failed_transcription_fails_only_its_piece():
     media = FakeMedia(
         duration_ns=60 * SECOND,

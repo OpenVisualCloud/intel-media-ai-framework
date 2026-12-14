@@ -499,6 +499,19 @@ class CurationPipeline:
             artifact for artifact in extract.get("artifacts") or [] if artifact["media_type"].startswith("audio/")
         ]
         await self._job.set_total("speech", len(pieces))
+        # media-processing answers `ok` for audio that ends before the range does, and says so only in
+        # its ranges: a short audio track, or an extraction that stopped early. Either way the speech
+        # index covers less than the source, so the job says how much.
+        reached_ns = extract["data"]["actual_source_range"]["end_ns"]
+        if end_ns - reached_ns > limits.SPEECH_SHORTFALL_WARNING_NS:
+            await self._job.note(
+                UnitReport(
+                    warnings=[
+                        f"the audio extracted for speech ends at {reached_ns / 1e9:.1f} s of the "
+                        f"{end_ns / 1e9:.1f} s requested, so nothing said after that is indexed"
+                    ]
+                )
+            )
         return pieces
 
     async def _speech(self, pieces: list[dict]) -> None:

@@ -97,6 +97,9 @@ class FakeMedia:
     seekable: bool = True
     detections_per_frame: Callable[[int], int] = lambda pts_ns: 2
     segments_per_piece: int = 2
+    # Where extract_audio's pieces stop, if before the requested end: a short audio track, or an
+    # extraction that stopped early. media-processing reports it as actual_source_range, still `ok`.
+    audio_reaches_ns: int | None = None
     # Start of the source's last video frame; an interval target after it has no frame to land on.
     last_frame_pts_ns: int | None = None
     caption_text: Callable[[str], str | None] = lambda artifact_id: f"A scene at {artifact_id}."
@@ -327,6 +330,8 @@ class FakeMedia:
         source_range, piece = options.source_range, options.piece_duration_ns
         assert source_range is not None and piece is not None
         start, end = source_range.start_ns, source_range.end_ns
+        if self.audio_reaches_ns is not None:
+            end = min(end, self.audio_reaches_ns)
         overlap = options.overlap_ns
         assert overlap is not None
         pieces = []

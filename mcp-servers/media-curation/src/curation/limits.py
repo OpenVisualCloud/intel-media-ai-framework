@@ -26,6 +26,10 @@ TRANSCRIBE_AUDIO_MAX_DEADLINE_S = 3600
 # 900 keyframe windows; each window is a job unit, a database row and at least one upstream call.
 MIN_FRAME_INTERVAL_NS = 33_333_334
 MIN_KEYFRAME_WINDOW_NS = 1_000_000_000
+# How far short of the requested range extracted speech may end before the job says so. An AAC track
+# ordinarily ends a frame or so (about 21 ms) before the container's declared duration; anything past
+# this is speech the index does not hold.
+SPEECH_SHORTFALL_WARNING_NS = 1_000_000_000
 
 PROBE_TIMEOUT_S = 30
 SAMPLE_FRAMES_TIMEOUT_S = 300
