@@ -302,6 +302,6 @@
 <text x="826" y="1245" class="lg" text-anchor="start">Attack (initiator -&gt; target)</text>
 <text x="1264" y="1113" class="lg" text-anchor="start">Attack vectors on surface</text>
 <text x="1270" y="1245" class="lg" text-anchor="start">SSH port forwarding</text>
-<text x="1188" y="1157" class="lg" text-anchor="start">Firewall ports: 2080-2088, 4000, 6379</text>
+<text x="1188" y="1157" class="lg" text-anchor="start">Every port on 127.0.0.1 only</text>
 <text x="1188" y="1201" class="lg" text-anchor="start">Full AV3: prompt-injection flow chart</text>
 </svg>

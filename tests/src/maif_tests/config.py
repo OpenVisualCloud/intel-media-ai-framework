@@ -53,7 +53,7 @@ SERVICES: Mapping[str, _Spec] = {
     "media-curation": _Spec(MCP_ENV, "MEDIA_CURATION_PORT", 8766, "/health"),
     "video-curation-search": _Spec(MCP_ENV, "VIDEO_SEARCH_PORT", 8000, "/health"),
     "control-plane": _Spec(CONTROL_PLANE_ENV, "IMF_CP_PORT", 8080, "/"),
-    # Langflow runs on the host network at a fixed port; ui/demo/.env records its full URL instead.
+    # Langflow is published on a fixed port (127.0.0.1:7860); ui/demo/.env records its full URL instead.
     "langflow": _Spec(DEMO_ENV, "", 7860, "/health"),
     "demo-ui": _Spec(DEMO_ENV, "DEMO_PORT", 5173, "/login"),
 }

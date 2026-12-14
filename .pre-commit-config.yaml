@@ -115,5 +115,5 @@ repos:
             | (^|/)Dockerfile[^/]*$
             | (^|/)package-lock\.json$
             | (^|/)(docker-)?compose[^/]*\.ya?ml$
-            | ^\.github/linters/(trivy\.yaml|\.trivyignore)$
+            | ^\.github/linters/(trivy\.yaml|\.trivyignore|policies/[^/]+\.rego|bin/run-trivy\.sh)$
           )

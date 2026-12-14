@@ -180,7 +180,7 @@ does not limit memory: step 4's table shows what each model needs.
   generated secrets to `.env` files. All of these are gitignored; never commit them.
 - **Control plane settings:** `ui/control-plane/.env` is written on the first run. Later runs only
   add keys it lacks and never change existing values. After editing it, apply the change with
-  `docker compose -f compose.yaml -f compose.host-network.yaml up -d` in `ui/control-plane/`.
+  `docker compose -f compose.yaml -f compose.stack.yaml up -d` in `ui/control-plane/`.
 - **When it finishes:** it prints a summary of every address, the picked models, memory and disk
   use, and any warnings. Open the control plane at `http://127.0.0.1:8080` and sign in as `admin`
   with the password `IMF_CP_PASSWORD` from `ui/control-plane/.env` (generated on the first run).

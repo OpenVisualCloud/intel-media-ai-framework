@@ -16,11 +16,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app.py images.py metrics.py pool.py ./
 
-RUN mkdir -p /tmp/huggingface && chown -R florence2:florence2 /app /tmp/huggingface
+RUN mkdir -p /cache/huggingface && chown -R florence2:florence2 /app /cache/huggingface
 
 USER florence2
 
-ENV HF_HOME=/tmp/huggingface \
+ENV HF_HOME=/cache/huggingface \
     PYTHONUNBUFFERED=1
 
 EXPOSE 8000

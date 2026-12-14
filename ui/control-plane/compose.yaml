@@ -6,30 +6,44 @@
 # Configuration comes from .env (copy .env.example). See README.md, "Container".
 name: imf-control-plane
 
+# The stack's hardening baseline (docs/security.md).
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  pids_limit: 8192
+
 services:
   control-plane:
+    <<: *hardening
     build:
       context: .
       args:
         VITE_APP_BASE_PATH: ${VITE_APP_BASE_PATH:-/}
     image: imf-control-plane:dev
+    user: "1000:1000"  # the image's node user
+    mem_limit: 512m
     env_file: ${IMF_ENV_FILE:-.env}
     ports:
       # Loopback only: plain HTTP, one shared login. Do not widen this;
       # use the edge profile instead.
       - "127.0.0.1:${IMF_CP_PORT:-8080}:8080"
-    read_only: true
     tmpfs:
-      - /tmp
-      - /app/node_modules/.vite-temp:uid=1000,gid=1000
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+      - /tmp:size=64m,noexec,nosuid,nodev
+      - /app/node_modules/.vite-temp:size=64m,uid=1000,gid=1000,noexec,nosuid,nodev
     restart: unless-stopped
 
   # FLAGGED, not production-ready: HTTP only, no TLS; the login is the control plane's.
   edge:
     profiles: [edge]
     image: nginx:1.29-alpine
+    <<: *hardening
+    user: "101:101"  # the image's nginx user; it listens on 8080, so it needs no capability
+    mem_limit: 256m
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+      - /var/cache/nginx:size=64m,uid=101,gid=101,noexec,nosuid,nodev
+      - /run:size=16m,uid=101,gid=101,noexec,nosuid,nodev
     depends_on:
       control-plane:
         condition: service_healthy

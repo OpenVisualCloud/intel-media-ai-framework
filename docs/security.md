@@ -85,53 +85,42 @@ After installation, the stack listens on these ports:
 
 | Port | Service | Bound to | Authentication | Action |
 |---|---|---|---|---|
-| 2080-2088 | vLLM model servers | **All interfaces** | **None** | **Block from the network** |
+| 2080-2088 | vLLM model servers | `127.0.0.1` | **None** | Keep on loopback |
 | 2089 | Florence-2 | `127.0.0.1` | **None** | Keep on loopback |
-| 4000 | LiteLLM gateway and admin UI | **All interfaces** | Master key | **Block from the network** unless remote clients need it |
-| 6379 | Redis | **All interfaces** | Password | **Block from the network** |
-| 5432 | PostgreSQL | `127.0.0.1` | Password | None |
+| 4000 | LiteLLM gateway and admin UI | `127.0.0.1` (`LITELLM_BIND_ADDR`) | Master key | Keep on loopback unless remote clients need it |
+| 5432 | PostgreSQL | `127.0.0.1` | Password | Keep on loopback |
 | 8000, 8765, 8766 | MCP servers | `127.0.0.1` | **None** | Keep on loopback |
-| 8080 | Control plane | `127.0.0.1` | **None** | Keep on loopback |
+| 8080 | Control plane | `127.0.0.1` | Password | Keep on loopback |
 | 7860 | Langflow | `127.0.0.1` | Password | Keep on loopback ([section 5](#5-langflow)) |
+| 5050 | pgAdmin | `127.0.0.1` | Password | Keep on loopback |
+| 5173 | Demo UI | `127.0.0.1` | Password | Keep on loopback |
 
-Check the listeners on your host:
+Redis (6379) is not published: only the stack's containers reach it. No container uses the host's network. Check
+the listeners on your host; nothing of the stack should appear:
 
 ```bash
 sudo ss -ltnp | grep -v '127.0.0.1'
 ```
 
-### Block the model, gateway and cache ports
+### Firewall as defense in depth
 
-The toolkit publishes these ports on all interfaces, and the vLLM servers accept requests from anyone who can reach
-them. The threat model leaves this exposure to you: **a firewall is the only control for these ports.** Use at
-least one of these, and preferably both:
+Every port above is bound to `127.0.0.1`, so other machines cannot reach it. Keep a network firewall or cloud
+security group in front of the host anyway, allowing only SSH (port 22) from your administrators' networks, and
+reach the web UIs over an SSH tunnel (`ssh -L 8080:127.0.0.1:8080 <host>`). If you widen a binding (for example
+`LITELLM_BIND_ADDR=0.0.0.0` in `enterprise-agent-toolkit/docker/.env`), add a host rule for that port to Docker's
+`DOCKER-USER` chain: Docker publishes ports through its own `iptables` rules, which **bypass `ufw` and `firewalld`
+rules on the `INPUT` chain**.
 
-1. **A network firewall or cloud security group** in front of the host that allows only SSH (port 22) from your
-   administrators' networks.
-2. **A host firewall.** Docker publishes ports through its own `iptables` rules, which **bypass `ufw` and
-   `firewalld` rules on the `INPUT` chain**. Add the rules to Docker's `DOCKER-USER` chain instead, matching
-   the port the client originally connected to:
-
-   ```bash
-   EXT_IF=eth0   # the interface other machines reach this host on; see `ip -br addr`
-   for p in 2080:2088 4000 6379; do
-     sudo iptables  -I DOCKER-USER -i "$EXT_IF" -p tcp -m conntrack --ctorigdstport "$p" --ctdir ORIGINAL -j DROP
-     sudo ip6tables -I DOCKER-USER -i "$EXT_IF" -p tcp -m conntrack --ctorigdstport "$p" --ctdir ORIGINAL -j DROP
-   done
-   ```
-
-   These rules drop traffic that arrives on the external interface only; the containers and local clients keep
-   working. Make the rules persistent (for example with `iptables-persistent` and `sudo netfilter-persistent
-   save`), and check after a reboot that they are still in place: `sudo iptables -L DOCKER-USER -n`.
-
-Editing the toolkit's compose files to bind these ports to `127.0.0.1` also works. However, the toolkit's
-`deploy.sh` regenerates the vLLM definitions, and a re-run of `installation.sh` can reset patched files. If you
-change those files, check the bindings after every re-run.
+```bash
+EXT_IF=eth0   # the interface other machines reach this host on; see `ip -br addr`
+sudo iptables  -I DOCKER-USER -i "$EXT_IF" -p tcp -m conntrack --ctorigdstport 4000 --ctdir ORIGINAL -j DROP
+sudo ip6tables -I DOCKER-USER -i "$EXT_IF" -p tcp -m conntrack --ctorigdstport 4000 --ctdir ORIGINAL -j DROP
+```
 
 **Verify from another machine** on the same network:
 
 ```bash
-nmap -Pn -p 2080-2089,4000,5432,6379,7860,8000,8080,8765,8766 <host>
+nmap -Pn -p 2080-2089,4000,5050,5173,5432,6379,7860,8000,8080,8765,8766 <host>
 ```
 
 Every port should be reported as `filtered` or `closed`.
@@ -239,7 +228,7 @@ Then apply the change:
 
 ```bash
 (cd mcp-servers && docker compose up -d)
-(cd ui/control-plane && docker compose -f compose.yaml -f compose.host-network.yaml up -d)
+(cd ui/control-plane && docker compose -f compose.yaml -f compose.stack.yaml up -d)
 ```
 
 Things to know:
@@ -257,17 +246,17 @@ Things to know:
 
 ## 5. Langflow
 
-**Langflow** (`127.0.0.1:7860`, `network_mode: host`) has one login (`admin`, `LANGFLOW_SUPERUSER_PASSWORD` in
-`ui/langflow/.env`), holds a LiteLLM API key, and lets anyone who signs in run **arbitrary Python code** with access
-to every service on the host's loopback interface.
+**Langflow** (`127.0.0.1:7860`) has one login (`admin`, `LANGFLOW_SUPERUSER_PASSWORD` in `ui/langflow/.env`), holds
+a LiteLLM API key, and lets anyone who signs in run **arbitrary Python code** in its container, with access to every
+service on the stack's network.
 
 To harden Langflow beyond single-user loopback evaluation:
 
 - **Langflow and pgAdmin logins are on.** Their passwords are set only when their data volumes are first
   created; to change one later, change it in the UI as well as in `.env`. For pgAdmin, consider
   `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "True"` and a read-only database role instead of `postgres`.
-- **Keep `LANGFLOW_SSRF_ALLOWED_HOSTS` restricted** to `localhost,127.0.0.1,host.docker.internal` (the default) so
-  flows cannot target arbitrary internal network addresses.
+- **Keep `LANGFLOW_SSRF_ALLOWED_HOSTS` restricted** to LiteLLM and the three MCP servers, by container name (the
+  default), so flows cannot target other internal addresses.
 - **Replace the LiteLLM master key** configured in Langflow's provider settings with a scoped virtual key
   ([section 4](#replace-the-master-key-with-restricted-keys)).
 - **Make login changes in `ui/langflow/compose.yaml` itself:** a re-run of `installation.sh` restarts Langflow from
@@ -367,6 +356,26 @@ The installer downloads container images and model weights from public sources.
 - **Review before re-installing or upgrading.** A re-install can pull newer images or model revisions published
   since your last install.
 
+### Container hardening
+
+Every container the stack runs takes the same baseline, written once per Compose file as an `x-hardening` block
+(in the toolkit's files through `plugins/enterprise-agentic-toolkit.patch`):
+
+- a non-root user on the host (`user:`), all Linux capabilities dropped (`cap_drop: [ALL]`; only a CPU-pinned vLLM
+  engine adds `SYS_NICE`), and `no-new-privileges`. The containers that read or write host-owned files (Redis, the
+  model servers, media-processing, the Demo UI) run as your user: under rootless Docker that is container uid 0,
+  which is your own user on the host;
+- a read-only root filesystem: what a container writes goes to size-limited `tmpfs` mounts with `nosuid` and
+  `nodev`, and `noexec` unless it runs code it builds there (vLLM's compiled kernels);
+- PID and memory limits, so one container cannot exhaust the host. The PID limit is a ceiling against runaway
+  forking, not a budget: threads count as PIDs, and the thread pools of many services grow with the host's CPUs;
+- ports published on `127.0.0.1` only, no host network or other host namespace, no Docker socket, and images with a
+  version tag.
+
+The trivy hook of `./check.sh` checks every Compose file in this repository against these rules
+(`.github/linters/policies/`, Rego), and `plugins/tests/test-installer-options.sh` checks the toolkit services the
+installer deploys, as Compose renders them. A new container starts from the `x-hardening` block of its Compose file.
+
 ## 9. Operations: monitoring, updates and re-runs
 
 ### Monitoring
@@ -411,7 +420,7 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 
 ### Network
 
-- [ ] Ports 2080-2088, 4000 and 6379 blocked from other machines and verified with `nmap`.
+- [ ] Every port of the stack bound to `127.0.0.1` (none published beyond loopback), verified with `nmap`.
 - [ ] Outbound traffic restricted where possible; cloud metadata service protected.
 - [ ] Web interfaces reached only through SSH tunnels; no loopback binding changed to `0.0.0.0`.
 

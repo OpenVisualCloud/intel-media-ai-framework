@@ -1,6 +1,7 @@
 # trivy filesystem scan of the repository: dependency vulnerabilities in the lock and requirements files,
 # committed secrets, and Dockerfile misconfigurations. Accepted findings go in
-# .trivyignore. trivy has no Compose misconfiguration scanner, so Compose files get the secret scan only.
+# .trivyignore. trivy has no Compose misconfiguration scanner, so the Compose files are checked against this
+# repository's own policies (.github/linters/policies, Rego) through its generic YAML scanner.
 # It reads files in the repository, not the images they build or pull: base images and OS packages are
 # not scanned.
 severity:
@@ -24,5 +25,21 @@ scan:
   # so every requirements*.txt is read as one. The .in files are unpinned inputs, compiled into those .txt files.
   file-patterns:
     - "pip:(^|/)requirements[^/]*\\.txt$"
+misconfiguration:
+  # trivy's defaults, plus yaml for the Compose policies.
+  scanners:
+    - azure-arm
+    - cloudformation
+    - dockerfile
+    - helm
+    - kubernetes
+    - terraform
+    - terraformplan-json
+    - terraformplan-snapshot
+    - ansible
+    - yaml
+rego:
+  namespaces:
+    - user
 vulnerability:
   ignore-unfixed: true

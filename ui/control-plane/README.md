@@ -280,7 +280,7 @@ pages / shared components
 | `src/types`, `src/hooks` | Domain types; async loading and retry |
 | `vite.proxy.ts` | Serving layer: `/config.json`, proxy allowlist, key injection. **The security boundary** |
 | `config.allowlist.json` | Variables the browser may see |
-| `Dockerfile`, `compose.yaml`, `compose.host-network.yaml`, `deploy/` | Container, compose files, nginx edge |
+| `Dockerfile`, `compose.yaml`, `compose.stack.yaml`, `deploy/` | Container, compose files, nginx edge |
 
 Pages never import `src/mocks` or a provider directly, and only `runtimeConfig.ts`
 reads `import.meta.env`, so the data source can be swapped in one place.
@@ -311,23 +311,20 @@ docker compose down
 
 ### Reaching the services
 
-Each service URL is used by the browser *and* by the container, so it must resolve
-from both.
+Each service URL is used by the browser, and by the container for the status probe
+unless the service's `IMF_*_INTERNAL_URL` is set.
 
 - **Default (bridge network).** Use the host's IP or DNS name, e.g.
   `IMF_LITELLM_URL=http://192.0.2.10:4000`. Inside the container, `localhost` is the
   container itself.
-- **Services bound to the host's loopback** cannot be reached from a bridge network.
-  For example, a Langflow on `127.0.0.1:7860`, or the toolkit's Flowise with its
-  default `FLOWISE_BIND_ADDR=127.0.0.1`. Either bind them to the host IP, or share the
-  host network, which also allows `localhost` URLs:
+- **The Intel Media AI Framework stack (`compose.stack.yaml`).** Joins the control
+  plane to the stack's network, so the probes reach each service by container name
+  through `IMF_*_INTERNAL_URL` while the links keep `localhost` URLs. installation.sh
+  runs it this way:
 
   ```bash
-  docker compose -f compose.yaml -f compose.host-network.yaml up -d --build
+  docker compose -f compose.yaml -f compose.stack.yaml up -d --build
   ```
-
-  The control plane then listens on the host's `127.0.0.1:${IMF_CP_PORT}`. The `edge`
-  profile does not work in this mode.
 
 ### Optional edge (nginx)
 

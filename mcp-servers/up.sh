@@ -142,7 +142,7 @@ if [[ ! -f .env ]]; then
   # Assembled under a temporary name and renamed when complete, because everything downstream treats an
   # `.env` that exists as one that was finished. A failure part-way (`acquisition.identity` refusing to
   # guess a `--user` value is the likeliest) must not leave a half-written file behind, or the next run
-  # would proceed with uid 0 and a password Postgres then keeps for the life of the volume. Mode 0600
+  # would proceed with the example uid and a password Postgres then keeps for the life of the volume. Mode 0600
   # because it holds that password and any key carried over below.
   draft=$(mktemp .env.draft.XXXXXX)
   trap 'rm -f -- "$draft" ${local_draft:+"$local_draft"}' EXIT
@@ -205,7 +205,7 @@ if [[ ! -f .env ]]; then
   trap - EXIT
 fi
 # An `.env` that exists is not automatically one that can be used. A hand copy of `.env.example`, or a
-# run that died while writing, leaves the example password, uid 0 and no carried-over endpoint.
+# run that died while writing, leaves the example password and uid and no carried-over endpoint.
 # Refusing is better than a stack that half works for reasons nothing prints.
 [[ -r .env ]] || die ".env exists but cannot be read (mode $(stat -c%a .env), owner $(stat -c%U .env)).
        It holds a password and any endpoint key, so it is written at mode 0600 for the user who ran

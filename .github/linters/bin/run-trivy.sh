@@ -14,5 +14,6 @@ exec "$BIN_DIR/trivy" fs \
   --config "$LINTERS_DIR/trivy.yaml" \
   --ignorefile "$LINTERS_DIR/.trivyignore" \
   --cache-dir "$TOOLS_DIR/cache/trivy" \
+  --config-check "$LINTERS_DIR/policies" \
   "$@" \
   "$ROOT"

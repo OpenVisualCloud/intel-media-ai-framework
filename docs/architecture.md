@@ -74,13 +74,13 @@ A core design principle is **decoupling between MCP services**:
 | `media-curation` | 4 MCP tools for asynchronous end-to-end video curation jobs | `127.0.0.1:8766` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
 | `video-curation-search` | 7 MCP tools for hybrid search, evidence retrieval, indexing, re-indexing, deletion, and text embeddings | `127.0.0.1:8000` (`/mcp`, `/health`) | `mcp-net`, `agentic-net` |
 | `agentic-postgres` | PostgreSQL 16 + `pgvector` hosting `agentdb` (search index, persisted model output, and `curation` job schema) and `litellm` | `127.0.0.1:5432` | `agentic-net` |
-| `agentic-litellm` | OpenAI-compatible model gateway routing chat, embeddings, reranking, transcription, and vision requests; admin UI at `/ui` | `:4000` | `agentic-net` |
-| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and optional VLM) | `:2080-2089` | `agentic-net` |
-| `agentic-florence2-base` | Default lightweight vision-language model server | `:2099` | `agentic-net` |
-| `agentic-redis` | Redis Stack routing cache for LiteLLM | `:6379` | `agentic-net` |
-| Control Plane | Read-only platform status dashboard and service launcher | `127.0.0.1:8080` | Host network |
-| Langflow | Visual agent-flow builder and runtime calling LiteLLM and the MCP servers | `127.0.0.1:7860` | Host network |
-| Demo UI | Chat front end for the default Langflow flow; reads frames from PostgreSQL, media from the workspace, and models from LiteLLM | `127.0.0.1:5173` | Host network |
+| `agentic-litellm` | OpenAI-compatible model gateway routing chat, embeddings, reranking, transcription, and vision requests; admin UI at `/ui` | `127.0.0.1:4000` | `agentic-net` |
+| `agentic-vllm-*` | vLLM CPU model servers (reasoning, embedding, reranker, ASR, and optional VLM) | `127.0.0.1:2080-2088` | `agentic-net` |
+| `agentic-florence2-base` | Default lightweight vision-language model server | `127.0.0.1:2089` | `agentic-net` |
+| `agentic-redis` | Redis Stack routing cache for LiteLLM | Not published | `agentic-net` |
+| Control Plane | Read-only platform status dashboard and service launcher | `127.0.0.1:8080` | `agentic-net` |
+| Langflow | Visual agent-flow builder and runtime calling LiteLLM and the MCP servers | `127.0.0.1:7860` | `agentic-net` |
+| Demo UI | Chat front end for the default Langflow flow; reads frames from PostgreSQL, media from the workspace, and models from LiteLLM | `127.0.0.1:5173` | `agentic-net` |
 
 The **External AI Agent / MCP Client** in the diagram is any agent runtime you connect to the MCP servers yourself,
 such as an IDE assistant or an agent SDK application; `installation.sh` does not deploy one. The agent that the
@@ -153,7 +153,7 @@ All model inference flows through LiteLLM (`:4000`), which routes requests by mo
 | Embedding | `BAAI/bge-m3` | none | vLLM CPU (`:2080+`) |
 | Reranker | `BAAI/bge-reranker-base` | `BAAI/bge-reranker-v2-m3` (quality) | vLLM CPU (`:2080+`) |
 | Speech (ASR) | `openai/whisper-small` | `openai/whisper-large-v3-turbo` (throughput), `openai/whisper-large-v3` (quality) | vLLM CPU (`:2080+`) |
-| Vision (VLM) | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` (quality) | Florence-2 (`:2099`) / vLLM CPU |
+| Vision (VLM) | `microsoft/Florence-2-base` | `Qwen/Qwen3-VL-30B-A3B-Instruct` (quality) | Florence-2 (`:2089`) / vLLM CPU |
 
 `plugins/florence2/` wraps `florence-community/Florence-2-base` in a minimal FastAPI `/v1/chat/completions` server
 because Florence-2's task-prompt encoder-decoder architecture is not natively served by vLLM. When multiple models
@@ -165,13 +165,13 @@ registered in LiteLLM.
 - **Control Plane (`ui/control-plane`):** A React SPA backed by a server-side serving layer (`vite.proxy.ts`) that
   renders runtime configuration at `/config.json` from an allowlist and exposes read-only `GET`/`HEAD` proxies
   under `/proxy/<service>/*` (attaching the LiteLLM key server-side).
-- **Langflow (`ui/langflow`):** Deployed on host networking (`127.0.0.1:7860`), providing a visual agent-flow
+- **Langflow (`ui/langflow`):** Published on `127.0.0.1:7860`, providing a visual agent-flow
   builder and runtime pre-configured with LiteLLM and all three MCP servers. The installer imports
   `Default_Media_Curation_Flow` once into the "Intel Media AI Framework" project: an `Agent` component whose model
   is served through LiteLLM and whose tools come from the three MCP servers. Flows, MCP server entries, provider
   variables, and API keys live in Langflow's SQLite database in the `langflow-data` volume; later edits in Langflow
   are not written back to the JSON file.
-- **Demo UI (`ui/demo`):** A React SPA served by `vite preview` on host networking (`127.0.0.1:5173`). Its server
+- **Demo UI (`ui/demo`):** A React SPA served by `vite preview`, published on `127.0.0.1:5173`. Its server
   routes (`vite-demo-server.ts`, `vite.config.ts`) proxy the default flow's run, definition, and trace endpoints to
   Langflow with a server-side Langflow API key (`imf-demo-ui`), list indexed frames from `agentdb` in a read-only
   session, serve the input video and frame images from the read-only workspace mount, and list LiteLLM's models.
@@ -261,9 +261,9 @@ for instance, probing a file (`probe_video`, `probe_audio`), extracting frames o
   `docker-compose.override.yaml` disables `pgvector-db`, attaches all three MCP services to both `mcp-net` and
   `docker_agentic-net`, and points `video-curation-search` and `media-curation` at `agentic-postgres` (`agentdb`)
   and `agentic-litellm`.
-- **UI stack (`ui/`):** Control Plane, Langflow, and the Demo UI run with `network_mode: host` bound to `127.0.0.1`
-  so both the browser and server-side probes/flows can reach loopback-bound services over the same URLs. The Demo
-  UI is installed only together with Langflow.
+- **UI stack (`ui/`):** Control Plane, Langflow, pgAdmin and the Demo UI join `docker_agentic-net` and publish on
+  `127.0.0.1` only. The browser uses `localhost` URLs; server-side probes, flows and the Demo UI's routes reach the
+  services by container name. The Demo UI is installed only together with Langflow.
 
 ## 8. Related documentation
 

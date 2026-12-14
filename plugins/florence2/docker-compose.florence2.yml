@@ -12,14 +12,27 @@
 #     --env-file .env up -d --build florence2-base
 # =============================================================================
 
+# Intel Media AI Framework: the stack's hardening baseline (docs/security.md).
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  pids_limit: 8192
+
 services:
   florence2-base:
+    <<: *hardening
     build:
       context: ./florence2
     image: agentic-florence2-base:local
     container_name: agentic-florence2-base
     hostname: agentic-florence2-base
+    user: "5000:5000"  # the image's florence2 user
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
     environment:
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/.cache
       MODEL_ID: florence-community/Florence-2-base
       # Intel Media AI Framework: installation.sh puts in the VLM's CPUs (plugins/engine-cpus.sh), or drops the line.
       # The server runs a worker per 4 of them, at most one per 2 GB of the memory limit or of half the memory the host has free at start (plugins/florence2/pool.py).
@@ -36,11 +49,8 @@ services:
       # Loopback only: it has no authentication, and LiteLLM reaches it by name on agentic-net.
       - "127.0.0.1:2089:8000"
     volumes:
-      - florence2-model-cache:/tmp/huggingface
-    deploy:
-      resources:
-        limits:
-          memory: 32g
+      - florence2-model-cache:/cache/huggingface
+    mem_limit: 32g
     restart: unless-stopped
     networks:
       - agentic-net

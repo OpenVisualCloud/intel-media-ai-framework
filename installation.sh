@@ -8,7 +8,7 @@ TK_URL=https://github.com/intel/enterprise-agent-toolkit.git
 TK_REF=aca53c2
 # One or more models per category (5 to 10 in all); the first option (throughput-oriented) is the default, and the
 # first picked in a category is the one the MCP servers use by default (a caller may choose another ASR or VLM pick).
-# vLLM models serve on 2080-2089 in this order; Florence (not vLLM) on 2099.
+# vLLM models serve on 2080-2088 in this order; Florence (not vLLM) on 2089.
 CATS=(Reasoning Embedding Reranker ASR VLM)
 OPTS=("RedHatAI/Qwen3.5-9B-quantized.w8a8 Qwen/Qwen3-30B-A3B"
       "BAAI/bge-m3"
@@ -85,6 +85,15 @@ ui_password() {
     sed -i "/^$2=/d" "$1" && echo "$2=$v" >>"$1"
   fi
   echo "$v"
+}
+# The uid:gid of the containers that read or write host-owned files (Redis's acl.conf, the vLLM model caches):
+# this user on a rootful daemon, 0:0 under rootless Docker, where container uid 0 is this user on the host.
+container_uid_gid() {
+  if docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -q '^name=rootless$'; then
+    echo "0 0"
+  else
+    echo "$(id -u) $(id -g)"
+  fi
 }
 
 # Fails early when a container stops, is OOM-killed, or restarts MAX_RESTARTS times: its restart policy
@@ -383,7 +392,7 @@ fi
 unset HTTP_PROXY HTTPS_PROXY NO_PROXY
 # Containers reach each other by name; those names must bypass the proxy.
 for h in localhost 127.0.0.1 ::1 agentic-litellm agentic-florence2-base agentic-postgres agentic-redis \
-         pgvector-db video-curation-search media-processing media-curation imf-langflow host.docker.internal; do
+         pgvector-db video-curation-search media-processing media-curation imf-langflow imf-pgadmin host.docker.internal; do
   [[ ",$no_proxy," == *",$h,"* ]] || no_proxy=${no_proxy:+$no_proxy,}$h
 done
 if [[ -n $http_proxy$https_proxy ]]; then
@@ -713,8 +722,8 @@ for i in "${!vllm[@]}"; do
     continue
   docker rm -f "$n" >/dev/null && say "removed $n to recreate it (port, cache or CPUs changed)"
 done
-if docker inspect agentic-florence2-base >/dev/null 2>&1 && ! port_is agentic-florence2-base 2099; then
-  docker rm -f agentic-florence2-base >/dev/null && say "removed agentic-florence2-base to recreate it on port 2099"
+if docker inspect agentic-florence2-base >/dev/null 2>&1 && ! port_is agentic-florence2-base 2089; then
+  docker rm -f agentic-florence2-base >/dev/null && say "removed agentic-florence2-base to recreate it on port 2089"
 fi
 # Caches were named by list position before the toolkit patch named them by model.
 old_caches=$(docker volume ls -q | grep -E '^docker_vllm-model-cache-[0-9]+$' | paste -sd' ' || true)
@@ -729,11 +738,14 @@ for i in "${!vllm[@]}"; do
   docker volume inspect "$vol" >/dev/null 2>&1 ||
     docker volume create --driver local --opt type=none --opt o=bind --opt device="$HF_CACHE_ROOT/${models[i]//\//--}" "$vol" >/dev/null
 done
+read -r IMF_UID IMF_GID < <(container_uid_gid)
+export IMF_UID IMF_GID   # deploy.sh starts the containers too, before its .env has them
 (cd "$TK/docker" && bash deploy.sh --skip-confirmation)
+kv_set "$TK/docker/.env" IMF_UID "$IMF_UID" && kv_set "$TK/docker/.env" IMF_GID "$IMF_GID"
+chmod 600 "$TK/docker/.env" "$TK/docker/config.cfg"   # deploy.sh writes .env world-readable; it holds every secret
 # deploy.sh uses --no-recreate, which keeps an engine started with older flags (after a switch of branch, or of
 # IMF_DETERMINISTIC). Here compose recreates exactly the containers whose configuration changed; current ones stay.
-tk_compose up -d postgres litellm "${vllm[@]#agentic-}"
-chmod 600 "$TK/docker/.env" "$TK/docker/config.cfg"   # deploy.sh writes .env world-readable; it holds every secret
+tk_compose up -d postgres redis litellm "${vllm[@]#agentic-}"
 wait_healthy agentic-postgres
 # deploy.sh rewrites postgres/init.sql world-readable on every run; it holds the cleartext database passwords.
 # Postgres reads it once, as its own uid, while it initialises an empty data volume. The image runs that on a
@@ -917,7 +929,7 @@ EOF
   docker compose -f "$ROOT/ui/langflow/compose.yaml" up -d
   wait_healthy imf-langflow
   # Defaults: the MCP servers and gateway variables are set every run; the flow is imported once (users may edit it).
-  LF_MCP="mcp-search=http://127.0.0.1:$SEARCH_PORT/mcp mcp-media=http://127.0.0.1:$MEDIA_PORT/mcp media-curation=http://127.0.0.1:$CURATION_PORT/mcp" \
+  LF_MCP="mcp-search=http://video-curation-search:8000/mcp mcp-media=http://media-processing:8765/mcp media-curation=http://media-curation:8000/mcp" \
   LF_PW=$LF_PW LF_KEY=$KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json \
   LF_SELECTOR=$ROOT/ui/langflow/maif_model_selector.py python3 - <<'PY'
 import copy, gzip, json, os, urllib.error, urllib.parse, urllib.request
@@ -959,7 +971,7 @@ for name, url in (kv.split("=", 1) for kv in os.environ["LF_MCP"].split()):
 
 # Model provider: Langflow enables vLLM once both variables exist, and lists LiteLLM's models live.
 have = {v["name"]: v["id"] for v in call("GET", "/api/v1/variables/")}
-for name, value, kind in (("VLLM_API_BASE", "http://127.0.0.1:4000/v1", "Generic"),
+for name, value, kind in (("VLLM_API_BASE", "http://agentic-litellm:4000/v1", "Generic"),
                           ("VLLM_API_KEY", os.environ["LF_KEY"], "Credential")):
     if name in have:
         call("PATCH", f"/api/v1/variables/{have[name]}", {"id": have[name], "name": name, "value": value})
@@ -1054,9 +1066,9 @@ if [[ $PGADMIN == yes ]]; then
   docker compose -f "$ROOT/ui/pgadmin/compose.yaml" up -d
   # Saved login for servers.json, kept in pgAdmin's volume (not on the host); rewritten each run from vault.yml.
   # Server mode resolves PassFile inside the user's storage directory (email with @ as _).
-  printf '127.0.0.1:5432:*:postgres:%s\n' "$(vaultval postgres_admin_password)" |
-    docker exec -i -u 0 imf-pgadmin sh -c 'd=/var/lib/pgadmin/storage/admin_example.com && mkdir -p $d &&
-      umask 077 && cat > $d/pgpass && chown -R 5050 /var/lib/pgadmin/storage'
+  printf 'agentic-postgres:5432:*:postgres:%s\n' "$(vaultval postgres_admin_password)" |
+    docker exec -i imf-pgadmin sh -c 'd=/var/lib/pgadmin/storage/admin_example.com && mkdir -p "$d" &&
+      umask 077 && cat > "$d/pgpass"'
   wait_healthy imf-pgadmin
 else
   ok "pgAdmin skipped"
@@ -1086,7 +1098,7 @@ done
 if [[ $fresh == yes ]]; then ok "control-plane .env written"
 elif ((${#added[@]})); then ok "control-plane .env: added ${added[*]}"
 else ok "control-plane .env up to date; existing values kept"; fi
-(cd "$CP" && docker compose -f compose.yaml -f compose.host-network.yaml up -d --build --quiet-pull)
+(cd "$CP" && docker compose -f compose.yaml -f compose.stack.yaml up -d --build --quiet-pull)
 wait_http http://127.0.0.1:8080/
 
 # --- 12. Demo UI -----------------------------------------------------------------------
@@ -1155,7 +1167,7 @@ $( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173      
 $( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860      (user admin, password: LANGFLOW_SUPERUSER_PASSWORD in $ROOT/ui/langflow/.env)" )
 $( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (user admin@example.com, password: PGADMIN_PASSWORD in $ROOT/ui/pgadmin/.env; server agentic-postgres pre-registered)" )
 $(p=2080; for i in 0 1 2 3 4; do for m in ${sel[i]}; do
-  if [[ $m == microsoft/Florence-2-base ]]; then q=2099; else q=$((p++)); fi
+  if [[ $m == microsoft/Florence-2-base ]]; then q=2089; else q=$((p++)); fi
   printf '  %-15s %s (port %s)\n' "${CATS[i]}" "$m" "$q"; done; done)
 
   Keys (not printed): LiteLLM master key in $TK/docker/.env (LITELLM_MASTER_KEY),

@@ -21,8 +21,9 @@ docker compose up -d --build  # http://127.0.0.1:5173
 
 After editing `.env`, apply it with `docker compose up -d`.
 
-The container uses the host network: it reaches Langflow, LiteLLM and Postgres
-on the host's loopback, and listens on `127.0.0.1` only. Sign in as `admin` with `IMF_DEMO_PASSWORD` from `.env`. Reach
+The container joins the stack's network (`docker_agentic-net`): it reaches
+Langflow, LiteLLM and Postgres by container name, and is published on
+`127.0.0.1` only. Sign in as `admin` with `IMF_DEMO_PASSWORD` from `.env`. Reach
 it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
 media-processing workspace read-only at `/workspace`, except `inputs/` (video
 uploads) and `artifacts/frames/` (Reset All), which are writable

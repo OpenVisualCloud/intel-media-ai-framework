@@ -1,0 +1,20 @@
+# Stack overlay: joins the control plane to the stack's network, so the server-side status probes reach LiteLLM,
+# the MCP servers, Langflow and pgAdmin by container name while the browser's "Open" links keep using localhost
+# (IMF_*_URL in .env). A service without a link URL stays "Not configured". installation.sh runs it this way:
+#
+#   docker compose -f compose.yaml -f compose.stack.yaml up -d --build
+services:
+  control-plane:
+    networks: [default, agentic-net]
+    environment:
+      IMF_LITELLM_INTERNAL_URL: http://agentic-litellm:4000
+      IMF_MCP_SEARCH_INTERNAL_URL: http://video-curation-search:8000
+      IMF_MCP_MEDIA_INTERNAL_URL: http://media-processing:8765
+      IMF_MCP_CURATION_INTERNAL_URL: http://media-curation:8000
+      IMF_LANGFLOW_INTERNAL_URL: http://imf-langflow:7860
+      IMF_PGADMIN_INTERNAL_URL: http://imf-pgadmin:5050
+
+networks:
+  agentic-net:
+    name: docker_agentic-net
+    external: true

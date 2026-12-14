@@ -879,7 +879,7 @@ def _threat_architecture_legend(canvas: Canvas, top: float) -> None:
         (Pt(826, top + 201), "Attack (initiator -> target)"),
         (Pt(1264, top + 69), "Attack vectors on surface"),
         (Pt(1270, top + 201), "SSH port forwarding"),
-        (Pt(1188, top + 113), "Firewall ports: 2080-2088, 4000, 6379"),
+        (Pt(1188, top + 113), "Every port on 127.0.0.1 only"),
         (Pt(1188, top + 157), "Full AV3: prompt-injection flow chart"),
     )
     for at, text in notes:

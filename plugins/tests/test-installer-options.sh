@@ -4,7 +4,7 @@
 #
 # Runs on a scratch copy of the pinned toolkit (TK_REF) with plugins/enterprise-agentic-toolkit.patch applied, taken
 # from IMF_TOOLKIT (default: the installer's clone, enterprise-agent-toolkit/) or cloned when there is none.
-# Needs bash, git and yq v4; no Docker, nothing deployed.
+# Needs bash, git, yq v4, the docker CLI (no daemon) and trivy (.tools/bin); nothing deployed.
 #
 # Usage: test-installer-options.sh
 set -euo pipefail
@@ -123,6 +123,26 @@ vllm=(); for m in "${models[@]}"; do vllm+=("$(vllm_name "$m")"); done
 expect "step 5's engine services are the generated ones, with those container names" \
   "$(for n in "${vllm[@]}"; do echo "${n#agentic-} $n"; done)" \
   yq '.services | to_entries | .[] | .key + " " + .value.container_name' "$TK/docker/docker-compose.vllm.yml"
+
+# Step 5 deploys these toolkit services: as Compose renders them, they pass the repository's Compose policy
+# (.github/linters/policies), the one the trivy hook applies to the Compose files in this repository.
+deployed=(postgres redis litellm "${vllm[@]#agentic-}" florence2-base)
+rendered=$scratch/rendered
+mkdir -p "$rendered"
+cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
+render() {
+  (cd "$TK/docker" && docker compose -f docker-compose.yml -f docker-compose.vllm.yml -f docker-compose.florence2.yml \
+    config "${deployed[@]}" 2>&1 >"$rendered/compose.yaml" | grep -v 'level=warning') || true
+  yq '.services | keys | .[]' "$rendered/compose.yaml" | sort
+}
+expect "the toolkit services step 5 deploys render as one Compose project" \
+  "$(printf '%s\n' "${deployed[@]}" | sort)" render
+"$ROOT/.tools/bin/trivy" config --quiet --format json --misconfig-scanners yaml --check-namespaces user \
+  --config-check "$ROOT/.github/linters/policies" --cache-dir "$scratch/trivy" "$rendered" >"$scratch/scan.json"
+expect "trivy checks the rendered file against the policy" compose.yaml \
+  yq -p json -oy '.Results[] | select(.MisconfSummary.Successes > 0) | .Target' "$scratch/scan.json"
+expect "they pass the Compose policy" "" \
+  yq -p json -oy '.Results[].Misconfigurations[] | select(.Status == "FAIL") | .Message' "$scratch/scan.json"
 
 # Step 7: media-curation's switch in mcp-servers/.env, where .env.example only has it commented out.
 env=$scratch/mcp.env

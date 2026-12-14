@@ -54,28 +54,39 @@ const LITELLM_PROJECTIONS: Record<string, (body: unknown) => unknown> = {
 };
 
 /**
- * Services reachable through /proxy. The URL is the same one the UI links to,
- * so one variable per service drives both the link and the status probe.
+ * Services reachable through /proxy. By default the URL is the same one the UI
+ * links to (`urlEnv`), so one variable per service drives both the browser
+ * "Open" link and the server-side status probe. In Docker bridge deployments,
+ * set the optional `internalUrlEnv` to reach the service over container DNS
+ * while keeping `urlEnv` as a browser-reachable `http://localhost:...` link.
  *
  * `paths` is a security boundary, not a convenience: only these exact paths
  * are forwarded. LiteLLM in particular receives the gateway key from this
  * layer, so forwarding its whole prefix would expose the admin API.
  */
-export const UPSTREAMS: Record<string, { urlEnv: string; paths: string[]; kubernetesOnly?: boolean }> = {
+export const UPSTREAMS: Record<
+  string,
+  { urlEnv: string; internalUrlEnv?: string; paths: string[]; kubernetesOnly?: boolean }
+> = {
   litellm: {
     urlEnv: "IMF_LITELLM_URL",
+    internalUrlEnv: "IMF_LITELLM_INTERNAL_URL",
     paths: ["/health", "/health/readiness", "/v1/models", ...Object.keys(LITELLM_PROJECTIONS)],
   },
   flowise: { urlEnv: "IMF_FLOWISE_URL", paths: ["/"] },
   langfuse: { urlEnv: "IMF_LANGFUSE_URL", paths: ["/api/public/health"] },
   grafana: { urlEnv: "IMF_GRAFANA_URL", paths: ["/api/health"] },
-  langflow: { urlEnv: "IMF_LANGFLOW_URL", paths: ["/health"] },
+  langflow: { urlEnv: "IMF_LANGFLOW_URL", internalUrlEnv: "IMF_LANGFLOW_INTERNAL_URL", paths: ["/health"] },
   ray: { urlEnv: "IMF_RAY_DASHBOARD_URL", paths: ["/api/version"] },
   dashboard: { urlEnv: "IMF_KUBERNETES_DASHBOARD_URL", paths: ["/"], kubernetesOnly: true },
-  pgadmin: { urlEnv: "IMF_PGADMIN_URL", paths: ["/misc/ping"] },
-  "mcp-search": { urlEnv: "IMF_MCP_SEARCH_URL", paths: ["/health"] },
-  "mcp-media": { urlEnv: "IMF_MCP_MEDIA_URL", paths: ["/health"] },
-  "mcp-curation": { urlEnv: "IMF_MCP_CURATION_URL", paths: ["/health"] },
+  pgadmin: { urlEnv: "IMF_PGADMIN_URL", internalUrlEnv: "IMF_PGADMIN_INTERNAL_URL", paths: ["/misc/ping"] },
+  "mcp-search": { urlEnv: "IMF_MCP_SEARCH_URL", internalUrlEnv: "IMF_MCP_SEARCH_INTERNAL_URL", paths: ["/health"] },
+  "mcp-media": { urlEnv: "IMF_MCP_MEDIA_URL", internalUrlEnv: "IMF_MCP_MEDIA_INTERNAL_URL", paths: ["/health"] },
+  "mcp-curation": {
+    urlEnv: "IMF_MCP_CURATION_URL",
+    internalUrlEnv: "IMF_MCP_CURATION_INTERNAL_URL",
+    paths: ["/health"],
+  },
 };
 
 /**
@@ -117,8 +128,8 @@ const reportUpstreamFailure: NonNullable<ProxyOptions["configure"]> = (proxy) =>
   });
 };
 
-function value(env: ServingEnv, key: string): string | undefined {
-  const raw = env[key]?.trim();
+function value(env: ServingEnv, key: string | undefined): string | undefined {
+  const raw = key ? env[key]?.trim() : undefined;
   return raw ? raw : undefined;
 }
 
@@ -337,7 +348,9 @@ export function createProxyConfig(env: ServingEnv, base: string): Record<string,
   }
 
   for (const [segment, upstream] of Object.entries(UPSTREAMS)) {
-    const target = value(env, upstream.urlEnv);
+    // The link URL turns a service on; the internal URL, when set, is where the server reaches it.
+    const link = value(env, upstream.urlEnv);
+    const target = link && (value(env, upstream.internalUrlEnv) ?? link);
     if (!target || (upstream.kubernetesOnly && !kubernetes)) continue;
 
     const route = `${prefix}proxy/${segment}`;

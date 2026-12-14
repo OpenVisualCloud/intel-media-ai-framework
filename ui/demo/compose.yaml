@@ -4,9 +4,16 @@
 #
 # Configuration comes from .env (copy .env.example). installation.sh does both.
 #
-# Host network: the demo reaches Langflow, LiteLLM and Postgres on the host's
-# loopback, and listens on 127.0.0.1 only (sign-in: admin / IMF_DEMO_PASSWORD).
+# The demo joins the stack's networks and reaches Langflow, LiteLLM, Postgres and the search
+# server by container name; it is published on 127.0.0.1 only (sign-in: admin / IMF_DEMO_PASSWORD).
 name: imf-demo-ui
+
+# The stack's hardening baseline (docs/security.md).
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  pids_limit: 8192
 
 services:
   demo-ui:
@@ -14,11 +21,20 @@ services:
     image: imf-demo-ui:dev
     container_name: imf-demo-ui
     env_file: .env
-    network_mode: host
+    <<: *hardening
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-5173}:5173"
+    networks: [agentic-net]
     environment:
       WORKSPACE_DIR: /workspace
-      DEMO_LISTEN_HOST: 127.0.0.1
-      DEMO_LISTEN_PORT: ${DEMO_PORT:-5173}
+      DEMO_LISTEN_HOST: 0.0.0.0
+      DEMO_LISTEN_PORT: "5173"
+      # By container name on the stack's network; .env keeps the loopback URLs for `npm run dev` on the host.
+      LANGFLOW_URL: http://imf-langflow:7860
+      LITELLM_URL: http://agentic-litellm:4000
+      PGHOST: agentic-postgres
+      SEARCH_MCP_URL: http://video-curation-search:8000/mcp
     volumes:
       # The media-processing workspace: input video and extracted frames.
       - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}:/workspace:ro
@@ -28,10 +44,12 @@ services:
       - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/artifacts/frames:/workspace/artifacts/frames
     # The workspace owner's uid (mcp-servers/.env, from up.sh), so the writable mounts above accept writes without caps.
     user: "${MEDIA_CONTAINER_UID:-1000}:${MEDIA_CONTAINER_GID:-1000}"
-    read_only: true
     tmpfs:
-      - /tmp
-      - /app/node_modules/.vite-temp:uid=${MEDIA_CONTAINER_UID:-1000},gid=${MEDIA_CONTAINER_GID:-1000}
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+      - /tmp:size=64m,noexec,nosuid,nodev
+      - /app/node_modules/.vite-temp:size=64m,uid=${MEDIA_CONTAINER_UID:-1000},gid=${MEDIA_CONTAINER_GID:-1000},noexec,nosuid,nodev
     restart: unless-stopped
+
+networks:
+  agentic-net:
+    name: docker_agentic-net
+    external: true

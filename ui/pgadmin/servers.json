@@ -3,7 +3,7 @@
     "1": {
       "Name": "agentic-postgres",
       "Group": "Intel Media AI Framework",
-      "Host": "127.0.0.1",
+      "Host": "agentic-postgres",
       "Port": 5432,
       "MaintenanceDB": "postgres",
       "Username": "postgres",
