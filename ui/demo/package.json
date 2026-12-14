@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "dockview-react": "^8.11.0",
+    "dockview-react": "^8.11.1",
     "pg": "^8.16.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
