@@ -50,17 +50,15 @@ MODEL_CACHE ?= $(CURDIR)/.models
 # Ignored, and deliberately NOT under MODEL_CACHE — see the prepare-models comment.
 BUILD_ROOT ?= $(CURDIR)/.model-build
 MODELS ?=
-# Bounds two layers in one container (integration then fault). A healthy run took about 200 s with the
-# machine to itself and about 350 s limited to 16 CPUs (2026-10-27), so 180 s killed healthy runs and
-# lost the last nodes' evidence; the 60 s thread dump, not this bound, is what catches a hung node.
+# Bounds two layers in one container (integration then fault). A healthy run takes noticeably longer on a
+# CPU-limited machine, and a shorter bound killed healthy runs and lost the last nodes' evidence; the 60 s thread dump, not this bound, is what catches a hung node.
 INTEGRATION_TIMEOUT ?= 480
 FAULT_TIMEOUT ?= 180
 FAULTHANDLER_TIMEOUT ?= 60
 # The containerised layers run under pytest-xdist like the host ones (see PYTEST_WORKERS), with `auto`
 # counting the CPUs the container sees. Safe because every node owns its state: no module or session
-# fixture, a `tmp_path` workspace per node, and a `mkdtemp` directory per staged source. Measured on
-# 2026-11-17 with 16 workers on a 128-CPU host: `test-fault` 69 s -> 17 s, `test-integration` (both
-# layers) 39 s; the timeouts above still bound a serial run on a smaller machine.
+# fixture, a `tmp_path` workspace per node, and a `mkdtemp` directory per staged source. Parallel
+# workers shorten both layers considerably; the timeouts above still bound a serial run on a smaller machine.
 # `CONTAINER_PYTEST_WORKERS=0` runs a layer serially, which is the way to read one hang's thread dump
 # without other workers' output mixed into it.
 CONTAINER_PYTEST_WORKERS ?= $(PYTEST_WORKERS)

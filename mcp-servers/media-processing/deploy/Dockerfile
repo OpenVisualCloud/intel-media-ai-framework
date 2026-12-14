@@ -23,10 +23,9 @@ ENV PATH="/opt/media-mcp-venv/bin:${PATH}" \
     PYTHONPATH="/app/src:/opt/intel/dlstreamer/gstreamer/lib/python3/dist-packages:/opt/intel/dlstreamer/python"
 
 # At most 16 glibc malloc arenas, where the default is eight per core: each of the few hundred
-# inference threads would otherwise keep an arena of its own. Measured 2026-10-13 alternating
-# `track_objects` and `run_frame_ocr`: RSS rose with every new thread and reached 1.8 GB by the 60th
-# pair, while capped it held at 666-798 MB over 120 calls with `track_objects` no slower. Four arenas
-# cost the OCR call twice its time.
+# inference threads would otherwise keep an arena of its own. Seen when alternating
+# `track_objects` and `run_frame_ocr`: RSS rose with every new thread, while capped it stayed flat with
+# `track_objects` no slower. Too few arenas make the OCR call markedly slower.
 ENV MALLOC_ARENA_MAX=16
 
 USER dlstreamer

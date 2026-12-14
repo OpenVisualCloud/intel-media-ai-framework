@@ -1,6 +1,6 @@
 """How the Florence-2 server splits the CPUs it may use among its worker processes (standard library only).
 
-One generation keeps only a few cores busy: on 64 cores an image took 1.78 s with 64 threads and 2.1 s with 8.
+One generation keeps only a few cores busy: many threads barely speed up a single image.
 Worker processes, each with its own model on its own few CPUs, caption that many images at once.
 """
 
