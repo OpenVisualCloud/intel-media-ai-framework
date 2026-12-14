@@ -110,6 +110,7 @@ Run the following command to uninstall the Media AI Framework:
   understanding potential threats
 - [Test plan](docs/test_plan.md): outlines the testing strategy and coverage for the framework
 - [Contributing](docs/contributing.md): guidelines for contributing to the Media AI Framework project
+- [Branching and releases](docs/branching-and-releases.md): branches, version tags and how a release is made
 
 ## License
 

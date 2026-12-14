@@ -63,6 +63,7 @@ All tests are automated. QA is assessed by several layers:
   - static analysis
   - unit tests
   - subset of integration and system tests
+  - short fuzzing sessions
 
 - on demand tests:
 
@@ -111,7 +112,7 @@ Each commit to a PR (pull request) is tested by:
 - `tsc`
 - `trivy`
 
-CI also runs `./check.sh --test`.
+CI also runs `./check.sh --test`, then fuzzes every MCP server's harnesses for 10 s each (`./check.sh --fuzz 10`).
 
 ### Independent suites
 
@@ -121,6 +122,7 @@ Commands run from the repository root; Python suites require their locked develo
 | Suite | CI | Command |
 | --- | --- | --- |
 | All CI test suites | ✓ | `./check.sh --test` |
+| Fuzzing, every MCP server (10 s per harness in CI) | ✓ | `./check.sh --fuzz 10` |
 | Dependency consistency | ✓ | `python3 -I .github/linters/bin/check_dependency_sync.py` |
 | Media-processing unit, contract and protocol | ✓ | `cd mcp-servers/media-processing && uv run pytest tests/unit tests/contract tests/protocol --tb=short -m "not integration" -n auto --maxprocesses=16` |
 | Media-processing protocol | ✓ | `cd mcp-servers/media-processing && uv run pytest tests/protocol --tb=short -m "not integration"` |

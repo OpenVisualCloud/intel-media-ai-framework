@@ -25,6 +25,7 @@ End-to-end tests of an installed stack live in [`tests/`](../../tests/README.md)
 Each server's `tests/fuzz/test_fuzz.py` has one test per harness. Without `--fuzz-seconds` a test replays the
 harness's committed seeds once, in seconds, so the server's ordinary test runs (and `./check.sh --test`, and so CI)
 check them. With it, each harness fuzzes for that long and the test fails on every bug that is not already known.
+CI also fuzzes every harness for 10 s (`./check.sh --fuzz 10`).
 
 The harnesses need the server's `fuzz` dependency group (Atheris, Linux only): `uv sync --locked --group fuzz` in
 the server's directory, or `./check.sh --install-only` for the environments in `.tools/envs/`. Without it a test

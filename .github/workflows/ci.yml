@@ -1,7 +1,7 @@
 # The pre-commit checks (.pre-commit-config.yaml, configured in .github/linters/) on the files a pull request
 # or a push to main changes. ./check.sh installs every tool on first use; the caches below make later runs
 # start in seconds. The same job then runs the mcp-servers test suites and checks that every lock and generated
-# requirements file matches its source (./check.sh --test).
+# requirements file matches its source (./check.sh --test), and fuzzes each MCP server briefly (./check.sh --fuzz).
 name: CI
 
 on:
@@ -94,6 +94,12 @@ jobs:
       - name: Run the tests
         if: ${{ !cancelled() }}
         run: ./check.sh --test
+
+      # The tests above only replay the fuzz harnesses' committed seeds. This fuzzes each harness for a short
+      # while, so new inputs are tried on every run; longer sessions are run by hand (docs/contributing.md).
+      - name: Fuzz the MCP servers
+        if: ${{ !cancelled() }}
+        run: ./check.sh --fuzz 10
 
       - name: Save tools and hook environments
         if: always() && steps.tools-cache.outputs.cache-hit != 'true'

@@ -6,7 +6,8 @@ Sign off every commit with `git commit -s` to certify the
 [Developer Certificate of Origin](https://developercertificate.org/). The `Signed-off-by:` trailer must match the
 commit's exact author name and email (`%an <%ae>`); another person's sign-off or a mismatched email fails the sign-off
 check. Follow Conventional Commits for commit messages (for example `feat(<scope>): ...`, `fix(<scope>): ...`,
-`docs: ...`, `test: ...`, `ci: ...`, `chore: ...`).
+`docs: ...`, `test: ...`, `ci: ...`, `chore: ...`). Branch names, `main`'s protection rules and the release steps are in
+[Branching and releases](branching-and-releases.md).
 
 `.github/scripts/check-sign-off.sh <base> <head>` (also run by `make -C mcp-servers/media-processing check-sign-off`)
 verifies every commit in `<base>..<head>` (requires `git >= 2.36` for `--remerge-diff`). Clean merge commits are
@@ -119,8 +120,9 @@ A service a scenario needs that is down fails the scenario with the fix; it is n
 
 Each MCP server's `tests/fuzz/` holds coverage-guided [Atheris](https://github.com/google/atheris) harnesses for its
 trust boundaries: workspace paths, the HTTP transport and every tool's arguments. The servers' ordinary test runs,
-and so `./check.sh --test` and CI, replay their committed seeds; fuzzing itself is not in CI. Run it before opening a
-pull request that changes how a server parses or validates what callers send:
+and so `./check.sh --test`, replay their committed seeds. CI then fuzzes every harness for 10 s
+(`./check.sh --fuzz 10`). That is a quick check, so run a longer session before opening a pull request that changes
+how a server parses or validates what callers send:
 
 ```bash
 ./check.sh --fuzz 60                  # every server's harnesses, 60 s each
