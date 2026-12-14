@@ -172,6 +172,10 @@ does not limit memory: step 4's table shows what each model needs.
 - **First run:** it downloads every image and model, which **can take over an hour**, and much
   longer for the largest models. The wait for models gives up after 90 minutes, or 12 hours when a
   30B model is picked. Set your own limit with `WAIT_SECS=<seconds> ./installation.sh`.
+- **Engine that keeps failing:** an engine that runs out of memory or crashes is restarted by
+  Docker. The script stops after 3 such restarts, or at once when Docker reports the engine was
+  killed for lack of memory, and names the container to check with `docker logs`. Change the limit
+  with `MAX_RESTARTS=<n> ./installation.sh`.
 - **Created next to the script:** it fetches and patches `enterprise-agent-toolkit/`, and it writes
   generated secrets to `.env` files. All of these are gitignored; never commit them.
 - **Control plane settings:** `ui/control-plane/.env` is written on the first run. Later runs only

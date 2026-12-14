@@ -57,6 +57,7 @@ YQ_SHA256=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
 UV_VERSION=$(sed -n 's/^uv==\([^ ;]*\).*/\1/p' "$(dirname "${BASH_SOURCE[0]}")/mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt")
 WAIT_SET=${WAIT_SECS:+yes}
 WAIT_SECS=${WAIT_SECS:-5400}   # first run downloads every model
+MAX_RESTARTS=${MAX_RESTARTS:-3}   # restarts of a container without becoming healthy before the install stops
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TK=$ROOT/enterprise-agent-toolkit
@@ -86,11 +87,20 @@ ui_password() {
   echo "$v"
 }
 
+# Fails early when a container stops, is OOM-killed, or restarts MAX_RESTARTS times: its restart policy
+# (unless-stopped) would otherwise keep it in a restart loop, never healthy, until WAIT_SECS runs out.
 wait_healthy() {
-  local deadline=$((SECONDS + WAIT_SECS)) n
+  local deadline=$((SECONDS + WAIT_SECS)) n base st rc oom
   for n in "$@"; do
     docker inspect "$n" >/dev/null 2>&1 || die "container $n does not exist"
+    base=$(docker inspect -f '{{.RestartCount}}' "$n")   # a container kept from an earlier run keeps its count
     until [[ $(docker inspect -f '{{.State.Health.Status}}' "$n" 2>/dev/null) == healthy ]]; do
+      read -r st rc oom <<<"$(docker inspect -f '{{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}}' "$n")"
+      [[ $oom != true ]] ||
+        die "$n was killed for lack of memory (OOM). Free up memory or pick fewer or smaller models. Check: docker logs $n"
+      ((rc - base < MAX_RESTARTS)) ||
+        die "$n restarted $((rc - base)) times without becoming healthy (MAX_RESTARTS=$MAX_RESTARTS). Check: docker logs $n"
+      [[ $st != exited && $st != dead ]] || die "$n stopped ($st). Check: docker logs $n"
       ((SECONDS < deadline)) || die "$n is not healthy. Check: docker logs $n"
       sleep 15
     done
@@ -335,6 +345,7 @@ Environment (see docs/installation.md):
   IMF_DETERMINISTIC=1 decode at temperature 0 (saved; 0 clears)
   IMF_CALL_LOG=1      media-curation logs one JSON line per upstream call (saved; 0 clears)
   WAIT_SECS=5400      how long to wait for the engines to come up
+  MAX_RESTARTS=3      restarts of an engine (e.g. out of memory) before the install stops
 EOF
       exit 0
       ;;
