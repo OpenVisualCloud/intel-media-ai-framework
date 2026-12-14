@@ -219,48 +219,26 @@ The files inside the checkout are excluded from version control by `.gitignore`.
 - **Rotate** the secrets according to your policy, and immediately if a copy may have leaked. After you rotate
   the LiteLLM master key, update every file and volume in the table that holds it.
 
-### Replace the master key with restricted keys
+### Restricted keys, one per component
 
-By default, the installer gives the **LiteLLM master key**, which has full administrative control of the gateway,
-to media-processing, video-curation-search, Langflow and the control plane. These components only need to call
-specific models. To limit the damage if one of them is compromised, create LiteLLM virtual keys restricted to the
-models each one uses:
+The **LiteLLM master key** has full administrative control of the gateway, so the installer gives it only to the
+control plane, which reads LiteLLM's admin routes. Every other component gets its own LiteLLM virtual key, limited
+to the models it calls; each run of `installation.sh` replaces them:
 
-```bash
-MASTER=$(sed -n 's/^LITELLM_MASTER_KEY=//p' enterprise-agent-toolkit/docker/.env | tr -d '"')
-curl -s http://127.0.0.1:4000/key/generate \
-  -H "Authorization: Bearer $MASTER" -H 'Content-Type: application/json' \
-  -d '{"key_alias": "media-processing", "models": ["<vision model>", "<speech model>"]}'
-```
-
-Create one key per component, then set them:
-
-| Component | Variable | File / Location | Models it needs |
+| Component | Variable | File / Location | Key limited to |
 |---|---|---|---|
-| media-processing | `MEDIA_MCP_INFERENCE_API_KEY` | `mcp-servers/.env` | The VLM and ASR models |
-| video-curation-search | `LITELLM_API_KEY` | `mcp-servers/.env` | The embedding and rerank models |
-| Control plane | `IMF_LITELLM_API_KEY` | `ui/control-plane/.env` | None; it only reads status and the model list |
-| Langflow | `VLLM_API_KEY` | Langflow provider settings | The Reasoning model (and MCP gateway if used) |
+| media-processing | `MEDIA_MCP_INFERENCE_API_KEY` | `mcp-servers/.env` | The picked VLM and ASR models |
+| video-curation-search | `LITELLM_API_KEY` | `mcp-servers/.env` | The picked embedding and rerank models |
+| Langflow | `VLLM_API_KEY` | Langflow provider settings | The picked Reasoning models |
+| Demo UI | `LITELLM_API_KEY` | `ui/demo/.env` | Every picked model, and the `/v1/model/info` route only |
+| Control plane | `IMF_LITELLM_API_KEY` | `ui/control-plane/.env` | Not restricted (the master key) |
 
-Then apply the change:
-
-```bash
-(cd mcp-servers && docker compose up -d)
-(cd ui/control-plane && docker compose -f compose.yaml -f compose.stack.yaml up -d)
-```
-
-Things to know:
-
-- video-curation-search uses `LITELLM_MASTER_KEY` instead of `LITELLM_API_KEY` when both are set. Do not add
-  `LITELLM_MASTER_KEY` to `mcp-servers/.env`.
-- All three MCP containers (`media-processing`, `media-curation` and `video-curation-search`) read the whole of
-  `mcp-servers/.env`, so `media-processing` also holds `POSTGRES_PASSWORD` and `media-curation` also holds both
-  LiteLLM keys. Restricted keys still limit what a leaked gateway key can do.
-- After the change, check that the LiteLLM card in the control plane still reports its status. If it reports an
-  authorisation error, your LiteLLM version needs a broader key for its health endpoint.
-- **A re-run of `installation.sh` sets the keys in `mcp-servers/.env` and Langflow's provider config back to the
-  master key.** Set them again after every re-run (see [section 9](#9-operations-monitoring-updates-and-re-runs)).
-  The control plane's `.env` is kept.
+The MCP servers do not read the whole of `mcp-servers/.env`: each Compose service names the settings its server
+reads, so media-processing holds neither `POSTGRES_PASSWORD` nor search's key, and media-curation holds no LiteLLM
+key. A name without a value takes the value from the shell running `docker compose` when it has one there, else from
+`.env`: unlike the `env_file` before, a setting exported in your shell now overrides `.env`. The trivy hook checks
+that no MCP service takes an `env_file`, the master key or another server's secret. Do not add `LITELLM_MASTER_KEY`
+to `mcp-servers/.env`: video-curation-search would prefer it to `LITELLM_API_KEY`.
 
 ## 5. Langflow
 
@@ -275,8 +253,8 @@ To harden Langflow beyond single-user loopback evaluation:
   `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "True"` and a read-only database role instead of `postgres`.
 - **Keep `LANGFLOW_SSRF_ALLOWED_HOSTS` restricted** to LiteLLM and the three MCP servers, by container name (the
   default), so flows cannot target other internal addresses.
-- **Replace the LiteLLM master key** configured in Langflow's provider settings with a scoped virtual key
-  ([section 4](#replace-the-master-key-with-restricted-keys)).
+- **Langflow's LiteLLM key is limited to the Reasoning models** ([section 4](#restricted-keys-one-per-component));
+  give it more only if a flow of yours needs another model (a re-run of `installation.sh` narrows it again).
 - **Make login changes in `ui/langflow/compose.yaml` itself:** a re-run of `installation.sh` restarts Langflow from
   that file, so it would undo changes kept anywhere else.
 
@@ -415,10 +393,10 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 
 | Setting | What the re-run does | What to do |
 |---|---|---|
-| LiteLLM keys in `mcp-servers/.env` and Langflow provider | Set back to the master key | Set the restricted keys again ([section 4](#replace-the-master-key-with-restricted-keys)) |
+| LiteLLM keys of media-processing, video-curation-search, Langflow and the Demo UI | Replaced by new keys, limited to the models picked now | None; a key you widened by hand is narrowed again ([section 4](#restricted-keys-one-per-component)) |
 | `enterprise-agent-toolkit/docker/postgres/init.sql` | Rewritten with mode `0644`, then restricted to `0600` once the database has started | None; check it if you run the toolkit's `deploy.sh` yourself ([section 4](#4-secrets)) |
 | LiteLLM `config.yaml` in the toolkit | Regenerated | Re-apply any change of your own |
-| Patched toolkit files | Reset to the patched revision | Re-apply any change of your own; check the port bindings |
+| Patched toolkit files | Reset to the patched revision | Re-apply any change of your own |
 | Langflow container | Recreated from `ui/langflow/compose.yaml` | Keep your login settings in that file |
 | `ui/control-plane/.env` | Kept | None |
 | Firewall rules | Not touched | Check them with `sudo iptables -L DOCKER-USER -n` |

@@ -49,7 +49,8 @@ def resolved(value: object) -> str:
 
 
 def default_environment() -> dict[str, str]:
-    return {name: resolved(value) for name, value in service()["environment"].items()}
+    # A name without a value passes .env's value only when .env has one: with no overrides, it is unset.
+    return {name: resolved(value) for name, value in service()["environment"].items() if value is not None}
 
 
 def service_text() -> str:

@@ -5,6 +5,18 @@
 #
 # Every service takes the x-hardening block below (docs/security.md), runs as a non-root user with a memory
 # limit, and writes only to size-limited nosuid/nodev/noexec tmpfs mounts.
+#
+# There is no env_file: each server's environment names the settings it reads, so no server receives another's
+# secrets (tests/selftests/test_mcp_compose_environment.py keeps the lists complete). A name without a value takes
+# the value from the shell running Compose, else from .env, else leaves the server's default.
+
+x-proxy-env: &proxy-env
+  http_proxy:
+  https_proxy:
+  no_proxy:
+  HTTP_PROXY:
+  HTTPS_PROXY:
+  NO_PROXY:
 
 x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
@@ -85,7 +97,6 @@ services:
     mem_limit: 2g
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev
-    env_file: .env
     environment:
       # PGVECTOR_PASSWORD reuses the single POSTGRES_PASSWORD set in .env.
       PGHOST: pgvector-db
@@ -95,6 +106,38 @@ services:
       PGVECTOR_PASSWORD: ${POSTGRES_PASSWORD}
       # One tenant for the stack: the one media-processing and media-curation run as.
       DEFAULT_TENANT: ${MEDIA_MCP_TENANT_ID:-local}
+      ACCEPTED_LANGUAGES:
+      ACCEPTED_TOOL_CONTRACTS:
+      CREATE_TEXT_EMBEDDING_BUDGET_S:
+      DEFAULT_ALLOWED_CLASSIFICATIONS:
+      DETECTION_CONFIDENCE_FLOOR:
+      DURATION_TOLERANCE_S:
+      EMBEDDING_BATCH_HTTP_TIMEOUT_S:
+      EMBEDDING_BUDGET_S:
+      EMBEDDING_DIM:
+      EMBEDDING_HTTP_TIMEOUT_S:
+      EMBEDDING_MODEL:
+      EMBEDDING_MODELS:
+      EMBEDDING_MODEL_REVISION:
+      INDEX_STATE_BUDGET_S:
+      LITELLM_API_KEY:
+      LITELLM_BASE_URL:
+      PG_LOCK_TIMEOUT_S:
+      PG_POOL_ACQUIRE_TIMEOUT_S:
+      PG_POOL_MAX_SIZE:
+      PG_POOL_MIN_SIZE:
+      PG_STATEMENT_TIMEOUT_S:
+      RERANK_HTTP_TIMEOUT_S:
+      RERANK_MODEL:
+      RERANK_MODELS:
+      RERANK_MODEL_REVISION:
+      RETRIEVE_EVIDENCE_BUDGET_S:
+      SEARCH_BUDGET_S:
+      SEARCH_MCP_HTTP_ALLOWED_HOSTS:
+      SEARCH_MCP_HTTP_ALLOWED_ORIGINS:
+      SEARCH_TRACE_BUDGET_S:
+      SEARCH_TRACE_RETENTION_DAYS:
+      <<: *proxy-env
     ports:
       - "127.0.0.1:${VIDEO_SEARCH_PORT:-8000}:8000"
     depends_on:
@@ -124,7 +167,6 @@ services:
     build:
       context: ./media-processing
       dockerfile: deploy/Dockerfile
-    env_file: .env
     environment:
       MEDIA_MCP_WORKSPACE_ROOT: /workspace
       MEDIA_MCP_MODEL_CACHE_ROOT: /models
@@ -142,6 +184,30 @@ services:
       # loopback pair, all at the port below. Publishing on a *different* host port is the one case
       # that still needs the list, because the Host header carries that port. No command either: the
       # image's CMD is this server.
+      MEDIA_MCP_DEADLINE_CEILING_SECONDS:
+      MEDIA_MCP_DEADLINE_FACTOR:
+      MEDIA_MCP_DEADLINE_FLOOR_SECONDS:
+      MEDIA_MCP_DEADLINE_SLACK_SECONDS:
+      MEDIA_MCP_HTTP_ALLOWED_HOSTS:
+      MEDIA_MCP_HTTP_ALLOWED_ORIGINS:
+      MEDIA_MCP_IDEMPOTENCY_MAX_RECORDS:
+      MEDIA_MCP_IDEMPOTENCY_RETENTION_SECONDS:
+      MEDIA_MCP_INFERENCE_API_KEY:
+      MEDIA_MCP_INFERENCE_BASE_URL:
+      MEDIA_MCP_INFERENCE_TIMEOUT_SECONDS:
+      MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL:
+      MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILE:
+      MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES:
+      MEDIA_MCP_INFERENCE_VISION_MODEL:
+      MEDIA_MCP_INFERENCE_VISION_PROFILES:
+      MEDIA_MCP_INFERENCE_WARMUP:
+      MEDIA_MCP_MAX_SOURCE_BYTES:
+      MEDIA_MCP_MEDIA_CAPACITY:
+      MEDIA_MCP_OPERATOR_PROFILE_ROOT:
+      MEDIA_MCP_PRINCIPAL_ID:
+      MEDIA_MCP_TENANT_ID:
+      MEDIA_MCP_TRACKING_FEATURE_INTERVAL:
+      <<: *proxy-env
     # Without capabilities, uid 0 on a rootful daemon cannot write a workspace another user owns, so
     # the uid has to be the one up.sh writes to .env (`python -m acquisition.identity`).
     user: "${MEDIA_CONTAINER_UID:-1000}:${MEDIA_CONTAINER_GID:-1000}"
@@ -156,7 +222,7 @@ services:
     ports:
       - "127.0.0.1:${MEDIA_PROCESSING_PORT:-8765}:8765"
     healthcheck:
-      # --noproxy because env_file forwards http_proxy in, and curl would otherwise route even
+      # --noproxy because http_proxy is passed in, and curl would otherwise route even
       # loopback through it and report a healthy server as unhealthy.
       test: ["CMD", "curl", "-fsS", "--noproxy", "*", "-o", "/dev/null", "http://127.0.0.1:8765/health"]
       # Poll fast while starting so `up --wait` stays quick, then back off: every check makes the
@@ -187,7 +253,6 @@ services:
     mem_limit: 1g
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev
-    env_file: .env
     environment:
       PGHOST: pgvector-db
       PGPORT: "5432"
@@ -198,6 +263,21 @@ services:
       SEARCH_MCP_URL: http://video-curation-search:8000/mcp
       # One tenant for the stack: the one media-processing runs as.
       CURATION_DEFAULT_TENANT: ${MEDIA_MCP_TENANT_ID:-local}
+      CURATION_CALL_LOG:
+      CURATION_INDEX_CALL_TIMEOUT_S:
+      CURATION_LEASE_S:
+      CURATION_MAX_CONCURRENT_JOBS:
+      CURATION_MAX_RECORDED_ERRORS:
+      CURATION_MCP_HTTP_ALLOWED_HOSTS:
+      CURATION_MCP_HTTP_ALLOWED_ORIGINS:
+      CURATION_PG_POOL_MAX_SIZE:
+      CURATION_PG_POOL_MIN_SIZE:
+      CURATION_PG_STATEMENT_TIMEOUT_S:
+      CURATION_POLL_INTERVAL_S:
+      CURATION_UPSTREAM_ATTEMPTS:
+      CURATION_UPSTREAM_CALL_MARGIN_S:
+      CURATION_UPSTREAM_RETRY_BACKOFF_S:
+      <<: *proxy-env
     ports:
       - "127.0.0.1:${MEDIA_CURATION_PORT:-8766}:8000"
     depends_on:

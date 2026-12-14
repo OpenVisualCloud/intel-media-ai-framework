@@ -95,6 +95,38 @@ container_uid_gid() {
     echo "$(id -u) $(id -g)"
   fi
 }
+# Prints a new LiteLLM virtual key named $1, limited to the models picked in categories $3... (0 Reasoning ...
+# 4 VLM) and, when $2 is not empty, to the routes in $2 (a JSON list). It replaces the key of that name from an
+# earlier run, so each component holds the narrowest key that works for it, never the master key.
+litellm_key() {
+  local i models=() a
+  for i in "${@:3}"; do read -ra a <<<"${sel[i]}"; models+=("${a[@]}"); done
+  LL_KEY=$KEY LL_ALIAS=$1 LL_ROUTES=$2 python3 - "${models[@]}" <<'PY' || die "LiteLLM did not create the $1 key"
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+alias = os.environ["LL_ALIAS"]
+def call(path, body=None):
+    req = urllib.request.Request("http://127.0.0.1:4000" + path, body and json.dumps(body).encode(),
+                                 {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["LL_KEY"]})
+    with http.open(req, timeout=30) as r:
+        return json.load(r)
+if not sys.argv[1:]:
+    sys.exit(f"no models picked for {alias}: LiteLLM would allow it every model")  # models: [] means all of them
+try:
+    call("/key/delete", {"key_aliases": [alias]})
+except urllib.error.HTTPError as e:
+    if e.code not in (400, 404):  # no key of that name yet
+        raise
+body = {"key_alias": alias, "models": sys.argv[1:]}
+if os.environ["LL_ROUTES"]:
+    body["allowed_routes"] = json.loads(os.environ["LL_ROUTES"])
+key = call("/key/generate", body)["key"]
+# The delete above must have worked: an older key of this name would stay valid next to the new one.
+if (n := call("/key/list?key_alias=" + urllib.parse.quote(alias))["total_count"]) != 1:
+    sys.exit(f"{n} LiteLLM keys named {alias}; delete the older ones in LiteLLM's UI")
+print(key)
+PY
+}
 
 # Fails early when a container stops, is OOM-killed, or restarts MAX_RESTARTS times: its restart policy
 # (unless-stopped) would otherwise keep it in a restart loop, never healthy, until WAIT_SECS runs out.
@@ -790,8 +822,14 @@ step "7/13 MCP servers"
 (cd "$MCP/media-processing" && uv sync --locked --all-groups --inexact -q && { make -s verify-models >/dev/null 2>&1 ||
   .venv/bin/python -c 'import runpy, sys; sys.path.insert(0, "."); import acquisition.containers as c; c.EXPORT_TIMEOUT_SECONDS = None; runpy.run_path("scripts/prepare_models.py", run_name="__main__")' \
     --output-root "$PWD/.models" --build-root "$PWD/.model-build"; })
-export LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY=$KEY
-export MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INFERENCE_API_KEY=$KEY
+# Each server's own LiteLLM key, limited to the models it calls: search embeds and reranks, media-processing
+# captions and transcribes. media-curation calls no model.
+wait_http http://127.0.0.1:4000/health/liveliness
+# One assignment per line: set -e stops on a failed $(...) only there.
+SEARCH_KEY=$(litellm_key imf-video-curation-search "" 1 2)
+MEDIA_KEY=$(litellm_key imf-media-processing "" 4 3)
+export LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY=$SEARCH_KEY
+export MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INFERENCE_API_KEY=$MEDIA_KEY
 export MEDIA_MCP_INFERENCE_VISION_MODEL=${prim[4]}
 export MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL=${prim[3]}
 export MEDIA_MCP_INFERENCE_VISION_PROFILES=$VISION_PROFILES MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES=$TRANSCRIBE_PROFILES
@@ -803,8 +841,8 @@ bash "$MCP/up.sh"
 envval() { sed -n "s/^$1=//p" "$MCP/.env" | tail -1; }
 # up.sh seeds a new .env from .env.example and keeps an existing one: point both at the toolkit gateway and the picked models.
 sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$PGPW|" "$MCP/.env"
-for kv in LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY="$KEY" \
-          MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INFERENCE_API_KEY="$KEY" \
+for kv in LITELLM_BASE_URL=http://agentic-litellm:4000 LITELLM_API_KEY="$SEARCH_KEY" \
+          MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INFERENCE_API_KEY="$MEDIA_KEY" \
           EMBEDDING_MODEL="${prim[1]}" RERANK_MODEL="${prim[2]}" \
           MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL="${prim[3]}" MEDIA_MCP_INFERENCE_VISION_MODEL="${prim[4]}"; do
   [[ $(envval "${kv%%=*}") == "${kv#*=}" ]] || sed -i "s|^${kv%%=*}=.*|$kv|" "$MCP/.env"
@@ -929,8 +967,9 @@ EOF
   docker compose -f "$ROOT/ui/langflow/compose.yaml" up -d
   wait_healthy imf-langflow
   # Defaults: the MCP servers and gateway variables are set every run; the flow is imported once (users may edit it).
+  LANGFLOW_KEY=$(litellm_key imf-langflow "" 0)   # the agent's model: Reasoning
   LF_MCP="mcp-search=http://video-curation-search:8000/mcp mcp-media=http://media-processing:8765/mcp media-curation=http://media-curation:8000/mcp" \
-  LF_PW=$LF_PW LF_KEY=$KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json \
+  LF_PW=$LF_PW LF_KEY=$LANGFLOW_KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json \
   LF_SELECTOR=$ROOT/ui/langflow/maif_model_selector.py python3 - <<'PY'
 import copy, gzip, json, os, urllib.error, urllib.parse, urllib.request
 PROJECT = "Intel Media AI Framework"
@@ -1141,7 +1180,8 @@ PY
   ws=$(envval MEDIA_WORKSPACE_HOST_PATH); ws=${ws:-./media-processing/.workspace}
   [[ $ws == /* ]] || ws=$MCP/${ws#./}
   tenant=$(envval MEDIA_MCP_TENANT_ID)
-  for kv in "LANGFLOW_FLOW_ID=${ids% *}" "LANGFLOW_API_KEY=${ids#* }" "LITELLM_API_KEY=$KEY" \
+  DEMO_KEY=$(litellm_key imf-demo-ui '["/v1/model/info"]' 0 1 2 3 4)   # the Models panel only lists them
+  for kv in "LANGFLOW_FLOW_ID=${ids% *}" "LANGFLOW_API_KEY=${ids#* }" "LITELLM_API_KEY=$DEMO_KEY" \
     "PGPASSWORD=$PGPW" "DEMO_TENANT=${tenant:-local}" "SEARCH_MCP_URL=http://127.0.0.1:${SEARCH_PORT:-8000}/mcp"; do
     k=${kv%%=*}
     if grep -q "^$k=" "$DEMO/.env"; then sed -i "s|^$k=.*|$kv|" "$DEMO/.env"; else echo "$kv" >>"$DEMO/.env"; fi
@@ -1169,8 +1209,8 @@ $( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (
 $(for i in 0 1 2 3 4; do for m in ${sel[i]}; do printf '  %-15s %s\n' "${CATS[i]}" "$m"; done; done)
   (served through LiteLLM; the model servers publish no port)
 
-  Keys (not printed): LiteLLM master key in $TK/docker/.env (LITELLM_MASTER_KEY),
-  copied to $MCP/.env and $CP/.env. HF token in $TK/docker/config.cfg.
+  Keys (not printed): LiteLLM master key in $TK/docker/.env (LITELLM_MASTER_KEY) and $CP/.env;
+  each other component's own key in $MCP/.env, $ROOT/ui/demo/.env and Langflow. HF token in $TK/docker/config.cfg.
 EOF
 mem=$(engines_mem)
 weights=$(docker system df -v --format '{{json .Volumes}}' | python3 -c 'import json, sys

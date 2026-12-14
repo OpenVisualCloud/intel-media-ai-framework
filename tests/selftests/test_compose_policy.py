@@ -162,3 +162,25 @@ def test_the_segmentation_itself_passes(tmp_path: Path) -> None:
     }
     networks = {"model-net": {"internal": True}, "db-net": {"external": True, "name": "docker_db-net"}}
     assert failures(tmp_path, services, networks) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "service", "reported"),
+    [
+        ("media-processing", {**HARDENED, "env_file": ".env"}, "takes a whole env_file"),
+        ("media-processing", {**HARDENED, "environment": {"PGPASSWORD": None}}, "receives PGPASSWORD"),
+        ("media-processing", {**HARDENED, "environment": ["POSTGRES_PASSWORD=x"]}, "receives POSTGRES_PASSWORD"),
+        ("media-curation", {**HARDENED, "environment": {"X": "${LITELLM_API_KEY}"}}, "receives LITELLM_API_KEY"),
+        ("video-curation-search", {**HARDENED, "environment": ["LITELLM_MASTER_KEY"]}, "receives LITELLM_MASTER_KEY"),
+    ],
+)
+def test_each_secret_rule_reports_its_violation(
+    tmp_path: Path, name: str, service: dict[str, Any], reported: str
+) -> None:
+    found = failures(tmp_path, {name: service})
+    assert any(reported in message for message in found), found
+
+
+def test_a_server_may_receive_its_own_secret(tmp_path: Path) -> None:
+    service = {**HARDENED, "environment": {"MEDIA_MCP_INFERENCE_API_KEY": None, "MEDIA_MCP_TENANT_ID": "local"}}
+    assert failures(tmp_path, {"media-processing": service}) == []
