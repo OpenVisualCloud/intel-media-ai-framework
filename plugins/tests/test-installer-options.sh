@@ -155,9 +155,10 @@ kv_set "$env" CURATION_CALL_LOG 0
 expect "call log off: the same line, switched off" "# CURATION_CALL_LOG=1
 CURATION_CALL_LOG=0" grep 'CURATION_CALL_LOG=' "$env"
 
-# Step 4: the memory and disk table. No Docker here, so no model is downloaded yet.
+# Step 4: the memory and disk table. No Docker and an empty host cache here, so no model is downloaded yet.
 # shellcheck disable=SC2329  # resource_check calls it
 docker() { return 1; }
+real_cache=$HF_CACHE_ROOT HF_CACHE_ROOT=$(mktemp -d)
 picks=(Qwen/Qwen3-30B-A3B BAAI/bge-m3)
 yq -i '.models["Qwen/Qwen3-30B-A3B"].environment.VLLM_CPU_KVCACHE_SPACE = "20"' "$TK/docker/model-configs.yaml"
 rc_row() { resource_check 500 500 | sed -n "s|^  $1 *||p" | tr -s ' '; }
@@ -168,6 +169,9 @@ expect "enough of both: no warning" "" rc_warns 127 90
 expect "models fit, short of the Workload Runway" "Models fit" rc_warns 126 90
 expect "short of memory and disk: both warnings" "Not enough memory
 Not enough disk" rc_warns 94 89
+mkdir "$HF_CACHE_ROOT/BAAI--bge-m3" && head -c 1M /dev/zero >"$HF_CACHE_ROOT/BAAI--bge-m3/w"
+expect "a model in the host cache needs no disk" "- 7 GB 0 GB (cached, 1 GB)" rc_row BAAI/bge-m3
+rm -rf "$HF_CACHE_ROOT" && HF_CACHE_ROOT=$real_cache
 unset -f docker
 # Step 7: the models a caller may choose, named in PROFILE_NAMES, first picked = default.
 read -ra options <<<"${OPTS[3]} ${OPTS[4]}"

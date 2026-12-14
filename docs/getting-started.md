@@ -45,6 +45,7 @@
     - [4.1.1 Configuring Proxy Bypass](#411-configuring-proxy-bypass)
     - [4.1.2 Example: Connecting a Custom Model Endpoint](#412-example-connecting-a-custom-model-endpoint)
     - [4.1.3 Connecting Langflow with Custom Model Endpoints](#413-connecting-langflow-with-custom-model-endpoints)
+    - [4.1.4 Proxy That Inspects TLS](#414-proxy-that-inspects-tls)
   - [4.2 Installer Stops: agentic-postgres Refuses the vault.yml Passwords](#42-installer-stops-agentic-postgres-refuses-the-vaultyml-passwords)
 
 ---
@@ -552,6 +553,16 @@ When connecting endpoints directly in Langflow without LiteLLM:
 1. Apply `no_proxy` and `NO_PROXY` settings as described above.
 2. Add the custom host/IP to `LANGFLOW_SSRF_ALLOWED_HOSTS` in `ui/langflow/compose.yaml`.
 3. Recreate the Langflow container to apply the changes.
+
+#### 4.1.4 Proxy That Inspects TLS
+
+A proxy or firewall that inspects HTTPS traffic re-signs it with its own root CA. The installer checks every download
+host first, and stops with `TLS verification to <host> failed (curl exit 60)` when this system does not trust that CA.
+Ask your IT team to add your organisation's root CA to the system trust store, then re-run the installer. The
+installer points uv and Python at that store, so the CA works for every tool.
+
+Do not disable certificate checks (`curl -k`, `wget --no-check-certificate`, `pip --trusted-host`): they let anyone on
+the path read and change the downloads.
 
 ### 4.2 Installer Stops: agentic-postgres Refuses the vault.yml Passwords
 

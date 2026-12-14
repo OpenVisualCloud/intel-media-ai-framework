@@ -52,10 +52,6 @@ function Header() {
       <div className="flex items-center gap-2 text-xs">
         {isLive ? <RefreshButton /> : null}
         <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-[var(--color-ink)] ring-1 ring-inset ring-[var(--color-line)]">
-          <span className="sr-only">Environment: </span>
-          {runtimeConfig.app.environmentName}
-        </span>
-        <span className="rounded-full bg-slate-100 px-2.5 py-1 font-medium text-[var(--color-ink)] ring-1 ring-inset ring-[var(--color-line)]">
           <span className="sr-only">Platform: </span>
           {getPlatformProfileLabel()}
         </span>

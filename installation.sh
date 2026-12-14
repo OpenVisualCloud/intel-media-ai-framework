@@ -167,22 +167,25 @@ engines_mem() {
     v = $2 + 0; if ($2 ~ /MiB/) v /= 1024; else if ($2 ~ /KiB/) v /= 1048576; s += v } END { printf "%.0f", s }'
 }
 # Prints what the picked models need against what this host has ($1 GB memory, $2 GB disk); warns, never stops.
-# A model whose cache volume exists needs no disk.
+# A model already in the host cache (Florence-2: in its cache volume) needs no disk.
 # shortcut: the images always count STACK_DISK, even when pulled already; check each image if that false-warns.
 resource_check() {
-  local m v kv mem disk vol note need_mem=$STACK_MEM need_disk=$STACK_DISK row='  %-40s %9s %8s %8s%s\n'
-  printf '\033[1;34m  %-40s %9s %8s %8s\033[0m\n' Model "KV cache" Memory Disk
+  local m kv mem disk have note need_mem=$STACK_MEM need_disk=$STACK_DISK row='  %-40s %9s %8s  %11s%s\n'
+  printf '\033[1;34m  %-40s %9s %8s  %16s\033[0m\n' Model "KV cache" Memory "Disk needed"
   for m in "${picks[@]}"; do
     kv=$(yq ".models[\"$m\"].environment.VLLM_CPU_KVCACHE_SPACE // 0" "$TK/docker/model-configs.yaml")
     mem=$((MEM_BASE[$m] + kv)) disk=${DISK[$m]} note=
-    if [[ $m == microsoft/Florence-2-base ]]; then vol=docker_florence2-model-cache
-    else v=$(vllm_name "$m"); vol=docker_vllm-model-cache-${v#agentic-vllm-}; fi
-    if docker volume inspect "$vol" >/dev/null 2>&1; then disk=0 note=" (downloaded)"; fi
+    if [[ $m == microsoft/Florence-2-base ]]; then
+      docker volume inspect docker_florence2-model-cache >/dev/null 2>&1 && disk=0 note=" (cached)"
+    # The vLLM weights are on the host (step 5 only bind-mounts them), so their directory decides.
+    elif have=$(du -sBG "$HF_CACHE_ROOT/${m//\//--}" 2>/dev/null | cut -f1 | tr -dc 0-9) && ((have)); then
+      disk=0 note=" (cached, $have GB)"
+    fi
     # shellcheck disable=SC2059  # $row is the format
     printf "$row" "$m" "$( ((kv)) && echo "$kv GB" || echo -)" "$mem GB" "$disk GB" "$note"
     need_mem=$((need_mem + mem)) need_disk=$((need_disk + disk))
   done
-  printf '  %s\n' "$(printf '%.0s-' {1..69})"
+  printf '  %s\n' "$(printf '%.0s-' {1..78})"
   # shellcheck disable=SC2059
   printf "$row" "Rest of the stack and its images" "" "$STACK_MEM GB" "$STACK_DISK GB" "" \
     "Total for the models and the stack" "" "$need_mem GB" "$need_disk GB" "" \
@@ -402,6 +405,10 @@ fi
 
 # --- 1. Prerequisites ----------------------------------------------------------
 step "1/13 Prerequisites"
+# A TLS-inspecting proxy re-signs HTTPS with its own root CA, which is added to the system store only: point uv and
+# Python (certifi, built-in roots) at that store too. A value the caller set is kept.
+ca=/etc/ssl/certs/ca-certificates.crt
+[[ ! -f $ca ]] || export UV_SYSTEM_CERTS=1 SSL_CERT_FILE=${SSL_CERT_FILE:-$ca} REQUESTS_CA_BUNDLE=${REQUESTS_CA_BUNDLE:-$ca}
 # Proxy: the toolkit's config.cfg is the only source. Asked once on the first run, saved there in step 4.
 # Set = corporate network; empty = public network.
 if cfg_written; then
@@ -537,8 +544,16 @@ if [[ -z $have_uv || $(printf '%s\n' "$UV_VERSION" "$have_uv" | sort -V | head -
 fi
 
 mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
-for u in https://huggingface.co https://registry-1.docker.io/v2/; do
-  curl -4 -sS -o /dev/null --max-time 15 "$u" || die "Cannot reach $u over IPv4 (proxy? delete $TK/docker/config.cfg and re-run to answer again)."
+# shortcut: fixed list of the hosts the install downloads from; add any new download host here.
+for u in https://huggingface.co https://registry-1.docker.io/v2/ https://github.com https://pypi.org \
+  https://files.pythonhosted.org https://registry.npmjs.org https://astral.sh https://storage.openvinotoolkit.org; do
+  rc=0; curl -4 -sS -I --proto =https -o /dev/null --max-time 15 "$u" || rc=$?
+  # 60: the certificate is not trusted, 77: the CA file is unreadable; no retry or proxy setting fixes either.
+  ((rc != 60 && rc != 77)) || die "TLS verification to $u failed (curl exit $rc).
+  Your network appears to inspect HTTPS traffic with a certificate this system does not trust.
+  Ask your IT team to add your organisation's root CA to the system trust store, then re-run.
+  Do not disable certificate checks. See $ROOT/docs/getting-started.md (4.1.4 Proxy That Inspects TLS)."
+  ((rc == 0)) || die "Cannot reach $u over IPv4 (proxy? delete $TK/docker/config.cfg and re-run to answer again)."
 done
 # Docker pulls go through the daemon, not this shell: test that before installing anything.
 docker image inspect python:3.11-slim >/dev/null 2>&1 || docker pull -q python:3.11-slim >/dev/null ||
@@ -1106,6 +1121,7 @@ if [[ $PGADMIN == yes ]]; then
   # Saved login for servers.json, kept in pgAdmin's volume (not on the host); rewritten each run from vault.yml.
   # Server mode resolves PassFile inside the user's storage directory (email with @ as _).
   printf 'agentic-postgres:5432:*:postgres:%s\n' "$(vaultval postgres_admin_password)" |
+    # As pgAdmin's own user (5050), which owns the volume: cap_drop ALL leaves root no DAC_OVERRIDE to write there.
     docker exec -i imf-pgadmin sh -c 'd=/var/lib/pgadmin/storage/admin_example.com && mkdir -p "$d" &&
       umask 077 && cat > "$d/pgpass"'
   wait_healthy imf-pgadmin
@@ -1197,20 +1213,26 @@ fi
 
 # --- 13. Summary -----------------------------------------------------------------------
 step "13/13 Done"
+# Sign-in names as actually set: a container's env (else $3), or the Vite auth code's fixed user.
+cenv() { docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null | sed -n "s/^$2=//p" | grep . || echo "${3-}"; }
+src_user() { sed -n 's/.*same(username, "\([^"]*\)").*/\1/p' "$1" | head -1; }
+llm_pw=LITELLM_MASTER_KEY; [[ -z $(cenv agentic-litellm UI_PASSWORD) ]] || llm_pw=UI_PASSWORD
 cat <<EOF
-  Control plane   http://127.0.0.1:8080      (user admin, password: IMF_CP_PASSWORD in $CP/.env)
-$( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173      (user admin, password: IMF_DEMO_PASSWORD in $DEMO/.env)" )
-  LiteLLM         http://localhost:4000      (UI: /ui)
+  Control plane   http://127.0.0.1:8080      (username: $(src_user "$CP/vite.proxy.ts"), password: IMF_CP_PASSWORD in $CP/.env)
+$( [[ $LANGFLOW == yes ]] && echo "  Demo UI         http://127.0.0.1:5173      (username: $(src_user "$DEMO/vite-demo-auth.ts"), password: IMF_DEMO_PASSWORD in $DEMO/.env)" )
+  LiteLLM         http://127.0.0.1:4000/ui   (username: $(cenv agentic-litellm UI_USERNAME admin), password: $llm_pw in $TK/docker/.env)
   MCP search      http://127.0.0.1:$SEARCH_PORT/mcp
   MCP media       http://127.0.0.1:$MEDIA_PORT/mcp
   MCP curation    http://127.0.0.1:$CURATION_PORT/mcp
-$( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860      (user admin, password: LANGFLOW_SUPERUSER_PASSWORD in $ROOT/ui/langflow/.env)" )
-$( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (user admin@example.com, password: PGADMIN_PASSWORD in $ROOT/ui/pgadmin/.env; server agentic-postgres pre-registered)" )
+$( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860      (username: $(cenv imf-langflow LANGFLOW_SUPERUSER), password: LANGFLOW_SUPERUSER_PASSWORD in $ROOT/ui/langflow/.env)" )
+$( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (username: $(cenv imf-pgadmin PGADMIN_DEFAULT_EMAIL), password: PGADMIN_PASSWORD in $ROOT/ui/pgadmin/.env; server agentic-postgres pre-registered)" )
 $(for i in 0 1 2 3 4; do for m in ${sel[i]}; do printf '  %-15s %s\n' "${CATS[i]}" "$m"; done; done)
   (served through LiteLLM; the model servers publish no port)
 
-  Keys (not printed): LiteLLM master key in $TK/docker/.env (LITELLM_MASTER_KEY) and $CP/.env;
-  each other component's own key in $MCP/.env, $ROOT/ui/demo/.env and Langflow. HF token in $TK/docker/config.cfg.
+  Keys (not printed)
+    LiteLLM master key: LITELLM_MASTER_KEY in $TK/docker/.env and $CP/.env
+    Component keys: each in $MCP/.env, $ROOT/ui/demo/.env and Langflow
+    HF token: hugging_face_token in $TK/docker/config.cfg
 EOF
 mem=$(engines_mem)
 weights=$(docker system df -v --format '{{json .Volumes}}' | python3 -c 'import json, sys
@@ -1224,12 +1246,31 @@ cat <<EOF2
   Disk            model weights: ${weights} GB in Docker volumes (*model-cache*, kept for models not picked)
 
   Next steps
-    Change models   ./installation.sh --models
+    Change models   $0 --models
     Check health    docker ps --format 'table {{.Names}}\t{{.Status}}'
     Logs            docker logs -f <container>   (e.g. agentic-litellm, ${vllm[0]})
-    Start again     ./installation.sh   (guide: docs/installation.md)
-    Uninstall       ./installation.sh --uninstall   (add --purge for the model caches too)
+    Start again     $0   (guide: $ROOT/docs/installation.md)
+    Uninstall       $0 --uninstall   (add --purge for the model caches too)
 EOF2
+# The UIs listen on 127.0.0.1 only; an SSH tunnel with the same ports makes the links above work on a laptop.
+ui_ports=(8080 4000); [[ $LANGFLOW == yes ]] && ui_ports+=(7860 5173); [[ $PGADMIN == yes ]] && ui_ports+=(5050)
+host_ip=$(awk '{print $3}' <<<"${SSH_CONNECTION:-}")
+[[ -n $host_ip ]] || host_ip=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p')
+[[ -n $host_ip ]] || host_ip=$(hostname -I | awk '{print $1}')
+laptop_ip=$(awk '{print $1}' <<<"${SSH_CLIENT:-}")
+ssh_port=$(awk 'NF && $4 != 22 {print " -p " $4}' <<<"${SSH_CONNECTION:-}")
+fwd() { local p; for p in "${ui_ports[@]}"; do printf ' %s %s:127.0.0.1:%s' "$1" "$p" "$p"; done; }
+hi=$'\033[0;36m' hi_off=$'\033[0m'
+cat <<EOF3
+
+  Open the UIs from your laptop (keep the command running, e.g. in tmux/psmux; then use the links above)
+    SSH connection from laptop (PowerShell, cmd or a terminal):
+        ${hi}ssh -N$ssh_port$(fwd -L) ${SUDO_USER:-$USER}@$host_ip${hi_off}
+    SSH connection from server (run here; needs an SSH server on the laptop):
+        ${hi}ssh -N$(fwd -R) <laptop-user>@${laptop_ip:-<laptop-ip>}${hi_off}
+    Logins: as listed above
+    Port in use on the laptop: change its first number (e.g. 18080:127.0.0.1:8080)
+EOF3
 if ((${#WARNS[@]})); then
   printf '\n\033[1;33m  Warnings during this run\033[0m\n'
   printf '    - %s\n' "${WARNS[@]}"

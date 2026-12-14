@@ -158,7 +158,7 @@ The defaults are fine; they normally need no change.
 |---|---|---|
 | `IMF_DATA_SOURCE_MODE` | `simulated` | `simulated` (sample data, no network) or `live` |
 | `IMF_PRODUCT_NAME` | `Control Plane` | Header label |
-| `IMF_ENVIRONMENT_NAME` | | Environment badge, e.g. `Development` |
+| `IMF_ENVIRONMENT_NAME` | | Environment name on the Overview and Configuration pages, e.g. `Development` |
 | `IMF_REQUEST_TIMEOUT_MS` | `20000` | Timeout of each upstream call |
 | `IMF_SNAPSHOT_TTL_MS` | `10000` | How long one status reading is reused across a page |
 | `IMF_TLS_INSECURE_SKIP_VERIFY` | | `true` disables certificate checks for `https` service URLs and logs a warning. Prefer `NODE_EXTRA_CA_CERTS`. Server only |

@@ -17,7 +17,9 @@ export function ExternalLinkButton({
   variant = "primary",
   unconfiguredHint = "Not configured",
 }: ExternalLinkButtonProps) {
-  const url = getIntegrationUrl(urlKey);
+  const baseUrl = getIntegrationUrl(urlKey);
+  // The LiteLLM URL is also the API base for the proxy; its dashboard is under /ui.
+  const url = baseUrl && urlKey === "litellmUrl" ? `${baseUrl.replace(/\/+$/, "")}/ui` : baseUrl;
 
   const base = "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors";
   const enabledStyle =
