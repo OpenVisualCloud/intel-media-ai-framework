@@ -711,6 +711,92 @@ async def test_a_split_request_publishes_the_whole_piece_set_in_source_order(
 
 
 @pytest.mark.anyio
+async def test_silence_the_run_filled_into_a_gap_is_published_and_reported(tmp_path) -> None:
+    """A piece holding silence for a gap in the source's timestamps still succeeds, and says so.
+
+    The piece covers its span because the timeline is what a transcript is placed on, but the
+    silence is not audio the source had, so the result names the piece and how much of it there is.
+    A set with none says nothing, which every other test here already holds.
+    """
+    _, context, digest = _provision(tmp_path)
+    extractor = DriftingAudioExtractor(
+        lambda pieces: tuple(
+            replace(piece, silence_ns=50_000_000 if piece.output_index == 1 else 0) for piece in pieces
+        )
+    )
+    service = ExtractAudioService(
+        execution_context=context,
+        source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
+        discoverer=FakeVideoDiscoverer(duration_ns=29_000_000_000),
+        artifact_store=WorkspaceArtifactStore(),
+        idempotency_repository=InMemoryIdempotencyRepository(),
+        audio_extractor=extractor,
+        capacity=MediaOperationCapacity(1),
+    )
+
+    result = await service.extract(
+        ExtractAudioRequest.model_validate(
+            {
+                "workspace_id": context.workspace_handle.workspace_id,
+                "idempotency_key": "silence",
+                "source": {"uri": "workspace://inputs/clip.mp4", "expected_sha256": digest},
+                "options": {"piece_duration_ns": 6_000_000_000, "overlap_ns": 3_000_000_000},
+            }
+        )
+    )
+
+    assert result.status == "ok"
+    assert len(result.artifacts) == 9
+    assert len(result.warnings) == 1
+    assert "piece 1" in result.warnings[0]
+    assert "50000000 ns of silence" in result.warnings[0]
+
+
+@pytest.mark.anyio
+async def test_audio_the_run_dropped_from_an_overlap_is_reported_per_piece(tmp_path) -> None:
+    """A piece missing audio its timestamps overlap still succeeds, and says what it left out.
+
+    Dropping the overlap is what keeps the rest of the piece on the timeline, but the samples were
+    the source's, so the result names the piece and how much. Two overlapping pieces that share one
+    gap each speak of their own piece, so the notes do not read as two gaps.
+    """
+    _, context, digest = _provision(tmp_path)
+    extractor = DriftingAudioExtractor(
+        lambda pieces: tuple(
+            replace(piece, silence_ns=50_000_000, dropped_ns=5_000_000) if piece.output_index in (1, 2) else piece
+            for piece in pieces
+        )
+    )
+    service = ExtractAudioService(
+        execution_context=context,
+        source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
+        discoverer=FakeVideoDiscoverer(duration_ns=29_000_000_000),
+        artifact_store=WorkspaceArtifactStore(),
+        idempotency_repository=InMemoryIdempotencyRepository(),
+        audio_extractor=extractor,
+        capacity=MediaOperationCapacity(1),
+    )
+
+    result = await service.extract(
+        ExtractAudioRequest.model_validate(
+            {
+                "workspace_id": context.workspace_handle.workspace_id,
+                "idempotency_key": "dropped",
+                "source": {"uri": "workspace://inputs/clip.mp4", "expected_sha256": digest},
+                "options": {"piece_duration_ns": 6_000_000_000, "overlap_ns": 3_000_000_000},
+            }
+        )
+    )
+
+    assert result.status == "ok"
+    assert len(result.artifacts) == 9
+    assert len(result.warnings) == 4
+    assert [warning.split(" ")[2] for warning in result.warnings] == ["1", "1", "2", "2"]
+    assert all("contains 50000000 ns of silence" in warning for warning in result.warnings[0::2])
+    assert all("leaves out 5000000 ns of the source's audio" in warning for warning in result.warnings[1::2])
+
+
+@pytest.mark.anyio
 async def test_an_off_grid_piece_length_is_served_at_the_length_it_publishes(
     tmp_path,
 ) -> None:

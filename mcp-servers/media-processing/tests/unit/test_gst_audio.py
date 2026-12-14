@@ -40,9 +40,10 @@ from media_mcp.pipelines.audio import (
     AudioPiecePlan,
 )
 from media_mcp.pipelines.gst_audio import (
+    AUDIO_GAP_TOLERANCE_NS,
     AudioTimestampTracker,
     GstAudioExtractor,
-    trim_to_samples,
+    fit_to_samples,
 )
 
 _SECOND = 1_000_000_000
@@ -51,6 +52,11 @@ _SAMPLES_PER_BUFFER = 1_000
 _ERROR, _WARNING, _EOS = 1, 2, 4
 _NULL, _PAUSED, _PLAYING = 0, 1, 2
 _FLUSH, _ACCURATE, _KEY_UNIT = 1, 2, 4
+_GAP_FLAG = 8
+_PROBE_BUFFER, _PROBE_EVENT_DOWNSTREAM = 16, 32
+_CLOCK_TIME_NONE = 2**64 - 1
+#: The rate `audiorate` works at, ahead of the resampler, and so the unit of its counters.
+_DECODED_RATE_HZ = 48_000
 #: The committed fixture's own declared duration, which is deliberately not a whole number of 16 kHz
 #: samples: a bare request publishes the span it measured, not the one the container reported.
 _FIXTURE_DURATION_NS = 2_021_333_333
@@ -91,20 +97,73 @@ def test_the_audio_timestamp_tracker_preserves_rounding_and_rejects_discontinuit
 
 
 class _FakeBuffer:
-    def __init__(self, pts: int, sample_count: int) -> None:
+    def __init__(self, pts: int, sample_count: int, *, duration: int = 0, flags: int = 0) -> None:
         self.pts = pts
+        self.duration = duration
+        self.flags = flags
         self._size = sample_count * 2
 
     def get_size(self) -> int:
         return self._size
 
+    def has_flags(self, flags: int) -> bool:
+        return self.flags & flags == flags
+
+    def unset_flags(self, flags: int) -> None:
+        self.flags &= ~flags
+
+
+class _FakeSegment(NamedTuple):
+    """A TIME segment as qtdemux opens it: `start` and `stop` on the buffers' clock, `time` the
+    source time `start` stands for."""
+
+    time: int
+    start: int
+    stop: int
+
+    def to_stream_time_full(self, _format, position: int) -> tuple[int, int]:
+        """`gst_segment_to_stream_time_full` at rate 1: past the stop too, and nothing for "none"."""
+        if position == _CLOCK_TIME_NONE:
+            return 0, _CLOCK_TIME_NONE
+        stream_time = self.time + position - self.start
+        return (1, stream_time) if stream_time >= 0 else (-1, -stream_time)
+
+    def copy(self) -> "_FakeSegment":
+        return self
+
+
+class _FakeEvent:
+    type = "segment"
+
+    def __init__(self, segment: _FakeSegment) -> None:
+        self._segment = segment
+
+    def parse_segment(self) -> _FakeSegment:
+        return self._segment
+
 
 class _FakeProbeInfo:
-    def __init__(self, buffer: _FakeBuffer) -> None:
+    def __init__(self, buffer: _FakeBuffer | None = None, event: _FakeEvent | None = None) -> None:
+        self.type = _PROBE_BUFFER if event is None else _PROBE_EVENT_DOWNSTREAM
         self._buffer = buffer
+        self._event = event
 
-    def get_buffer(self) -> _FakeBuffer:
+    def get_buffer(self) -> _FakeBuffer | None:
         return self._buffer
+
+    def get_event(self) -> _FakeEvent | None:
+        return self._event
+
+
+class _FakeCaps:
+    """What `audiorate`'s source pad carries: the decoded rate its counters are in."""
+
+    def get_structure(self, _index):
+        return self
+
+    def get_int(self, field: str) -> tuple[bool, int]:
+        assert field == "rate"
+        return True, _DECODED_RATE_HZ
 
 
 class _FakePad:
@@ -127,32 +186,69 @@ class _FakePad:
         assert self._callback is not None, "a buffer arrived with no probe registered"
         self._callback(self, _FakeProbeInfo(buffer))
 
+    def deliver_segment(self, segment: _FakeSegment) -> None:
+        assert self._callback is not None, "a segment arrived with no probe registered"
+        self._callback(self, _FakeProbeInfo(event=_FakeEvent(segment)))
+
+    @staticmethod
+    def get_current_caps() -> _FakeCaps:
+        return _FakeCaps()
+
+
+def _decoded_samples(duration_ns: int) -> int:
+    return duration_ns * _DECODED_RATE_HZ // _SECOND
+
 
 @dataclass(frozen=True)
 class _FakeSource:
-    """The audio a scripted run delivers, sample by sample.
+    """The audio a scripted run delivers, sample by sample, as the pinned runtime delivers it.
+
+    Every time a field names is **source time** — where the sample is heard. What reaches a probe is
+    stamped on the buffers' own clock and carried with the segment that maps one onto the other, as
+    qtdemux does, so the writer has to read it through the segment to get source time back.
 
     `first_pts_ns` is where the stream really begins, which is not always where a seek asked it to:
     an audio stream can start after the instant requested, and that is the case the adapter has to
     re-derive its whole tiling from. `end_ns` is the half-open end of the audio itself, which is not
-    the duration the container declares. `drift_ns` scripts the other failure — a seek that lands off
-    the sample it asked for — and is keyed by the start it asked for, because a correction that seeks
+    the duration the container declares. `drift_ns` scripts the failure — a seek that lands off the
+    sample it asked for — and is keyed by the start it asked for, because a correction that seeks
     somewhere new has to be able to drift there too.
 
-    `seek_skip_ns` is the **uniform** form of that, and it is not a failure: it is what ordinary AAC
-    does. Measured on 2026-09-04 in the pinned image against an internally admitted clip,
-    `basketball_demo_small_g60.mp4`, that this repository does not carry, whose audio track
-    carries an encoder-delay edit list: **every** seek delivered its first sample exactly 21 333 333 ns
-    — one 1024-sample frame at 48 kHz — after the instant it asked for, at six different targets, and
-    the whole delivered window moved with it. The committed two-second fixture shows none of that, and
-    both are ordinary media, so the adapter has to measure the skip rather than assume either.
+    `media_offset_ns` is how far the buffers' clock runs ahead of source time, which is an edit list's
+    doing and not a failure. Measured in the pinned image on 2026-12-14: the admitted basketball
+    footage, whose AAC track carries an encoder-delay edit list, stamps the sample heard at 0.5 s as
+    521 333 333 ns, one 1024-sample frame at 48 kHz on, and opens the segment with `time` 0.5 s and
+    `start` 521 333 333 ns; an AAC track behind a 0.5 s empty edit stamps the sample heard at 0.5 s
+    as 0, with `time` 0.5 s and `start` 0. Read raw, the first source lands every seek one frame late
+    and the second half a second early.
 
-    `end_overshoot_ns` scripts the residue of the same thing: with the seek pre-compensated, a piece
-    ends one 16 kHz sample past its span on some positions and exactly on it at others, because the
-    48 kHz frame grid and the 16 kHz sample grid are incommensurate — 21 333 333⅓ ns against
-    62 500 ns — so where the segment stop falls inside a frame decides whether one more output sample
-    rounds in. Measured in the same run: pieces 1 and 2 of a six-piece set overshot, pieces 0, 3 and 4
-    did not. It is keyed by requested start for `drift_ns`'s reason.
+    `end_overshoot_ns` scripts the residue a run leaves at its stop, keyed by requested start for
+    `drift_ns`'s reason. A positive one is a piece one 16 kHz sample long: the 48 kHz frame grid and
+    the 16 kHz sample grid are incommensurate — 21 333 333⅓ ns against 62 500 ns — so where the
+    segment stop falls inside a frame decides whether one more output sample rounds in (measured
+    2026-09-04: pieces 1 and 2 of a six-piece set overshot, pieces 0, 3 and 4 did not). **A negative
+    one is a piece that ends early by that much** with no fill, which is what a gap `audiorate`
+    leaves alone does: `audioresample` ignores input timestamps, so measured on 2026-12-14 a gap of 3
+    to 96 ticks of 48 kHz shortened its piece by exactly its own length.
+
+    `declared_end_ns` is where the track itself says it ends, which qtdemux reports as the stop of the
+    segment it opens: a seek's stop, or the track's end where that comes first. It defaults to
+    `end_ns`, because for every committed fixture, every remuxed and edit-listed file tried, and a
+    two-second AAC track inside a three-second video, the two were the same instant (measured
+    2026-12-14). Setting it later than `end_ns` is a stream that stops before the end its track
+    declares — a file cut off inside its media data — and then, as `audiorate` does at end of
+    stream, the run is filled with silence from the last sample to the segment's stop whenever that
+    is more than its tolerance (measured 2026-12-14 on a truncated copy of the committed fixture: a
+    piece whose audio stopped 193 ms before its stop reached the stop as one GAP buffer).
+
+    `silence_ns` and `dropped_ns` are what `audiorate` fills into a gap and throws away from an
+    overlap inside a run, keyed by requested start: a GAP buffer followed by audio on its source pad,
+    and its `add` and `drop` counters, in samples of the decoded rate. `pre_roll_silence_ns` is a fill
+    reaching PAUSED already made, which a flushing seek does not take off those counters.
+    `tail_silence_ns` is a gap running past a run's stop, keyed the same way: no audio follows it in
+    that run, so `audiorate` fills it at end of stream exactly as it fills a stream that stopped.
+    `hole_ns` is a stretch of the track that delivers no buffers at all, a gap longer than a piece: a
+    run that starts inside it delivers from its end, and one that lies wholly inside it delivers nothing.
 
     **A segment stop is inclusive here, because it is inclusive in the pinned runtime.** Measured on
     2026-09-04: a seek to `[1_000_000_000, 2_000_000_000]` over `tests/media/h264-aac-2s.mp4`
@@ -164,42 +260,83 @@ class _FakeSource:
     first_pts_ns: int
     end_ns: int
     drift_ns: tuple[tuple[int, int], ...] = ()
-    seek_skip_ns: int = 0
+    media_offset_ns: int = 0
     end_overshoot_ns: tuple[tuple[int, int], ...] = ()
+    declared_end_ns: int | None = None
+    silence_ns: tuple[tuple[int, int], ...] = ()
+    dropped_ns: tuple[tuple[int, int], ...] = ()
+    pre_roll_silence_ns: int = 0
+    tail_silence_ns: tuple[tuple[int, int], ...] = ()
+    hole_ns: tuple[int, int] | None = None
+
+    def _requested_start_ns(self, seek_range) -> int:
+        return self.first_pts_ns if seek_range is None else seek_range[0]
 
     def delivered_span(self, seek_range) -> tuple[int, int]:
-        """The first and last sample timestamps this run delivers, both inclusive.
-
-        A skip moves the whole delivered window rather than only its start, which is what the segment
-        being satisfied one frame late means: the run that asked for `[S, E]` delivers `[S + skip,
-        E + skip]`, so a caller wanting `[S, E]` has to ask one skip earlier at both ends.
-        """
-        requested_start_ns = self.first_pts_ns if seek_range is None else seek_range[0]
-        skip_ns = self.seek_skip_ns if seek_range is not None else 0
-        # The skip lands inside the track rather than before it: a seek aimed at the head of a file
-        # whose audio starts late delivers that start and nothing earlier, which is the case measured
-        # at target 0, while a seek past it delivers one skip late.
-        start_ns = max(requested_start_ns + skip_ns, self.first_pts_ns) + dict(self.drift_ns).get(requested_start_ns, 0)
+        """The first and last sample this run delivers, in source time, both inclusive."""
+        requested_start_ns = self._requested_start_ns(seek_range)
+        start_ns = max(requested_start_ns, self.first_pts_ns) + dict(self.drift_ns).get(requested_start_ns, 0)
+        if self.hole_ns is not None and self.hole_ns[0] <= start_ns < self.hole_ns[1]:
+            start_ns = self.hole_ns[1]
+        overshoot_ns = dict(self.end_overshoot_ns).get(requested_start_ns, 0)
         last_ns = self.end_ns - _NS_PER_SAMPLE
-        if seek_range is not None:
-            last_ns = min(
-                last_ns,
-                seek_range[1] + skip_ns + dict(self.end_overshoot_ns).get(requested_start_ns, 0),
-            )
-        return start_ns, last_ns
+        if seek_range is None:
+            return start_ns, last_ns + overshoot_ns
+        return start_ns, min(last_ns, seek_range[1] + overshoot_ns)
 
-    def emit(self, pad: _FakePad, seek_range) -> None:
+    def segment(self, seek_range) -> _FakeSegment:
+        """The segment the demuxer opens for this run: on the buffers' clock, stopped by the track."""
+        declared_end_ns = self.end_ns if self.declared_end_ns is None else self.declared_end_ns
+        time_ns = self.first_pts_ns if seek_range is None else max(seek_range[0], self.first_pts_ns)
+        stop_ns = declared_end_ns if seek_range is None else min(seek_range[1], declared_end_ns)
+        return _FakeSegment(time=time_ns, start=time_ns + self.media_offset_ns, stop=stop_ns + self.media_offset_ns)
+
+    def emit(self, pipeline: "_FakePipeline") -> int:
+        """Everything one run delivers past its seek, and how many samples reached the sink."""
+        seek_range, rate_pad = pipeline.seek_range, pipeline.other_pads.setdefault("rate", _FakePad())
+        requested_start_ns = self._requested_start_ns(seek_range)
+        segment = self.segment(seek_range)
+        pipeline.pad.deliver_segment(segment)
         start_ns, last_ns = self.delivered_span(seek_range)
         total = max(0, (last_ns - start_ns) // _NS_PER_SAMPLE + 1)
+        if total == 0:
+            # `skip-to-first`: with no first buffer `audiorate` fills nothing either.
+            return 0
+        silence_ns = dict(self.silence_ns).get(requested_start_ns, 0)
+        if silence_ns:
+            fill = _FakeBuffer(start_ns + self.media_offset_ns, 0, duration=silence_ns, flags=_GAP_FLAG)
+            rate_pad.deliver(fill)
+            assert not fill.has_flags(_GAP_FLAG), "the fill reached the resampler still flagged GAP"
+            pipeline.counters["add"] += _decoded_samples(silence_ns)
+        pipeline.counters["drop"] += _decoded_samples(dict(self.dropped_ns).get(requested_start_ns, 0))
+        rate_pad.deliver(_FakeBuffer(start_ns + self.media_offset_ns, _SAMPLES_PER_BUFFER))
+        tail_ns = dict(self.tail_silence_ns).get(requested_start_ns, 0)
+        if tail_ns:
+            gap_start_ns = last_ns + _NS_PER_SAMPLE - tail_ns + self.media_offset_ns
+            rate_pad.deliver(_FakeBuffer(gap_start_ns, 0, duration=tail_ns, flags=_GAP_FLAG))
+            pipeline.counters["add"] += _decoded_samples(tail_ns)
+        # Where the stream itself ran out against where its segment stops: `audiorate` fills a
+        # shortfall past its tolerance with silence when the stream ends, and leaves a smaller one.
+        # A residue scripted at the stop is not the stream ending, so it is never filled.
+        unfilled_ns = segment.to_stream_time_full(None, segment.stop)[1] + 1 - self.end_ns
+        if last_ns + _NS_PER_SAMPLE != self.end_ns or unfilled_ns <= AUDIO_GAP_TOLERANCE_NS:
+            unfilled_ns = 0
+        else:
+            rate_pad.deliver(_FakeBuffer(self.end_ns + self.media_offset_ns, 0, duration=unfilled_ns, flags=_GAP_FLAG))
+            pipeline.counters["add"] += _decoded_samples(unfilled_ns)
+        total += unfilled_ns // _NS_PER_SAMPLE
         emitted = 0
         while emitted < total:
             count = min(_SAMPLES_PER_BUFFER, total - emitted)
-            pad.deliver(_FakeBuffer(start_ns + emitted * _NS_PER_SAMPLE, count))
+            pipeline.pad.deliver(_FakeBuffer(start_ns + emitted * _NS_PER_SAMPLE + self.media_offset_ns, count))
             emitted += count
+        return total
 
-    def emit_pre_roll(self, pad: _FakePad) -> None:
-        """One buffer from the head of the stream, which is what reaching PAUSED already costs."""
-        pad.deliver(_FakeBuffer(self.first_pts_ns, _SAMPLES_PER_BUFFER))
+    def emit_pre_roll(self, pipeline: "_FakePipeline") -> None:
+        """The whole track's segment and one buffer from its head: what reaching PAUSED already costs."""
+        pipeline.pad.deliver_segment(self.segment(None))
+        pipeline.pad.deliver(_FakeBuffer(self.first_pts_ns + self.media_offset_ns, _SAMPLES_PER_BUFFER))
+        pipeline.counters["add"] += _decoded_samples(self.pre_roll_silence_ns)
 
 
 class _StateResult(NamedTuple):
@@ -233,7 +370,13 @@ class _FakeBus:
 class _FakePipeline:
     def __init__(self, source: _FakeSource, observed_states: list[int]) -> None:
         self.state = _NULL
+        #: The `caps` source pad, where the writer counts samples and every scripted buffer arrives.
         self.pad = _FakePad()
+        #: Every other element's pad. The source models what reaches the counting probe, already past
+        #: the elements upstream of it, plus what `audiorate`'s source pad sees: its fills, GAP-flagged.
+        self.other_pads: dict[str, _FakePad] = {}
+        #: `audiorate`'s `add` and `drop` counters, which a flushing seek does not clear.
+        self.counters = {"add": 0, "drop": 0}
         self.states_requested: list[int] = []
         self.seek_range: tuple[int, int] | None = None
         self.seek_flags: int | None = None
@@ -252,7 +395,7 @@ class _FakePipeline:
         self._observed_states.append(state)
         if state == _PAUSED:
             self.pre_rolls += 1
-            self._source.emit_pre_roll(self.pad)
+            self._source.emit_pre_roll(self)
         return "ok"
 
     def get_state(self, _timeout_ns) -> _StateResult:
@@ -267,7 +410,11 @@ class _FakePipeline:
         return True
 
     def deliver_the_range(self) -> None:
-        self._source.emit(self.pad, self.seek_range)
+        samples = self._source.emit(self)
+        if self.sink_location is not None:
+            # What the filesink would have left: every sample that reached it, and nothing from
+            # pre-roll, which the seek flushed.
+            _write_silence(Path(self.sink_location), samples)
 
 
 class _FakeElement:
@@ -279,6 +426,10 @@ class _FakeElement:
         if self.name == "sink" and name == "location":
             self._pipeline.sink_location = value
 
+    def get_property(self, name: str) -> int:
+        assert self.name == "rate", f"{self.name} has no counters"
+        return self._pipeline.counters[name]
+
     def link(self, _downstream) -> bool:
         return True
 
@@ -289,14 +440,16 @@ class _FakeElement:
         return None
 
     def get_static_pad(self, _name) -> _FakePad:
-        return self._pipeline.pad
+        if self.name == "caps":
+            return self._pipeline.pad
+        return self._pipeline.other_pads.setdefault(self.name, _FakePad())
 
 
 class _FakeGst:
     """Only the surface the audio adapter, the runner and the lifecycle controller touch."""
 
     SECOND = _SECOND
-    CLOCK_TIME_NONE = 2**64 - 1
+    CLOCK_TIME_NONE = _CLOCK_TIME_NONE
 
     class State:
         NULL, PAUSED, PLAYING = _NULL, _PAUSED, _PLAYING
@@ -320,7 +473,13 @@ class _FakeGst:
         OK = "ok"
 
     class PadProbeType:
-        BUFFER = "buffer"
+        BUFFER, EVENT_DOWNSTREAM = _PROBE_BUFFER, _PROBE_EVENT_DOWNSTREAM
+
+    class EventType:
+        SEGMENT = "segment"
+
+    class BufferFlags:
+        GAP = _GAP_FLAG
 
     class PadProbeReturn:
         OK, DROP = "ok", "drop"
@@ -698,27 +857,25 @@ async def test_an_interior_piece_that_drifts_off_its_span_is_refused(tmp_path, m
 
 
 @pytest.mark.anyio
-async def test_a_uniform_seek_skip_is_measured_and_compensated_rather_than_refused(tmp_path, monkeypatch) -> None:
-    """Ordinary AAC delivers every seek one codec frame late, and a refused set is no answer at all.
+async def test_an_encoder_delay_edit_list_is_read_through_the_segment_so_every_seek_lands_on_its_span(
+    tmp_path, monkeypatch
+) -> None:
+    """Ordinary AAC stamps its samples one codec frame late, and the segment says by how much.
 
     **This is the case that made splitting unusable.** Against the admitted footage in the pinned
     image on 2026-09-04, every split extraction was refused with `UNSUPPORTED_MEDIA` naming a
-    21 333 333 ns drift — one 1024-sample frame at 48 kHz — at every range start tried, including a
-    range starting at zero and a whole-source split. The footage's audio carries an encoder-delay edit
-    list, so a seek to any instant inside the track delivers its first sample one frame later, and the
-    adapter's own correction re-seeks to the origin it measured and drifts there too.
+    21 333 333 ns drift — one 1024-sample frame at 48 kHz — at every range start tried. The footage's
+    audio carries an encoder-delay edit list, and the buffers are stamped on the media's clock: a seek
+    to 0.5 s opens a segment with `time` 0.5 s and `start` 521 333 333 ns, and the sample heard at
+    0.5 s is the one stamped 521 333 333 ns (measured 2026-12-14). Read through the segment, that is
+    0.5 s, so the seek landed exactly where it was aimed.
 
-    A uniform skip is not media the tool should refuse: the audio is exactly where the container says
-    it is, and asking one skip earlier delivers the sample that was wanted. So the adapter measures the
-    skip on the first piece — the difference between where its corrected seek asked and what that run
-    delivered — and leads every seek by it. What is asserted here is the pair that matters: the seeks
-    the runs issue, one skip early, and the spans the pieces cover, exactly on the tiling.
-
-    The skip is measured rather than assumed because the committed two-second fixture shows none of it,
-    and `test_a_ranged_request_seeks_to_the_range_and_publishes_one_piece` is what holds that unchanged.
+    So no seek is led and no run is repeated: one pipeline per piece, each seeking to its own span and
+    measuring it exactly. An earlier design measured the frame as a "skip" and led every later seek
+    by it, which published every piece 21 ms late against the video.
     """
     frame_ns = 21_333_333
-    gst = _FakeGst(_FakeSource(first_pts_ns=frame_ns, end_ns=15 * _SECOND, seek_skip_ns=frame_ns))
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, media_offset_ns=frame_ns))
     _install_the_toolkit(monkeypatch, gst)
     lifecycle: list[str] = []
 
@@ -732,46 +889,89 @@ async def test_a_uniform_seek_skip_is_measured_and_compensated_rather_than_refus
         )
     )
 
-    # Exactly the tiling, from the origin the first run measured — no drift anywhere in the set.
-    assert _spans(extraction)[:3] == [
-        (frame_ns, frame_ns + 6 * _SECOND),
-        (frame_ns + 3 * _SECOND, frame_ns + 9 * _SECOND),
-        (frame_ns + 6 * _SECOND, frame_ns + 12 * _SECOND),
+    assert _spans(extraction) == [
+        (0, 6 * _SECOND),
+        (3 * _SECOND, 9 * _SECOND),
+        (6 * _SECOND, 12 * _SECOND),
+        (9 * _SECOND, 15 * _SECOND),
     ]
-    assert extraction.pieces[3].actual_start_ns == frame_ns + 9 * _SECOND
-    assert len(extraction.pieces) == 4
-    # Three runs of piece 0: the first finds the origin, the second finds the skip, the third
-    # delivers the span. Every seek after that is issued one skip early and lands exactly.
     assert [pipeline.seek_range for pipeline in gst.pipelines] == [
-        (0, 6 * _SECOND - 1),
-        (frame_ns, frame_ns + 6 * _SECOND - 1),
-        (0, 6 * _SECOND - 1),
-        (3 * _SECOND, 9 * _SECOND - 1),
-        (6 * _SECOND, 12 * _SECOND - 1),
-        # The tail's stop is the end of the *range* rather than a whole piece past its start, so the
-        # lead moves it off the round second the interior stops sit on.
-        (9 * _SECOND, 15 * _SECOND - frame_ns - 1),
+        (start_ns, end_ns - 1) for start_ns, end_ns in _spans(extraction)
     ]
-    assert lifecycle == ["PLAYING", "NULL"] * 6
+    assert lifecycle == ["PLAYING", "NULL"] * 4
 
 
 @pytest.mark.anyio
-async def test_a_first_piece_that_drifts_again_after_the_skip_is_compensated_is_refused(tmp_path, monkeypatch) -> None:
-    """The correction is two measurements, not a search: a third landing is a coded failure.
+async def test_a_track_behind_an_empty_edit_is_placed_where_it_is_heard(tmp_path, monkeypatch) -> None:
+    """An empty edit stamps a late track's first sample 0, and the segment says it is heard later.
 
-    A uniform skip is compensated, which is the case above. What is refused is a source whose seeks
-    keep moving: retrying while the measurement changes would either loop or publish a set that cannot
-    be serialized, and the piece the caller cannot have is the honest answer.
+    Measured in the pinned image on 2026-12-14 on a three-second clip whose AAC track sits behind a
+    0.5 s empty edit: a seek to 0 opened a segment with `time` 0.5 s and `start` 0, and its first
+    buffer was stamped 0. Read raw, that piece claimed 0 to 0.5 s for audio heard from 0.5 s to 1 s,
+    and the set ended there with half a second of a two-second track. Read through the segment, the
+    track starts late, and the tiling moves to where it starts exactly as for any late stream.
+    """
+    gst = _FakeGst(_FakeSource(first_pts_ns=4 * _SECOND, end_ns=15 * _SECOND, media_offset_ns=-4 * _SECOND))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(
+            tmp_path,
+            slots=4,
+            source_duration_ns=15 * _SECOND,
+            piece_duration_ns=6 * _SECOND,
+            overlap_ns=3 * _SECOND,
+        )
+    )
+
+    assert _spans(extraction) == [
+        (4 * _SECOND, 10 * _SECOND),
+        (7 * _SECOND, 13 * _SECOND),
+        (10 * _SECOND, 15 * _SECOND),
+    ]
+    assert len(gst.pipelines) == 4
+
+
+@pytest.mark.anyio
+async def test_a_track_beginning_after_the_whole_first_span_starts_the_tiling_where_pre_roll_heard_it(
+    tmp_path, monkeypatch
+) -> None:
+    """A first span that ends before the audio begins holds no audio, which is not a missing stream.
+
+    The first run finds nothing to measure an origin from, but reaching PAUSED before its seek already
+    decoded the head of the track, and that buffer is where the audio begins. The tiling moves there.
+    """
+    gst = _FakeGst(_FakeSource(first_pts_ns=7 * _SECOND, end_ns=15 * _SECOND, media_offset_ns=-7 * _SECOND))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(
+            tmp_path,
+            slots=4,
+            source_duration_ns=15 * _SECOND,
+            piece_duration_ns=6 * _SECOND,
+            overlap_ns=3 * _SECOND,
+        )
+    )
+
+    assert _spans(extraction) == [(7 * _SECOND, 13 * _SECOND), (10 * _SECOND, 15 * _SECOND)]
+    assert [pipeline.seek_range for pipeline in gst.pipelines] == [
+        (0, 6 * _SECOND - 1),
+        (7 * _SECOND, 13 * _SECOND - 1),
+        (10 * _SECOND, 15 * _SECOND - 1),
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_first_piece_that_drifts_off_its_corrected_origin_is_refused(tmp_path, monkeypatch) -> None:
+    """The correction is one measurement, not a search: a second landing off the span is a coded failure.
+
+    The first run finds where the audio starts and the second asks for exactly that. A source whose
+    seek then lands somewhere else again would either loop or publish a set that cannot be serialized,
+    and the piece the caller cannot have is the honest answer.
     """
     gst = _FakeGst(
-        _FakeSource(
-            first_pts_ns=1 * _SECOND,
-            end_ns=15 * _SECOND,
-            drift_ns=(
-                (1 * _SECOND, _NS_PER_SAMPLE),
-                (1 * _SECOND - _NS_PER_SAMPLE, 2 * _NS_PER_SAMPLE),
-            ),
-        )
+        _FakeSource(first_pts_ns=1 * _SECOND, end_ns=15 * _SECOND, drift_ns=((1 * _SECOND, _NS_PER_SAMPLE),))
     )
     _install_the_toolkit(monkeypatch, gst)
 
@@ -788,8 +988,8 @@ async def test_a_first_piece_that_drifts_again_after_the_skip_is_compensated_is_
 
     assert drifted.value.code == "UNSUPPORTED_MEDIA"
     assert "piece 0" in str(drifted.value)
-    # The first run, the one that measures the skip, and the compensated one. No fourth.
-    assert len(gst.pipelines) == 3
+    # The run that found the origin and the one that asked for it. No third.
+    assert len(gst.pipelines) == 2
 
 
 @pytest.mark.anyio
@@ -841,13 +1041,12 @@ async def test_a_piece_one_sample_past_its_span_is_trimmed_to_it(tmp_path, monke
     once.
 
     So the overshoot is **taken off the file** rather than refused or reported: the piece then covers
-    exactly the span it claims, and the samples inside it are the samples that span holds. The staged
-    file is written here because the scripted toolkit has no filesink — what the run would have written
-    is the input to the trim, and the assertion is that the file and the reported span agree afterwards.
+    exactly the span it claims, and the samples inside it are the samples that span holds. The scripted
+    pipeline writes the staged file the way the filesink would, and the assertion is that the file and
+    the reported span agree afterwards.
     """
     span_samples = 6 * _SECOND // _NS_PER_SAMPLE
     staged = tmp_path / "piece-1.wav"
-    _write_silence(staged, span_samples + 1)
     gst = _FakeGst(
         _FakeSource(
             first_pts_ns=0,
@@ -879,10 +1078,11 @@ async def test_a_piece_one_sample_past_its_span_is_trimmed_to_it(tmp_path, monke
 
 
 @pytest.mark.anyio
-async def test_a_piece_further_past_its_span_than_one_sample_is_still_refused(tmp_path, monkeypatch) -> None:
-    """Trimming absorbs the grid, and nothing else. Two samples is a stop that was not honoured.
+async def test_a_piece_further_past_its_span_than_the_gap_tolerance_is_still_refused(tmp_path, monkeypatch) -> None:
+    """Fitting absorbs the timeline's residues, and nothing else. Past them is a stop not honoured.
 
-    The bound is what the measurement supports: one sample is the phase artefact, and a set that
+    The bound is what the measurements support: one sample of grid phase on top of the
+    `AUDIO_GAP_TOLERANCE_NS` that jitter and an unfilled gap can move a piece's end by. A piece that
     overshot by more than that came from a segment the pipeline ignored — which is a media failure to
     report rather than audio to quietly discard.
     """
@@ -890,7 +1090,7 @@ async def test_a_piece_further_past_its_span_than_one_sample_is_still_refused(tm
         _FakeSource(
             first_pts_ns=0,
             end_ns=15 * _SECOND,
-            end_overshoot_ns=((3 * _SECOND, 2 * _NS_PER_SAMPLE),),
+            end_overshoot_ns=((3 * _SECOND, AUDIO_GAP_TOLERANCE_NS + 2 * _NS_PER_SAMPLE),),
         )
     )
     _install_the_toolkit(monkeypatch, gst)
@@ -911,8 +1111,320 @@ async def test_a_piece_further_past_its_span_than_one_sample_is_still_refused(tm
     assert "past the last sample" in str(overshot.value)
 
 
-def test_trimming_a_staged_piece_keeps_the_samples_its_span_holds(tmp_path) -> None:
-    """The trim itself: fewer frames, the same format, and the rest of the file left alone.
+def _frames(path: Path) -> bytes:
+    with closing(wave.open(str(path), "rb")) as staged:
+        return staged.readframes(staged.getnframes())
+
+
+@pytest.mark.anyio
+async def test_a_piece_cut_short_before_the_track_ends_is_padded_and_the_set_continues(tmp_path, monkeypatch) -> None:
+    """A short piece is not the end of the audio when the track says it goes on.
+
+    This is the yt-dlp case: a millisecond gap in the timestamps that `audiorate` leaves alone, because
+    it is inside the tolerance jitter needs, and that `audioresample` then closes up — so piece 1 ends a
+    millisecond early. Read from the sample count alone that was the end of the audio, and the set
+    stopped there with `status: ok`. The demuxer's segment says the track runs on past the span, so the
+    piece is padded with silence to exactly its span and the set goes on to the range's end.
+    """
+    span_samples = 6 * _SECOND // _NS_PER_SAMPLE
+    short_samples = span_samples - 1_000_000 // _NS_PER_SAMPLE
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, end_overshoot_ns=((3 * _SECOND, -1_000_000),)))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
+    )
+
+    assert _spans(extraction) == [
+        (0, 6 * _SECOND),
+        (3 * _SECOND, 9 * _SECOND),
+        (6 * _SECOND, 12 * _SECOND),
+        (9 * _SECOND, 15 * _SECOND),
+    ]
+    assert extraction.pieces[1].sample_count == span_samples
+    frames = _frames(tmp_path / "piece-1.wav")
+    assert len(frames) == 2 * span_samples
+    # The samples the run delivered stay at the head, and only the missing tail is silence.
+    assert frames[2:4] == (1).to_bytes(2, "little")
+    assert frames[2 * short_samples :] == bytes(2 * (span_samples - short_samples))
+    # A gap too small to fill is not reported: it is inside what a coarse clock's jitter explains.
+    assert [piece.silence_ns for piece in extraction.pieces] == [0, 0, 0, 0]
+
+
+@pytest.mark.anyio
+async def test_a_track_that_really_ends_inside_a_span_ends_the_set_without_padding(tmp_path, monkeypatch) -> None:
+    """The same millisecond, missing for the other reason: the track ends there.
+
+    Piece 2 is exactly as short as the gapped piece above, and the samples cannot tell the two apart.
+    The segment can: here the track itself ends a millisecond inside the span, so padding would put
+    silence past the end of the audio and the next span would come back with no stream at all. The
+    piece is published as it measured and is the last one, inside a container that declares 15 s.
+    """
+    track_end_ns = 12 * _SECOND - 1_000_000
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=track_end_ns))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
+    )
+
+    assert _spans(extraction) == [(0, 6 * _SECOND), (3 * _SECOND, 9 * _SECOND), (6 * _SECOND, track_end_ns)]
+    assert len(_frames(tmp_path / "piece-2.wav")) == 2 * (track_end_ns - 6 * _SECOND) // _NS_PER_SAMPLE
+    assert len(gst.pipelines) == 3
+
+
+@pytest.mark.parametrize(
+    ("overlap_ns", "spans", "runs"),
+    [
+        pytest.param(
+            3 * _SECOND,
+            [(0, 6 * _SECOND), (3 * _SECOND, 9 * _SECOND), (6 * _SECOND, 10_500_000_000)],
+            4,
+            id="overlapping",
+        ),
+        # The empty span after the filled piece, and one look past it for audio that follows.
+        pytest.param(0, [(0, 6 * _SECOND), (6 * _SECOND, 10_500_000_000)], 4, id="abutting"),
+    ],
+)
+@pytest.mark.anyio
+async def test_a_stream_that_stops_before_the_end_its_track_declares_ends_the_set_where_its_audio_does(
+    tmp_path, monkeypatch, overlap_ns, spans, runs
+) -> None:
+    """A track that declares more than it delivers ends where its audio does, not as filled silence.
+
+    The track declares 15 s and its samples stop at 10.5 s, as in a file cut off inside its media data.
+    `audiorate` fills every run that reaches that point up to its stop, so the pieces measure whole:
+    measured on 2026-12-14 on such a copy of the committed fixture, the piece came back full with
+    193 ms of "gap" silence, and the next span delivered nothing and failed the whole request as a
+    missing stream. Silence that no later run hears audio after is the end of the audio, so it is cut
+    off the file and is not reported, and the set ends there. With abutting pieces it is the empty
+    span after the filled one that says so; with overlapping ones, the piece after it stopped too.
+    """
+    gst = _FakeGst(
+        _FakeSource(first_pts_ns=0, end_ns=10_500_000_000, declared_end_ns=15 * _SECOND, media_offset_ns=21_333_333)
+    )
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=overlap_ns)
+    )
+
+    assert _spans(extraction) == spans
+    assert len(gst.pipelines) == runs
+    assert [piece.silence_ns for piece in extraction.pieces] == [0] * len(spans)
+    last = extraction.pieces[-1]
+    assert len(_frames(tmp_path / f"piece-{last.output_index}.wav")) == 2 * last.sample_count
+
+
+@pytest.mark.anyio
+async def test_silence_after_the_last_audio_of_a_run_is_a_gap_when_a_later_run_hears_audio(
+    tmp_path, monkeypatch
+) -> None:
+    """A gap that runs past a piece's stop looks exactly like the end of the audio, from that run.
+
+    The piece's audio stops 50 ms before its stop and `audiorate` fills the rest, as it would for a
+    stream that ended there. The next run hears audio after it, so it was a gap: the piece keeps its
+    silence and says so, and the set goes on to the end of the range.
+    """
+    gst = _FakeGst(
+        _FakeSource(
+            first_pts_ns=0,
+            end_ns=15 * _SECOND,
+            tail_silence_ns=((3 * _SECOND, 50_000_000),),
+            silence_ns=((6 * _SECOND, 50_000_000),),
+        )
+    )
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
+    )
+
+    assert len(extraction.pieces) == 4
+    assert _spans(extraction)[1] == (3 * _SECOND, 9 * _SECOND)
+    assert [piece.silence_ns for piece in extraction.pieces] == [0, 50_000_000, 50_000_000, 0]
+
+
+@pytest.mark.anyio
+async def test_audio_that_ends_on_a_piece_boundary_ends_the_set_there(tmp_path, monkeypatch) -> None:
+    """The span after the last complete piece holds nothing, and nothing follows it: the audio ended.
+
+    The track declares 15 s and its samples stop exactly where the second 6 s piece does. The empty
+    third span alone cannot tell the end of the audio from a gap, so one more run looks at the rest of
+    the range, finds nothing, and the set ends with the two whole pieces, not as a missing stream.
+    """
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=12 * _SECOND, declared_end_ns=15 * _SECOND))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=3, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND)
+    )
+
+    assert _spans(extraction) == [(0, 6 * _SECOND), (6 * _SECOND, 12 * _SECOND)]
+    assert [pipeline.seek_range for pipeline in gst.pipelines][2:] == [
+        (12 * _SECOND, 15 * _SECOND - 1),
+        (12 * _SECOND, 15 * _SECOND - 1),
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_gap_longer_than_a_piece_is_refused_rather_than_taken_for_the_end(tmp_path, monkeypatch) -> None:
+    """A whole span without audio, with audio after it, is a gap no piece can carry, not the end.
+
+    Taking the empty span for the end of the audio returned `ok` with every piece after the gap missing
+    (measured 2026-12-14: a 1.2 s gap with 0.5 s pieces left 2.5 s of audio out). The look past the
+    empty span hears the audio that resumes, and the request is refused instead.
+    """
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, hole_ns=(6 * _SECOND, 13_500_000_000)))
+    _install_the_toolkit(monkeypatch, gst)
+
+    with pytest.raises(AudioExtractionError) as refused:
+        await GstAudioExtractor().extract(
+            _plan(tmp_path, slots=3, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND)
+        )
+
+    assert refused.value.code == "UNSUPPORTED_MEDIA"
+    assert "gap longer than a piece" in str(refused.value)
+
+
+@pytest.mark.anyio
+async def test_the_silence_audiorate_fills_and_the_audio_it_drops_are_measured_per_piece(tmp_path, monkeypatch) -> None:
+    """A gap past the tolerance is filled, an overlap past it is dropped, and each piece says how much.
+
+    `audiorate` marks its fill GAP, and `audioresample` miscounts GAP buffers — a 20 ms fill came out
+    as 24 ms of samples (pinned image, 2026-12-14) — so the flag is cleared before the resampler sees
+    it (the scripted source asserts that). How much it filled and dropped is read from its own `add`
+    and `drop` counters, because dropped samples reach no pad a probe could count them on, and from
+    where they stood when the seek was issued, because a flush does not clear them. The result turns
+    both into warnings.
+    """
+    gst = _FakeGst(
+        _FakeSource(
+            first_pts_ns=0,
+            end_ns=15 * _SECOND,
+            silence_ns=((3 * _SECOND, 50_000_000),),
+            dropped_ns=((6 * _SECOND, 5_000_000),),
+            pre_roll_silence_ns=20_000_000,
+        )
+    )
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
+    )
+
+    assert [piece.silence_ns for piece in extraction.pieces] == [0, 50_000_000, 0, 0]
+    assert [piece.dropped_ns for piece in extraction.pieces] == [0, 0, 5_000_000, 0]
+
+
+@pytest.mark.parametrize(
+    "residue_ns",
+    [
+        pytest.param(-(AUDIO_GAP_TOLERANCE_NS + _NS_PER_SAMPLE), id="short"),
+        pytest.param(AUDIO_GAP_TOLERANCE_NS + _NS_PER_SAMPLE, id="long"),
+    ],
+)
+@pytest.mark.anyio
+async def test_a_piece_off_its_end_by_the_gap_tolerance_and_one_sample_is_fitted_to_its_span(
+    tmp_path, monkeypatch, residue_ns
+) -> None:
+    """The bound is inclusive: the tolerance `audiorate` leaves alone, plus one sample of grid phase.
+
+    What `audiorate` does not fill moves a piece's end by up to its tolerance, and where the stop falls
+    inside a 48 kHz frame adds one 16 kHz sample either way, so a piece that far off is the span's
+    audio and is cut or padded onto it. One more sample is past both: short, it is refused below;
+    long, `test_a_piece_further_past_its_span_than_the_gap_tolerance_is_still_refused`.
+    """
+    span_samples = 6 * _SECOND // _NS_PER_SAMPLE
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, end_overshoot_ns=((3 * _SECOND, residue_ns),)))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
+    )
+
+    assert _spans(extraction)[1] == (3 * _SECOND, 9 * _SECOND)
+    assert len(extraction.pieces) == 4
+    assert len(_frames(tmp_path / "piece-1.wav")) == 2 * span_samples
+
+
+@pytest.mark.anyio
+async def test_a_piece_cut_short_while_its_track_continues_is_refused_rather_than_ending_the_set(
+    tmp_path, monkeypatch
+) -> None:
+    """Short past anything fitting absorbs, on a track that runs on: samples and timestamps disagree.
+
+    `audiorate` fills a shortfall past its tolerance when the stream ends, so a piece read in source
+    time cannot come back this short while its segment runs to the stop. Ending the set there, which
+    is what a short piece used to mean, would hand back part of the audio as all of it with `ok`.
+    """
+    gst = _FakeGst(
+        _FakeSource(
+            first_pts_ns=0,
+            end_ns=15 * _SECOND,
+            end_overshoot_ns=((3 * _SECOND, -(AUDIO_GAP_TOLERANCE_NS + 2 * _NS_PER_SAMPLE)),),
+        )
+    )
+    _install_the_toolkit(monkeypatch, gst)
+
+    with pytest.raises(AudioExtractionError) as refused:
+        await GstAudioExtractor().extract(
+            _plan(
+                tmp_path,
+                slots=4,
+                source_duration_ns=15 * _SECOND,
+                piece_duration_ns=6 * _SECOND,
+                overlap_ns=3 * _SECOND,
+            )
+        )
+
+    assert refused.value.code == "UNSUPPORTED_MEDIA"
+    assert "piece 1" in str(refused.value)
+    assert "continues past it" in str(refused.value)
+    assert len(gst.pipelines) == 2
+
+
+@pytest.mark.anyio
+async def test_whether_the_track_continues_is_read_in_source_time(tmp_path, monkeypatch) -> None:
+    """The segment's stop is on the buffers' clock too, so it is mapped before it is compared.
+
+    The track ends a millisecond inside the third span, behind an encoder-delay edit list that puts the
+    buffers' clock a frame ahead. Compared raw, its stop would sit past the span's end, the short piece
+    would be padded as a gap, and the fourth span would find a track said to continue and no audio.
+    """
+    track_end_ns = 12 * _SECOND - 1_000_000
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=track_end_ns, media_offset_ns=21_333_333))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(
+        _plan(tmp_path, slots=4, source_duration_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
+    )
+
+    assert _spans(extraction) == [(0, 6 * _SECOND), (3 * _SECOND, 9 * _SECOND), (6 * _SECOND, track_end_ns)]
+    assert len(gst.pipelines) == 3
+
+
+@pytest.mark.anyio
+async def test_a_bare_request_on_a_track_that_runs_to_the_declared_end_is_fitted_to_it(tmp_path, monkeypatch) -> None:
+    """With no seek, the span is the declared duration, and the segment's stop is the track's end.
+
+    A gap `audiorate` leaves alone makes a whole-source piece end that much early, as it does a
+    piece of a set, and the track's segment running to the declared end says it is not the end of the
+    audio. `test_a_bare_request_extracts_one_piece_with_no_seek_at_all` is the other side: a track
+    that stops before the duration is published as it measured.
+    """
+    gst = _FakeGst(_FakeSource(first_pts_ns=0, end_ns=15 * _SECOND, end_overshoot_ns=((0, -1_000_000),)))
+    _install_the_toolkit(monkeypatch, gst)
+
+    extraction = await GstAudioExtractor().extract(_plan(tmp_path, source_duration_ns=15 * _SECOND))
+
+    assert gst.pipelines[0].seek_range is None
+    assert _spans(extraction) == [(0, 15 * _SECOND)]
+    assert len(_frames(tmp_path / "piece-0.wav")) == 2 * 15 * _SECOND // _NS_PER_SAMPLE
+
+
+def test_fitting_a_staged_piece_keeps_the_samples_its_span_holds(tmp_path) -> None:
+    """The fit itself: fewer frames, the same format, and the rest of the file left alone.
 
     Read and rewritten through the standard library rather than by editing the two size fields by
     hand, for `wave_format_of`'s reason — a chunk layout is a format somebody else already implemented
@@ -922,7 +1434,7 @@ def test_trimming_a_staged_piece_keeps_the_samples_its_span_holds(tmp_path) -> N
     staged = tmp_path / "piece.wav"
     _write_silence(staged, 10, first_sample=7)
 
-    trim_to_samples(staged, 4)
+    fit_to_samples(staged, 4)
 
     with closing(wave.open(str(staged), "rb")) as trimmed:
         assert trimmed.getnframes() == 4
@@ -932,6 +1444,17 @@ def test_trimming_a_staged_piece_keeps_the_samples_its_span_holds(tmp_path) -> N
             16_000,
             2,
         )
+
+
+def test_fitting_a_short_staged_piece_pads_it_with_silence(tmp_path) -> None:
+    staged = tmp_path / "piece.wav"
+    _write_silence(staged, 3, first_sample=7)
+
+    fit_to_samples(staged, 5)
+
+    with closing(wave.open(str(staged), "rb")) as padded:
+        assert padded.readframes(10) == b"".join((7 + index).to_bytes(2, "little") for index in range(3)) + bytes(4)
+        assert (padded.getnchannels(), padded.getframerate(), padded.getsampwidth()) == (1, 16_000, 2)
 
 
 @pytest.mark.anyio

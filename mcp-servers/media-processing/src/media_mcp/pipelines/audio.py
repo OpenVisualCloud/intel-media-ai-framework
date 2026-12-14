@@ -43,9 +43,7 @@ def audio_piece_spans(
         # Unreachable through the contract, which bounds the overlap at half the piece. Raised
         # rather than clamped for `frame_selection`'s reason: a planner handed a geometry that does
         # not advance has no honest set to return.
-        raise ValueError(
-            f"piece_duration_ns={piece_duration_ns!r} with overlap_ns={overlap_ns!r} does not advance"
-        )
+        raise ValueError(f"piece_duration_ns={piece_duration_ns!r} with overlap_ns={overlap_ns!r} does not advance")
     spans: list[tuple[int, int]] = []
     piece_start_ns = start_ns
     while piece_start_ns < end_ns:
@@ -101,6 +99,12 @@ class AudioPieceOutput:
     sample_count: int
     actual_start_ns: int
     actual_end_ns: int
+    #: How much of the piece is silence put where the source's timestamps leave a gap no rounding
+    #: explains. The samples are the timeline's, so the result says so rather than passing it as audio.
+    silence_ns: int = 0
+    #: How much source audio the piece leaves out because its timestamps overlap audio before it, so
+    #: the timeline keeps its place. Said out loud for the same reason as the silence.
+    dropped_ns: int = 0
 
 
 @dataclass(frozen=True)

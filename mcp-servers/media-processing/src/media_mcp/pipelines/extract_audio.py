@@ -63,12 +63,13 @@ TOOL_CONTRACT = "extract_audio@0.1.0"
 # to 16 kHz mono S16LE PCM. It is both what `execution.configuration` reports and what is hashed
 # into the artifact id, and those are the same fact — spelling it twice let the published identity
 # and the reported configuration drift apart with every test still green.
-CONFIGURATION = "pcm-s16le-mono-16000-finite-video-poc-v1"
+CONFIGURATION = "pcm-s16le-mono-16000-source-timeline-finite-video-poc-v2"
 PIPELINE_ELEMENTS = [
     "filesrc",
     "qtdemux",
     "decodebin3",
     "audioconvert",
+    "audiorate",
     "audioresample",
     "capsfilter",
     "wavenc",
@@ -252,7 +253,7 @@ class ExtractAudioService:
                             bus_outcome=cast(BusOutcome, extracted.bus_outcome),
                             pipeline_final_state=cast(PipelineFinalState, extracted.pipeline_final_state),
                         ),
-                        warnings=[],
+                        warnings=self._silence_warnings(extracted),
                         error=None,
                     )
         except SourcePolicyError as error:
@@ -410,6 +411,29 @@ class ExtractAudioService:
             )
             for piece in extracted.pieces
         )
+
+    @staticmethod
+    def _silence_warnings(extracted: AudioExtraction) -> list[str]:
+        """One note per piece for what it holds in place of the source's audio, and what it leaves out.
+
+        The piece is published whole, because the timeline is what a transcript is placed on, so the
+        silence is said out loud rather than passed off as audio the source had, and so is overlapping
+        audio dropped to keep that timeline. Each note speaks of its own piece: overlapping pieces
+        that share one gap each say they hold it, which is true of both and not two gaps.
+        """
+        notes = []
+        for piece in extracted.pieces:
+            if piece.silence_ns:
+                notes.append(
+                    f"Audio piece {piece.output_index} contains {piece.silence_ns} ns of silence in place "
+                    "of audio the source does not have, where its audio timestamps leave a gap."
+                )
+            if piece.dropped_ns:
+                notes.append(
+                    f"Audio piece {piece.output_index} leaves out {piece.dropped_ns} ns of the source's "
+                    "audio, whose timestamps overlap the audio before it."
+                )
+        return notes
 
     @staticmethod
     def _measurement_refused(extracted: AudioExtraction | None, message: str) -> AudioExtractionError:

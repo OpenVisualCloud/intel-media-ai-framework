@@ -142,10 +142,20 @@ can exceed the requested end by up to one sample. `h264-aac-2s.mp4` is such a so
 are the half-open rule applied to the sample grid, and `actual_source_range` is where a caller reads
 what actually happened.
 
-The normalized audio pad checks each buffer PTS against the first PTS plus emitted 16 kHz sample
+**A piece follows the source's own timeline sample for sample.** Pieces are placed in source time,
+edit lists included, so a track with an encoder delay or one that starts late is cut where the video
+has it. Gaps in the source's audio timestamps longer than 2 ms are filled with silence and overlaps
+dropped before resampling; shorter differences, such as timestamps rounded to whole milliseconds, are
+left alone. Remuxers leave such gaps routinely: every clip yt-dlp merges from YouTube's WebM audio
+carries a 1 ms gap. So speech after a gap stays where the video has it, and a piece ends short only
+where the audio really ends, including a file cut off inside its media data. Silence a piece holds in
+place of missing audio, and overlapping audio it leaves out, are named per piece in `warnings`. A gap
+longer than a whole piece is refused with `UNSUPPORTED_MEDIA`, because no piece can carry it.
+
+The normalized audio pad then checks each buffer PTS against the first PTS plus emitted 16 kHz sample
 durations. A 62,500 ns tolerance, one output sample period, admits integer timestamp quantization; a
-larger gap, overlap, or missing PTS returns `UNSUPPORTED_MEDIA` before artifact finalization rather
-than claiming one continuous source range.
+larger jump or a missing PTS returns `UNSUPPORTED_MEDIA` before artifact finalization rather than
+claiming one continuous source range.
 
 ## Media Operating Envelope
 
