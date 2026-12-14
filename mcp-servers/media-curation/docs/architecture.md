@@ -318,6 +318,29 @@ shape, so the pipeline branches on one thing: `status` and `error.retryable`.
 | A stored plan the current limits refuse | The job fails once with `fatal_error` code `INVALID_PLAN`; it is not claimed again |
 | The server stops mid-job | Lease lapses; the job resumes from its last completed unit |
 
+### Call log
+
+Set `CURATION_CALL_LOG=1` to write one JSON line to stderr for each attempt at an upstream call. The lines
+go through the `curation.calls` logger, which has its own handler and does not propagate, so no other
+logger's output changes and the root logging configuration is untouched. With the option off, nothing is
+written.
+
+| Field | Meaning |
+|---|---|
+| `event` | Always `upstream_call` |
+| `job`, `unit`, `stage` | Where the call belongs. `stage` is `probe`, `sample`, `detect`, `caption`, `extract`, `transcribe` or `index`. The pipeline sets them in a context variable, so overlapping tasks keep their own |
+| `tool`, `attempt` | The tool called, and the attempt number starting at 0 |
+| `t_start`, `t_end` | `time.monotonic_ns()` when the call was sent and when it ended; comparable between containers on one host |
+| `status` | `ok`, `error`, or `cancelled` for an attempt cancelled in flight, which may still have reached upstream |
+| `error_code`, `retryable` | The upstream error, or `null` when the attempt succeeded |
+| `elapsed_ns` | The result's `metrics.elapsed_ns`, or `null` |
+| `args_n` | Lengths of the call's list-valued arguments |
+| `result_n` | Lengths of the result's list-valued fields, `indexed`, and the result's `*_count` integers, such as `succeeded_count` and `failed_count` of `caption_image`, which tell a partial caption call apart |
+| `queued_ns` | How long the attempt waited for a curation-side slot before `t_start`; 0 when nothing held it back |
+
+`tests/fixtures/calllog_sample.jsonl` is a sample that the tests check. Regenerate it with
+`UPDATE_CALLLOG_FIXTURE=1`.
+
 ## Bounds restated from both servers
 
 The runtime does not import media-processing or search. `limits.py` restates the bounds it needs: for

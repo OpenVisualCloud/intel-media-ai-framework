@@ -30,8 +30,9 @@
     - [3.4.1 Registering a Custom Model Endpoint](#341-registering-a-custom-model-endpoint)
     - [3.4.2 Registering a Custom MCP Server Endpoint](#342-registering-a-custom-mcp-server-endpoint)
   - [3.5 Langflow Pipeline Designer Walkthrough](#35-langflow-pipeline-designer-walkthrough)
-    - [3.5.1 Opening the Reference Graph](#351-opening-the-reference-graph)
-    - [3.5.2 Understanding the Graph](#352-understanding-the-graph)
+    - [3.5.1 Adding Your Own Video](#351-adding-your-own-video)
+    - [3.5.2 Opening the Reference Graph](#352-opening-the-reference-graph)
+    - [3.5.3 Understanding the Graph](#353-understanding-the-graph)
   - [3.6 Built-in Video Curation, Search and Summarization Reference
     Implementation](#36-built-in-video-curation-search-and-summarization-reference-implementation)
     - [3.6.1 Opening the Application](#361-opening-the-application)
@@ -39,12 +40,11 @@
     - [3.6.3 Searching and Summarizing the Video](#363-searching-and-summarizing-the-video)
     - [3.6.4 Reviewing Execution Traces and Starting a New
       Session](#364-reviewing-execution-traces-and-starting-a-new-session)
-  - [3.7 Uninstalling](#37-uninstalling)
 - **[4.0 Troubleshooting and Known Limitations](#40-troubleshooting-and-known-limitations)**
   - [4.1 Endpoint Connectivity and Proxy Settings](#41-endpoint-connectivity-and-proxy-settings)
     - [4.1.1 Configuring Proxy Bypass](#411-configuring-proxy-bypass)
     - [4.1.2 Example: Connecting a Custom Model Endpoint](#412-example-connecting-a-custom-model-endpoint)
-    - [4.1.3 Connecting LangFlow with Custom Model Endpoints](#413-connecting-langflow-with-custom-model-endpoints)
+    - [4.1.3 Connecting Langflow with Custom Model Endpoints](#413-connecting-langflow-with-custom-model-endpoints)
   - [4.2 Installer Stops: agentic-postgres Refuses the vault.yml Passwords](#42-installer-stops-agentic-postgres-refuses-the-vaultyml-passwords)
 
 ---
@@ -83,10 +83,10 @@ together decoders, AI models, and orchestration layers.
 
 Key features in this package include:
 
-- A secured control plane with role-based access control for managing users, models, and tools.
+- A control plane for monitoring development tools, models, and MCP servers.
 - A model catalog of vision, speech, and language models.
 - An MCP tools registry for discovering and registering media, ingestion, and database tools.
-- A code-free LangFlow pipeline designer for composing media pipelines into agentic workflows using drag and drop.
+- A code-free Langflow pipeline designer for composing media pipelines into agentic workflows using drag and drop.
 - Built-in subgraphs for video curation and semantic search provide ready-to-use starting points that can be customized
   for specific use cases.
 
@@ -97,12 +97,15 @@ embeddings, are stored in a vector datastore for retrieval-augmented generation 
 content by meaning and get results as timed moments with supporting evidence.
 
 The current version of the Intel® Media AI Framework supports use cases including video summarization and semantic frame
-search. Planned use cases include metadata enhancement, highlight generation, captioning, and translation. The workflows
-can be consumed to support applications such as intelligent video editing, dynamic ad insertion, director assistance,
+search. Future versions planned to expand into video content creation, translation, and video editing capabilities.
+The workflows can be consumed to support applications such as intelligent video editing, dynamic ad insertion,
+director assistance,
 and content creation. These capabilities support media and advertising, content production, broadcast operations, and
 enterprise teams, as well as developers, ISVs, and OEM partners building media AI solutions on Intel® platforms.
 
 ### 2.2 Supported Hardware and System Requirements
+
+The system should be installed with **Ubuntu 24.04 Desktop LTS**, and meet the hardware and system requirements listed below.
 
 | Component | Minimum Requirements | Recommended Requirements |
 | :--- | :--- | :--- |
@@ -133,113 +136,30 @@ GitHub](https://github.com/intel/agent-toolkit/tree/main).
 
 ### 2.4 Software Bill of Materials
 
-For the full list of software components, AI models, and supporting platform requirements, including versions, purposes,
+For the full list of software components, and supporting platform requirements, including versions, purposes,
 and deployment notes, refer to the [Software Bill of Materials](software-bill-of-materials.md).
 
 ### 2.5 List of Models
 
-| Category | Functionality | Throughput Oriented Model | Quality-Oriented Model |
+| Category | Functionality | Throughput-Oriented Models | Quality-Oriented Models |
 | :--- | :--- | :--- | :--- |
 | **Reasoning model** | Reasoning | RedHatAI/Qwen3.5-9B-quantized.w8a8 | Qwen/Qwen3-30B-A3B |
 | **Embedding model** | Vector embeddings | BAAI/bge-m3 | BAAI/bge-m3 |
 | **Reranker model** | Rank search results | BAAI/bge-reranker-base | BAAI/bge-reranker-v2-m3 |
-| **Speech model** | Speech transcription | openai/whisper-small, openai/whisper-large-v3-turbo | openai/whisper-large-v3 |
+| **Speech model** | Speech transcription | openai/whisper-small,openai/whisper-large-v3-turbo | openai/whisper-large-v3 |
 | **Vision-language model** | Image captions | microsoft/Florence-2-base | Qwen/Qwen3-VL-30B-A3B-Instruct |
-
----
 
 ## 3.0 Getting Started
 
 ### 3.1 Installation
 
-Clone the repository, then start the installer:
+For the step-by-step installer walkthrough, UI endpoints, post-install verification, and uninstalling,
+refer to the [Installation Guide](installation.md).
 
-```bash
-# Request the repository access from your Intel representative
-cd applications.media.ai.framework
-./installation.sh
-```
+You may skip this section if you have already installed the Media AI Framework and completed the initial setup.
 
-1. **Proxy Settings Prompt:** Answer the first-run prompts. If your network requires a proxy, enter the proxy details
-   when prompted. The installer automatically detects any proxy settings already exported in your environment.
-
-   ![Corporate Proxy Setup Prompt](images/installation-1.png)
-
-2. **Dependency Installation Prompt:** The installer needs Ubuntu with `sudo`. If `git`, `curl`, `make`, `python3`,
-   `openssl` or Docker Engine is missing, it offers to install them (Docker from Docker's official apt repository),
-   asking for your `sudo` password, and continues on its own. Log out and back in before running `docker` yourself.
-
-   ![Install Docker Prompt](images/installation-2.png)
-
-3. **Hugging Face Token:** Provide a Hugging Face token when prompted (Optional). Refer to [HuggingFace Security
-   Tokens](https://huggingface.co/docs/hub/security-tokens) to retrieve your token.
-
-   ![Hugging Face Token Prompt](images/installation-5.png)
-
-4. **Optional Tools:** Choose whether to install Langflow and pgAdmin (Default – Yes for the Demo to work).
-
-   ![Install Langflow and pgAdmin Prompt](images/installation-6.png)
-
-5. **Model Selection Menu:** Select the models to install. The interactive menu requires at least one selection in each
-   category. To skip the interactive menu, export the environment variable `IMF_MODELS=<model>,<model>` prior to running
-   the script.
-
-   ![Interactive Model Selection Menu](images/installation-7.png)
-
-6. **Disk Space Verification:** After the selections are confirmed, the installer checks available disk space and
-   reports notes or warnings (e.g., download size notice for 30B models).
-
-   ![Model Download Warning and Confirmation](images/installation-8.png)
-
-7. **Execution:** Wait for the installation to complete. The installer runs 12 steps: it fetches and configures the
-   toolkit, starts LiteLLM and the model services, prepares and launches the MCP servers, validates the services and
-   models, and starts the control plane. The first run downloads container images and models, taking an hour or more
-   depending on network connectivity.
-
-   ![Installation Summary and Completed Endpoints](images/installation-9.png)
-
-8. **Verify Services:** Verify the services and confirm running containers:
-
-    ```bash
-    docker ps --format 'table {{.Names}}\t{{.Status}}'
-    ```
-
-    ![Docker ps Container Verification](images/installation-10.png)
-
-Access to UI services can be done locally on the server (if a display is available) or via SSH port forwarding on a
-remote client:
-
-```bash
-# Run this on your remote machine:
-ssh -L 8080:localhost:8080 -L 5173:localhost:5173 -L 7860:localhost:7860 -L 4000:localhost:4000 -L 5050:localhost:5050 <username>@<remote-ip>
-```
-
-Open the services in your browser at the following endpoints:
-
-- **Control Plane:** [http://127.0.0.1:8080](http://127.0.0.1:8080)
-- **Demo UI:** [http://127.0.0.1:5173](http://127.0.0.1:5173)
-- **Langflow:** [http://127.0.0.1:7860](http://127.0.0.1:7860)
-- **LiteLLM:** [http://127.0.0.1:4000](http://127.0.0.1:4000)
-- **pgAdmin:** [http://127.0.0.1:5050](http://127.0.0.1:5050)
-
-![Control Plane Dashboard](images/installation-11.png)
-
-![LangFlow UI Main Page](images/installation-12.png)
-
-![LangFlow UI Graph Composer](images/installation-13.png)
-
-![Demo UI](images/installation-14.png)
-
-When the installation is complete, the stack comes with several default components registered and ready:
-
-- **Models:** All models selected during installation are registered in LiteLLM.
-- **MCP Servers:** The three supplied MCP servers are registered in both LiteLLM and Langflow.
-- **Reference Pipeline:** A reference pipeline is included in Langflow.
-- **Demo UI:** The demo UI is brought up automatically, with the default flow pre-registered.
-
-> **Note:** The installer preserves your settings on reruns. To choose and install different models again, run
-`./installation.sh --models`. To remove the stack, see [3.7 Uninstalling](#37-uninstalling). For host requirements
-and notes, see `docs/installation.md`.
+After installing the Media AI Framework, review the
+[post installation security guide](security.md#3-network-exposure) for detailed guidance on securing your deployment.
 
 ### 3.2 Navigating the Control Plane
 
@@ -437,7 +357,31 @@ refers to the container itself. Refer to Section 4.1 for corporate proxy environ
 Langflow provides a visual canvas for building agent workflows. The Intel® Media AI Framework includes a preconfigured
 reference graph ready for validation.
 
-#### 3.5.1 Opening the Reference Graph
+#### 3.5.1 Adding Your Own Video
+
+There are two approaches to adding your own video for processing: copying it into the workspace or using the upload interface.
+
+As a starter, you may download the *Tears of Steel* video from the official Blender
+website, the video is licensed under CC BY 3.0:
+
+```text
+https://studio.blender.org/projects/tears-of-steel/gallery/?asset=42
+```
+
+Use the upload interface in the **Demo UI** to add videos to the workspace.
+Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173). Navigate to the
+**Video** section and click to select or drag-and-drop to upload your file.
+
+![Upload Video Interface](images/demo-ui-upload-video.png)
+
+Alternatively, copy the video into the `inputs/` folder of the media workspace on the host. The workspace is
+`MEDIA_WORKSPACE_HOST_PATH` in `mcp-servers/.env` (default `mcp-servers/media-processing/.workspace`):
+
+```bash
+cp my-video.mp4 mcp-servers/media-processing/.workspace/inputs/
+```
+
+#### 3.5.2 Opening the Reference Graph
 
 1. In the Control Plane, select **Pipeline Designer** → **Open Langflow** (or visit `http://127.0.0.1:7860`).
 
@@ -446,9 +390,9 @@ reference graph ready for validation.
 1. Open the **Intel Media AI Framework** project.
 2. Select `Default_Media_Curation_Flow`.
 
-![LangFlow Project Workspace](images/langflow-opening-reference-graph-2.png)
+![Langflow Project Workspace](images/langflow-opening-reference-graph-2.png)
 
-#### 3.5.2 Understanding the Graph
+#### 3.5.3 Understanding the Graph
 
 The reference graph connects a chat interface to an agent and three MCP tool components:
 
@@ -460,6 +404,11 @@ The reference graph connects a chat interface to an agent and three MCP tool com
 - **Chat Output:** Displays agent responses.
 
 ![Default Media Curation Flow Graph Composer](images/langflow-understanding-the-graph-1.png)
+
+The graph provides the *MAIF Model Selector* custom component for selecting desired models for each MCP tool.
+*Agent decides* option allows the agent to choose models dynamically in prompt or tool execution.
+
+![MAIF Model Selector Component](images/langflow-graph-model-selection.png)
 
 Select any MCP component to review its server selection and tool actions.
 
@@ -491,6 +440,9 @@ modifying it to preserve reference behavior.
 
 #### 3.6.1 Opening the Application
 
+> **A video is required:** If you have not uploaded a video to the workspace, refer to
+> [3.5.1 Adding Your Own Video](#351-adding-your-own-video) section above.
+
 Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173). The application loads video assets from the
 configured workspace directory.
 
@@ -499,10 +451,10 @@ configured workspace directory.
 ##### Workspace Layout
 
 - **User Chat:** Submit prompts and receive agent responses.
-- **Video:** Preview the video with playback controls and metadata.
+- **Video:** Upload and preview the video with playback controls and metadata.
 - **Extracted Frames:** Browse indexed frames, timestamps, and captions.
 - **Curation JSON:** View metadata records for selected frames.
-- **LangFlow Execution:** Review execution traces and tool calls.
+- **Langflow Execution:** Review execution traces and tool calls.
 - **Intel Media AI Framework Results:** Toggle between text response and structured search results.
 
 #### 3.6.2 Curating the Video
@@ -537,7 +489,7 @@ Inspect extracted frames and JSON records under the **Extracted Frames** tab onc
 
 #### 3.6.4 Reviewing Execution Traces and Starting a New Session
 
-Select **LangFlow Execution** or view the **Flow Activity** dashboard to inspect latency, token counts, and tool
+Select **Langflow Execution** or view the **Flow Activity** dashboard to inspect latency, token counts, and tool
 invocation steps.
 
 ![Flow Activity Execution Trace Log](images/demo-execution-traces-new-session-1.png)
@@ -545,21 +497,6 @@ invocation steps.
 Click **New Session** to reset conversation state without affecting the underlying database indexes.
 
 ![New Session Button in Demo UI](images/demo-execution-traces-new-session-2.png)
-
-### 3.7 Uninstalling
-
-Run the installer with `--uninstall`. It lists every container, network and volume it is about to remove, then asks
-for confirmation:
-
-```bash
-./installation.sh --uninstall            # keeps the downloaded models for a later reinstall
-./installation.sh --uninstall --purge    # deletes the downloaded models too
-```
-
-This deletes the databases, the search index, the Langflow flows and the pgAdmin settings for good. The container
-images and the settings and secrets in the checkout stay, so a later `./installation.sh` installs again without
-asking anything. Add `--yes` to skip the question (required when no terminal is attached). See the Uninstall section
-of `docs/installation.md` for the full list of what is removed and kept.
 
 ---
 
@@ -608,13 +545,13 @@ env -u NO_PROXY -u no_proxy docker compose --env-file .env -f docker-compose.yml
 
 1. Retest connectivity in LiteLLM.
 
-#### 4.1.3 Connecting LangFlow with Custom Model Endpoints
+#### 4.1.3 Connecting Langflow with Custom Model Endpoints
 
-When connecting endpoints directly in LangFlow without LiteLLM:
+When connecting endpoints directly in Langflow without LiteLLM:
 
 1. Apply `no_proxy` and `NO_PROXY` settings as described above.
 2. Add the custom host/IP to `LANGFLOW_SSRF_ALLOWED_HOSTS` in `ui/langflow/compose.yaml`.
-3. Recreate the LangFlow container to apply the changes.
+3. Recreate the Langflow container to apply the changes.
 
 ### 4.2 Installer Stops: agentic-postgres Refuses the vault.yml Passwords
 

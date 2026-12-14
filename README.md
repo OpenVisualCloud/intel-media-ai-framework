@@ -1,61 +1,115 @@
 # Media AI Framework
 
-**Video understanding for AI agents, running on your own Intel® Xeon® servers.**
+**Media pipelines meet agentic AI, running on your own Intel® Xeon® servers.**
 
-The Media AI Framework, powered by Intel® Agentic Toolkit, gives AI agents
-[Model Context Protocol](https://modelcontextprotocol.io/) (MCP) tools to process, index and search video. An agent
-indexes a video with one call, then asks for moments in plain language. It gets back exact timestamps and the
-evidence behind each match. All models run locally on CPU, and your media stays on your host.
+The Media AI Framework, powered by Intel® Agent Toolkit, connects media pipelines to agentic AI. It turns video and
+audio processing into [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) tools that any agent can call,
+backed by local LLMs and VLMs optimized on Intel® architecture. Developers build media reasoning apps with plain tool
+calls and zero-code configuration. All models run locally on CPU, and your media stays on your host.
 
 ![Media AI Framework system architecture and component connections](docs/images/architecture_overview.svg)
 
 ## Features
 
-- **Media tools:** probe, sample frames, clip, chunk, extract audio, detect and track objects, OCR, captioning and
-  speech transcription, built on GStreamer, Intel® DL Streamer and OpenVINO™.
-- **One-call indexing:** a background job does the whole video for the agent, so frames, captions and transcripts
-  never fill up the agent's context window.
-- **Hybrid search:** vector similarity and keyword search with reranking, plus the evidence behind every match.
-- **Local models:** vision, speech, embedding, reranking and reasoning models served on CPU behind a LiteLLM
-  gateway.
-- **Traceable results:** every answer points back to the exact source file (by SHA-256) and to the nanosecond.
-- **Easy to deploy:** a one-command installer for a single host.
+- **Media and RAG pipelines as MCP tools:** Media AI Framework provides a set of MCP tools that let an agent: probe,
+  sample, clip, chunk, detect objects, caption, transcribe, indexing and search for media. The tools are built on
+  GStreamer, Intel® DLStreamer and OpenVINO™ for optimized media processing on Intel CPU.
+- **Local models:** Local models handle vision, speech, embedding, reranking and reasoning on your own host. They run
+  on CPU behind a single LiteLLM gateway with vLLM backend, so your tokens never leave the machine.
+- **Traceable results:** Traceable results let you verify every answer. Each result points back to the exact source
+  file by SHA-256 and to the exact nanosecond in the video.
+- **Easy deployment:** Easy deployment gets the whole stack running with one command. The installer sets up every
+  service on a single host with Docker Compose.
 
-## Get started
+## What is included
 
-You need an Intel® Xeon® host with Intel® AMX running Ubuntu, about 250 GB RAM, 150 GB free disk, and Docker
-Compose v2.24.4 or newer.
+The Media AI Framework package includes:
+
+- a control plane for monitoring development tools, models and MCP servers;
+- a model catalog of vision, speech, and language models;
+- an MCP tools registry for discovering and registering media, ingestion, and database tools;
+- a code-free Langflow pipeline designer for composing media pipelines into agentic workflows;
+- built-in subgraphs for video curation and semantic search provide ready-to-use starting points that can be customized
+  for specific use cases.
+
+## Quick Start
+
+Review the security guide [Choose and Prepare the Host](docs/security.md#1-choose-and-prepare-the-host)
+and [Run the Installer Safely](docs/security.md#2-run-the-installer-safely) before proceeding with the installation.
+
+For quick setup, you need **Ubuntu 24.04 LTS Desktop** on a host that meets these requirements.
+
+| Component | Minimum | Recommended |
+| :--- | :--- | :--- |
+| System | Single-socket Intel® Xeon® server | Single/Dual-socket Intel® Xeon® server |
+| Processor | 4th Gen Intel® Xeon® Scalable (Sapphire Rapids) | 6th Gen Intel® Xeon® Scalable (Granite Rapids) |
+| CPU cores | 32 per socket | 48 per socket |
+| Processor features | Intel® AMX, Intel® AVX-512 | Intel® AMX, Intel® AVX-512 |
+| Memory | 256 GB | 512 GB |
+| Storage | 512 GB | 1 TB |
+| GPU (optional) | — | Intel® Arc™ Pro GPU B60 or B70 |
+
+Quick start with the following commands:
 
 ```bash
+# If the system is behind a proxy, export https_proxy first
+# Run this if the system does not have git installed:
+#   sudo apt update && sudo apt install -y git
 git clone https://github.com/intel-innersource/applications.media.ai.framework.git
 cd applications.media.ai.framework
 ./installation.sh
 ```
 
-The first run downloads all models and can take over an hour. When it finishes, open the dashboard at
-<http://127.0.0.1:8080> and connect your MCP client to:
+The first installation downloads container images and models, which can take an hour or more depending on network
+connectivity. When it finishes, open the services in your browser at the following endpoints:
 
-- `http://127.0.0.1:8765/mcp`: media-processing
-- `http://127.0.0.1:8766/mcp`: media-curation
-- `http://127.0.0.1:8000/mcp`: video-curation-search
+- **Control Plane:** <http://127.0.0.1:8080>
+- **Demo App UI:** <http://127.0.0.1:5173>
+- **Langflow:** <http://127.0.0.1:7860>
+- **LiteLLM:** <http://127.0.0.1:4000>
+- **pgAdmin:** <http://127.0.0.1:5050>
 
-Full instructions: [installation guide](docs/installation.md).
+Please refer to the [Getting Started guide](docs/getting-started.md) for more detailed requirements and setup instructions.
 
 > [!WARNING]
 > The MCP servers and model servers have no login. Run the stack on a trusted host, firewall the model ports, and
 > read the [security guide](docs/security.md) before you connect an agent.
 
+## Accessing the Services
+
+The MCP servers are automatically registered with the Control Plane and ready to use in Langflow. Use the Demo App UI or
+Langflow to interact with the media processing and curation tools. For more details on navigating the interfaces and
+experimenting with the tools, see [Getting Started guide](docs/getting-started.md).
+
+## Uninstallation
+
+Run the following command to uninstall the Media AI Framework:
+
+```bash
+./installation.sh --uninstall
+# append --purge to also delete downloaded models and caches
+# append --yes to skip confirmation
+```
+
 ## Learn more
 
-- [Architecture](docs/architecture.md): components, data flows, storage and deployment
-- [Media processing tools](mcp-servers/media-processing/README.md)
-- [Media curation](mcp-servers/media-curation/README.md)
-- [Video curation search](mcp-servers/video-curation-search/docs/architecture.md)
+- [Architecture](docs/architecture.md): components, data flows, storage and deployment options
+- [Getting Started](docs/getting-started.md): step-by-step guide for setting up and using the Media AI Framework
+
+### Default MCP servers
+
+- [Media processing tools](mcp-servers/media-processing/README.md): overview of available media processing tools
+- [Media curation](mcp-servers/media-curation/README.md): using the media processing tools as a curation MCP tool
+- [Video curation search](mcp-servers/video-curation-search/docs/architecture.md): overview of the video search MCP tool
+
+### Tests, Security and Contributing
+
 - [End-to-end tests](tests/README.md): pytest scenarios that check an installed stack the way a user drives it
 - [Fuzz tests](mcp-servers/fuzzing/README.md): Atheris harnesses for the MCP servers' trust boundaries
-- [Security guide](docs/security.md) and [threat model](docs/threat_model.md)
-- [Test plan](docs/test_plan.md)
-- [Contributing](docs/contributing.md)
+- [Security guide](docs/security.md) and [threat model](docs/threat_model.md): guidance on securing the framework and
+  understanding potential threats
+- [Test plan](docs/test_plan.md): outlines the testing strategy and coverage for the framework
+- [Contributing](docs/contributing.md): guidelines for contributing to the Media AI Framework project
 
 ## License
 
