@@ -341,10 +341,9 @@ them up together with the secret files, and **encrypt the backups**.
 
 The installer downloads container images and model weights from public sources.
 
-- **Review the models you pick.** Two models run with `trust-remote-code`, which executes Python code from the
-  model's Hugging Face repository inside the vLLM container: **`RedHatAI/Qwen3.5-9B-quantized.w8a8`** (the default
-  reasoning model) and **`Qwen/Qwen3-VL-30B-A3B-Instruct`**. If your policy does not allow remote code, pick the
-  alternatives in the installer's menu (`./installation.sh --models`).
+- **No model runs code from its repository.** The installer starts no model with `trust-remote-code`: vLLM and
+  Florence-2 load each model with their own built-in code, and a model that needs its own Python code does not
+  load. If you add one that does, review that code first: it runs inside the model's container.
 - **Use internal mirrors** where your organisation has them: a registry mirror for container images, and an
   approved mirror or pre-downloaded cache for model weights. Most images (including Langflow) are referenced by
   version tag and model weights by name, so a mirror is the way to make sure a re-install gets exactly what you
@@ -443,4 +442,4 @@ Re-running the installer is safe, but it resets some settings. After every re-ru
 
 ### Models
 
-- [ ] Models with `trust-remote-code` accepted or replaced deliberately.
+- [ ] Any model you add with `trust-remote-code` reviewed first.
