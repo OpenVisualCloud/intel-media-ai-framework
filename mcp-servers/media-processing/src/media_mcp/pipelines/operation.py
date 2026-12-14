@@ -29,6 +29,7 @@ from typing import Literal, Protocol, TypedDict, TypeVar, cast
 
 from anyio import CancelScope, get_cancelled_exc_class
 
+from media_mcp.artifacts.workspace import ArtifactRefusal
 from media_mcp.contracts.common import ErrorCategory, StructuredError
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import (
@@ -340,9 +341,16 @@ class OperationFailure:
         container and the workspace layout behind it (`[Errno 28] No space left on device:
         '/workspace/artifacts/...'`), which tells a caller about this deployment rather than about its
         request. The artifact store's own errors carry fixed sentences and pass through.
+
+        **A refusal keeps its own sentence**, over the tool's generic one: `ArtifactRefusal` is how the
+        store says which permanent outcome this is (an artifact no consumer can read, different bytes
+        under a published name). "The frame artifacts could not be written." hid exactly that from a
+        caller that then retried in vain.
         """
 
-        if message is None:
+        if isinstance(error, ArtifactRefusal):
+            message = str(error)
+        elif message is None:
             message = _ARTIFACT_OS_ERROR_MESSAGE if isinstance(error, OSError) else str(error)
         return cls.artifact_write_failed(
             message,
@@ -377,7 +385,6 @@ def _diagnostics(source: object | None) -> _Diagnostics:
     )
 
 
-# Keyword-only collaborators, each injected by the tool that runs the operation.
 def request_scope(context: LocalExecutionContext, tool_contract: str, key: str) -> IdempotencyScope:
     """Who is asking which tool what, in this server's workspace: the identity one idempotency key names.
 
@@ -393,6 +400,7 @@ def request_scope(context: LocalExecutionContext, tool_contract: str, key: str) 
     )
 
 
+# Keyword-only collaborators, each injected by the tool that runs the operation.
 async def run_idempotent_operation(  # pylint: disable=too-many-arguments
     *,
     repository: IdempotencyRepository,

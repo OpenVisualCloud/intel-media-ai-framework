@@ -61,7 +61,8 @@ get away with:
   operator chose passes; a narrower one does not.
 - **Where it can neither be set nor found already granted, publication fails non-retryably** with
   `ARTIFACT_WRITE_FAILED`, rather than producing bytes nobody can read. Retrying a misconfigured volume
-  spends a caller's budget on nothing, which is why this one use of that code is not retryable.
+  spends a caller's budget on nothing, which is why this use of that code, like the artifact conflict
+  below, is not retryable.
 - **An older tree is repaired opportunistically.** Any publication sets the mode on every directory it
   walks, and republishing an artifact repairs that artifact and its record, so a workspace written under
   an older mode heals as it is used. An artifact that is never republished keeps its old mode, and one
@@ -102,7 +103,9 @@ horizontal-scale or recovery claim.
   `operation_id`, and reuse with different inputs is no longer a conflict. **A clean re-run is not
   promised.** Artifact identifiers derive from the request, so the re-run publishes under the same
   identifiers, and an operation whose artifact bytes are not reproducible from its request may then be
-  refused with `ARTIFACT_WRITE_FAILED` because different bytes already sit under those identifiers.
+  refused with `ARTIFACT_WRITE_FAILED` because different bytes already sit under those identifiers. That
+  refusal is not retryable, and its message names the artifact path, because every retry meets the
+  same published bytes. A tool that declares `reproducibility="deterministic"` must never reach it.
 - An unexpected programmer or runtime exception is not a terminal result. The owner abandons its
   reservation, wakes current waiters, and lets one retry become the new owner instead of stranding or
   replaying the failed execution.

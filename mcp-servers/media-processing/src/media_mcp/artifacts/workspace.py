@@ -1,3 +1,4 @@
+import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -30,11 +31,27 @@ PROVENANCE_DIRECTORY = ".provenance"
 STAGING_DIRECTORY_MODE = 0o700
 
 
+logger = logging.getLogger(__name__)
+
+
 class ArtifactStoreError(RuntimeError):
     pass
 
 
-class ArtifactUnreadableError(ArtifactStoreError):
+class ArtifactRefusal(ArtifactStoreError):
+    """A publication the store refuses for a reason no retry changes, named in its own sentence.
+
+    The generic write failure is retryable, and its message is the tool's. A refusal is neither: telling
+    a caller to retry spends its budget on the same outcome, and a generic sentence hides which outcome it
+    is. `OperationFailure.artifact_write_error` reads both off this type. The sentence names only
+    workspace-relative facts, because it reaches callers verbatim.
+    """
+
+    code = "ARTIFACT_WRITE_FAILED"
+    retryable = False
+
+
+class ArtifactUnreadableError(ArtifactRefusal):
     """The published bytes exist but no consuming process could open them, and no retry changes that.
 
     Setting the publication mode is an attempt rather than a precondition, because `chmod` needs
@@ -45,8 +62,19 @@ class ArtifactUnreadableError(ArtifactStoreError):
     retryable, and telling a caller to retry a misconfigured volume wastes the retry.
     """
 
-    code = "ARTIFACT_WRITE_FAILED"
-    retryable = False
+
+class ArtifactConflictError(ArtifactRefusal):
+    """Different bytes are already published under this artifact's name, and no retry changes that.
+
+    Names come from requests rather than content, so this is what a tool that published different bytes
+    for the same request meets on its second call. Refusing is right, because a published artifact is
+    immutable. The caller needs to hear what happened, though: a generic, retryable write failure sent
+    media-curation into three identical retries. The message names the workspace-relative path, never the
+    absolute one, because store errors reach callers verbatim.
+    """
+
+    def __init__(self, relative_path: PurePosixPath) -> None:
+        super().__init__(f"Different bytes are already published as {relative_path}.")
 
 
 def grants_consumer_access(mode: int, *, policy_mode: int) -> bool:
@@ -289,7 +317,12 @@ class WorkspaceArtifactStore:
                     with os.fdopen(existing_fd, "rb") as existing_file:
                         existing_checksum, _ = sha256_stream(existing_file, check_cancelled=False)
                         if existing_checksum != item.checksum:
-                            raise ValueError("immutable artifact conflict") from None
+                            # A tool that declares its output deterministic never gets here, so this
+                            # is a server bug the operator has to see, not only the caller.
+                            logger.warning(
+                                "Refused different bytes under the published artifact %s.", item.relative_path
+                            )
+                            raise ArtifactConflictError(item.relative_path) from None
                         # A file an earlier build published carries that build's mode, and the
                         # mode above went on the staged path, which this replay is about to discard.
                         # Repairing it here is what makes the widened policy reach an upgraded
