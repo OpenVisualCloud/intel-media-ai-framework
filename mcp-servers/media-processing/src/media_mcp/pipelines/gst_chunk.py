@@ -61,6 +61,7 @@ from media_mcp.pipelines.gst_support import (
     run_native,
 )
 from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
+from media_mcp.pipelines.mp4_timestamps import normalise_mp4_timestamps
 
 _MISSING_VIDEO_MESSAGE = "The media source does not contain a video stream to chunk."
 _STATE_WAIT = StateWaitDiagnostics(
@@ -463,6 +464,10 @@ class GstVideoChunker:
             timeout_seconds=plan.timeout_seconds,
             interruptions=interruptions,
         )
+        # The same header times `clip_video` zeroes, for the same reason: the store names a chunk from
+        # its request, so a muxer stamping the wall clock made every repeat of a request a conflict.
+        for chunk in writer.ledger.chunks():
+            normalise_mp4_timestamps(plan.output_paths[chunk.output_index])
         return VideoChunking(
             chunks=writer.ledger.chunks(),
             bus_outcome=outcome.bus_outcome,

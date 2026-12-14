@@ -5,7 +5,8 @@
 range in the pinned image differ in exactly six bytes, one per field, and only in the low byte when
 the runs are seconds apart.
 
-**Six bytes were enough to break repeating a call.** The artifact store names a clip from its request
+**Six bytes were enough to break repeating a call.** Both remuxers, `clip_video` and `chunk_video`,
+run every file they publish through this. The artifact store names a clip from its request
 rather than its content and refuses to overwrite one whose bytes disagree, so a second `clip_video`
 over a range already published failed with `ARTIFACT_WRITE_FAILED` — measured, and the reason this
 exists. Zeroing the fields is what makes the store's own replay path apply, and it costs nothing a
@@ -18,8 +19,8 @@ are rewritten and the file's length never changes, so this is not a remux.
 
 from __future__ import annotations
 
-from pathlib import Path
 import struct
+from pathlib import Path
 
 #: The boxes whose first two fields after `version`/`flags` are the two times.
 _TIMED_BOXES = frozenset({b"mvhd", b"tkhd", b"mdhd"})

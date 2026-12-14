@@ -62,7 +62,7 @@ RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872
 # One configuration identity for the one thing this tool does: copy compressed video into fragments
 # cut at the source's own access points. It is hashed into every chunk's artifact id, so a change to
 # how the bytes are produced changes every id a caller may have recorded.
-CONFIGURATION = "h264-remux-video-only-mp4-access-point-chunks-finite-video-poc-v1"
+CONFIGURATION = "h264-remux-video-only-mp4-access-point-chunks-reproducible-finite-video-poc-v2"
 ProgressReporter = Callable[[float, float | None, str | None], Awaitable[None]]
 
 

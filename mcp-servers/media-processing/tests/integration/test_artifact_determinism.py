@@ -131,6 +131,11 @@ CASES = [
         _committed("h264-aac-2s.mp4", {"source_range": {"start_ns": 0, "end_ns": SECOND}}),
         id="clip",
     ),
+    pytest.param(
+        "chunk_video",
+        _committed("h264-aac-2s.mp4", {"target_chunk_duration_ns": SECOND}),
+        id="chunks",
+    ),
 ]
 
 
