@@ -139,6 +139,31 @@ CASES = [
 ]
 
 
+def test_the_fill_bytes_reach_the_memory_an_encoder_reads(tmp_path) -> None:
+    """The positive control: without it, the cases above could pass because nothing varies at all.
+
+    `jpegenc` reads past the right edge of a 406-wide picture into bytes nothing initialises. So two
+    processes with different fill bytes must encode different JPEGs. If a GStreamer, glibc or allocator
+    change stops that, this fails, and the passing cases above stop meaning anything until the harness
+    is fixed.
+    """
+    clip = _h264_clip(tmp_path / "pattern-406x96.mp4", 406, 96)
+    launcher = shutil.which("gst-launch-1.0")
+    assert launcher is not None, "the pinned image provides gst-launch-1.0"
+    encoded = []
+    for fill_byte in FILL_BYTES:
+        out = tmp_path / f"jpegenc-{fill_byte}.jpg"
+        graph = f"filesrc location={clip} ! qtdemux ! h264parse ! avdec_h264 ! jpegenc ! multifilesink location={out}"
+        environment = {**os.environ, "MALLOC_PERTURB_": fill_byte, "GLIBC_TUNABLES": HEAP_EVERYTHING}
+        completed = subprocess.run(
+            [launcher, "-q", *graph.split()], env=environment, capture_output=True, text=True, timeout=60, check=False
+        )
+        assert completed.returncode == 0, completed.stderr[-2000:]
+        encoded.append(out.read_bytes())
+
+    assert encoded[0] != encoded[1], "the fill bytes no longer reach the encoder; this test proves nothing"
+
+
 @pytest.mark.parametrize(("tool", "build"), CASES)
 def test_a_deterministic_tool_answers_a_repeated_request_from_another_process(tmp_path, tool, build) -> None:
     workspace_root = tmp_path / "workspace"
