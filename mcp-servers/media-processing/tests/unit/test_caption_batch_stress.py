@@ -19,6 +19,7 @@ import anyio
 import httpx2
 import pytest
 from tests.unit.test_caption_batch import _context, _frame_name, _frames, _Gateway, _payload, _reply
+from tests.unit.virtual_clock import BACKEND
 
 from media_mcp.contracts.caption import CaptionImageRequest
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
@@ -75,6 +76,12 @@ def _expected_decider(outcomes: list[str]) -> str:
         if outcome == "broken":
             return "broken"
     return "none"
+
+
+@pytest.fixture
+def anyio_backend():
+    """A virtual clock: no deadline here can be missed because the host paused the process."""
+    return BACKEND
 
 
 @pytest.mark.parametrize("seed", range(CASES))

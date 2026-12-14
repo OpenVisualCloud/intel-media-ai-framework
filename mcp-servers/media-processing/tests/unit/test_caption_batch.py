@@ -22,6 +22,7 @@ import cv2
 import httpx2
 import numpy as np
 import pytest
+from tests.unit.virtual_clock import BACKEND
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import ArtifactPublication, WorkspaceArtifactStore
@@ -265,6 +266,12 @@ def _request(context, *images: CaptionImageRef, key: str = "call-1", **options):
 #: So when this value has to change, the version and the tool's contract version change in the same
 #: edit. Recompute it with `PromptProfile.sha256`; do not relax the assertion to a pattern.
 FRAME_CAPTION_V1_SHA256 = "sha256:2015b30c78771f7f13923bd1cb7f5c52730c6b243213464e3cb7f4cf7559cad2"
+
+
+@pytest.fixture
+def anyio_backend():
+    """A virtual clock: no deadline here can be missed because the host paused the process."""
+    return BACKEND
 
 
 @pytest.mark.anyio
