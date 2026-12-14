@@ -316,6 +316,8 @@ def cropped_jpeg(image_bytes: bytes, region: NormalizedBox) -> bytes:
     import cv2
     import numpy as np
 
+    from media_mcp.pipelines.jpeg import encode_jpeg
+
     image = cv2.imdecode(np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise MediaOperationError("MEDIA_CORRUPT", "A frame could not be decoded to cut out its region.")
@@ -324,10 +326,10 @@ def cropped_jpeg(image_bytes: bytes, region: NormalizedBox) -> bytes:
     top = min(int(region.y_min * height), height - 1)
     right = max(left + 1, min(width, math.ceil(region.x_max * width)))
     bottom = max(top + 1, min(height, math.ceil(region.y_max * height)))
-    encoded, data = cv2.imencode(".jpg", image[top:bottom, left:right], [cv2.IMWRITE_JPEG_QUALITY, 90])
-    if not encoded:
-        raise MediaOperationError("MEDIA_CORRUPT", "A frame's region could not be encoded.")
-    return data.tobytes()
+    try:
+        return encode_jpeg(image[top:bottom, left:right], quality=90)
+    except ValueError as error:
+        raise MediaOperationError("MEDIA_CORRUPT", "A frame's region could not be encoded.") from error
 
 
 def _fails_the_call(reply: VisionResult | BaseException | None) -> bool:

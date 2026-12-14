@@ -219,6 +219,7 @@ class _FakeGst:
     class PadProbeType:
         BUFFER = 1
         EVENT_FLUSH = 2
+        EVENT_DOWNSTREAM = 4
 
     class EventType:
         FLUSH_START = "flush-start"
@@ -252,7 +253,7 @@ def _attached_keyframe_capture(tmp_path):
         320,
         240,
     )
-    elements = {name: _FakeElement() for name in ("parser", "parser_caps", "sink")}
+    elements = {name: _FakeElement() for name in ("parser", "parser_caps", "scale", "sink")}
     lifecycle = _RecordingLifecycle()
     # The recorder stands in for the lifecycle controller, and records only what is handed to it.
     capture.attach(_FakeGst, elements, cast(GstPipelineLifecycle, lifecycle))
@@ -269,8 +270,10 @@ def test_keyframe_capture_hands_its_pad_probe_to_the_lifecycle(tmp_path) -> None
     capture, lifecycle, elements = _attached_keyframe_capture(tmp_path)
 
     parser_pad = elements["parser"].get_static_pad("src")
-    assert len(lifecycle.probes) == 1
-    tracked_pad, probe_id = lifecycle.probes[0]
+    scale_pad = elements["scale"].get_static_pad("sink")
+    # Two probes, both handed over: the pre-encode filter, and the flag reader on the parser.
+    assert [pad for pad, _ in lifecycle.probes] == [scale_pad, parser_pad]
+    tracked_pad, probe_id = lifecycle.probes[1]
     assert tracked_pad is parser_pad
     assert parser_pad.probes[probe_id] == (
         _FakeGst.PadProbeType.BUFFER | _FakeGst.PadProbeType.EVENT_FLUSH,

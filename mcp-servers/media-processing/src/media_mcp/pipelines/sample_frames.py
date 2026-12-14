@@ -56,13 +56,14 @@ from media_mcp.sources.workspace import (
 )
 
 TOOL_CONTRACT = "sample_frames@0.1.0"
-CONFIGURATION = "jpeg-q85-bounded-source-pts-finite-video-poc-v1"
+CONFIGURATION = "jpeg-q85-bounded-source-pts-edge-padded-finite-video-poc-v2"
 _DECODE_TO_JPEG_ELEMENTS = [
     "decodebin3",
     "videoconvert",
     "videoscale",
     "capsfilter",
-    "jpegenc",
+    "videoconvert",
+    "capsfilter",
     "appsink",
 ]
 # One element list per selection mode, for the same reason `clip_video` keeps one per alignment: the

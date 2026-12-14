@@ -263,7 +263,8 @@ async def test_sampled_frames_have_checksums_and_source_evidence(tmp_path) -> No
         "videoconvert",
         "videoscale",
         "capsfilter",
-        "jpegenc",
+        "videoconvert",
+        "capsfilter",
         "appsink",
     ]
     assert result.data.mode == "interval"
@@ -415,7 +416,8 @@ async def test_keyframe_mode_returns_an_image_at_every_access_point(tmp_path) ->
         "videoconvert",
         "videoscale",
         "capsfilter",
-        "jpegenc",
+        "videoconvert",
+        "capsfilter",
         "appsink",
     ]
     assert result.artifacts == [frame.artifact for frame in result.data.frames]

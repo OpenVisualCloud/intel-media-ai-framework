@@ -24,7 +24,6 @@ import sys
 import wave
 from collections.abc import Awaitable, Callable
 
-import cv2
 import numpy as np
 from anyio import create_task_group, current_time, sleep, to_thread
 
@@ -39,6 +38,7 @@ from media_mcp.inference.client import (
 from media_mcp.inference.endpoint import HostedModel, InferenceEndpoint
 from media_mcp.inference.prompts import caption_prompt_profile, vision_family
 from media_mcp.inference.speed import Observation, SpeedBook, speed_key
+from media_mcp.pipelines.jpeg import encode_jpeg
 
 #: How long the synthetic speech is, in seconds: long enough to be timed like a real piece, short enough not to
 #: hold a speech model for long at startup.
@@ -62,7 +62,7 @@ _NOT_READY = frozenset({EXTERNAL_UNAVAILABLE, EXTERNAL_RATE_LIMITED})
 def synthetic_jpeg(seed: int, width: int = 640, height: int = 360) -> bytes:
     """A noise image, different for every seed, encoded as the JPEG a published frame would be."""
     pixels = np.random.default_rng(seed).integers(0, 256, size=(height, width, 3), dtype=np.uint8)
-    return cv2.imencode(".jpg", pixels, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+    return encode_jpeg(pixels)
 
 
 def synthetic_wav(seconds: int = WARMUP_AUDIO_SECONDS, rate: int = 16_000) -> bytes:

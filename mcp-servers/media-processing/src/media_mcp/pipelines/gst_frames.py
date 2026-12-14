@@ -19,7 +19,7 @@ reason `clip_video` reports one per alignment: the graph that ran is the graph t
 
 **The flag and the image meet on opposite sides of the decoder, and PTS is what joins them.** The
 probe sees each encoded access unit before its decoded frame reaches the appsink, so by the time a
-JPEG is pulled its timestamp is already in the map. Both sides of that join are guarded, and they
+frame is pulled its timestamp is already in the map. Both sides of that join are guarded, and they
 guard different things: the decoded side refuses a non-monotonic timestamp and any discontinuity,
 while the probe side refuses to bind one timestamp twice. Neither guard covers the other's route —
 the decoded one fires only when the decoder emits *two* frames at one timestamp, and the answer that
@@ -32,6 +32,8 @@ from collections.abc import Callable
 from pathlib import Path
 from time import monotonic_ns
 from typing import Any
+
+import numpy as np
 
 from media_mcp.pipelines.frames import (
     FrameSampler,
@@ -60,6 +62,7 @@ from media_mcp.pipelines.gst_support import (
     initialize_gst,
     run_native,
 )
+from media_mcp.pipelines.jpeg import encode_jpeg
 from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
 
 MAX_JPEG_BYTES = 2 * 1024 * 1024
@@ -73,19 +76,23 @@ _STATE_WAIT = StateWaitDiagnostics(
     missing_stream_message="The requested video stream is unavailable.",
     reports_observed_bus_outcome=False,
 )
-#: What both graphs share downstream of the decoder: convert, bound, encode, hand over.
+#: What both graphs share downstream of the decoder: bound the frame in its decoded format, then
+#: convert to the BGR the encoder takes. The conversion comes after `scale`, whose sink pad drops the
+#: frames no target needs, so only the frames that are kept pay for it.
 _ENCODE_ELEMENTS = (
     ("convert", "videoconvert"),
     ("scale", "videoscale"),
     ("caps", "capsfilter"),
-    ("encoder", "jpegenc"),
+    ("to_bgr", "videoconvert"),
+    ("bgr", "capsfilter"),
     ("sink", "appsink"),
 )
 _ENCODE_LINKS = (
     ("convert", "scale"),
     ("scale", "caps"),
-    ("caps", "encoder"),
-    ("encoder", "sink"),
+    ("caps", "to_bgr"),
+    ("to_bgr", "bgr"),
+    ("bgr", "sink"),
 )
 _DECODED_BRANCH = DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="convert")
 _INTERVAL_GRAPH = GraphSpec(
@@ -132,6 +139,24 @@ _DIAGNOSTICS = GraphDiagnostics(
 )
 
 
+class _PendingJpeg:
+    """A decoded frame, encoded the first time a selection keeps it, and once however often it is kept.
+
+    Keyframe mode decodes every frame to read the access-point flag and keeps only the access points,
+    and interval mode can keep one frame for several targets, so encoding on selection rather than on
+    arrival is what keeps the encoder's work to the frames actually published.
+    """
+
+    def __init__(self, encode: Callable[[], bytes]) -> None:
+        self._encode = encode
+        self._jpeg: bytes | None = None
+
+    def jpeg(self) -> bytes:
+        if self._jpeg is None:
+            self._jpeg = self._encode()
+        return self._jpeg
+
+
 class _FrameCapture:
     """Pulls encoded frames off the appsink and keeps the ones this run's selection rule wants.
 
@@ -163,6 +188,12 @@ class _FrameCapture:
         self.decoded_frame_count = 0
         #: Decoded frames a mode's own filter dropped before encoding; still decoded, so still counted.
         self.dropped_before_encode_count = 0
+        # The pre-encode filter's state: whether a buffer has passed since the last segment (one always
+        # passes, to pre-roll on), and, because a dropped frame never reaches the sink's timing checks,
+        # its own copy of them and the first refusal, for the pumping thread to raise.
+        self._passed_since_segment = False
+        self._filter_tracker = FrameTimestampTracker()
+        self._timing_refused: str | None = None
         self.selected: list[SampledFrameOutput] = []
         self.truncated = False
 
@@ -171,19 +202,38 @@ class _FrameCapture:
         elements["caps"].set_property(
             "caps",
             gst.Caps.from_string(
-                "video/x-raw,format=I420,"
-                f"width={self._output_width},height={self._output_height},"
-                "pixel-aspect-ratio=1/1"
+                f"video/x-raw,format=I420,width={self._output_width},height={self._output_height},pixel-aspect-ratio=1/1"
             ),
         )
-        elements["encoder"].set_property("quality", 85)
+        elements["bgr"].set_property("caps", gst.Caps.from_string("video/x-raw,format=BGR"))
         elements["sink"].set_property("sync", False)
         elements["sink"].set_property("max-buffers", 2)
         elements["sink"].set_property("drop", False)
 
-    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
+    def _raise_if_timing_refused(self) -> None:
+        if self._timing_refused is not None:
+            raise FrameSamplingError("UNSUPPORTED_MEDIA", self._timing_refused)
+
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
+        """Drop the frames no target needs before they are scaled and encoded.
+
+        Every decoded frame reaches here, and most are not published: at 1 fps from a 24 fps source, 23
+        of 24 in interval mode, and every frame that is not an access point in keyframe mode. Dropping
+        them before they are scaled, converted and encoded is what keeps sampling a long source quick.
+        The filter sits on `scale`'s sink pad, downstream of the seek gate on `convert`, so a frame is
+        never dropped and counted twice. Each mode says which frames it could keep (`_could_keep`); the
+        timing rules and the segment handling here are the same for both.
+        """
         self._gst = gst
         self._sink = elements["sink"]
+        pad = elements["scale"].get_static_pad("sink")
+        lifecycle.track_probe(
+            pad,
+            pad.add_probe(
+                gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_DOWNSTREAM | gst.PadProbeType.EVENT_FLUSH,
+                self._before_encode,
+            ),
+        )
 
     def seek(self, gst: Any) -> SeekRequest:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Snap to an access point before the range start and decode forward.
@@ -198,10 +248,56 @@ class _FrameCapture:
             accurate=False,
         )
 
+    def _before_encode(self, _pad: Any, info: Any) -> Any:
+        """Pass a decoded frame only when the sink side could keep it or must see it.
+
+        Runs on the streaming thread, so it decides and counts and never raises. It passes the first
+        buffer after every segment (pre-roll, and the first frame after the seek), any buffer without
+        a timestamp and any at or past the range end (the sink side owns refusing or ignoring those),
+        and every frame the mode's `_could_keep` admits.
+
+        **It applies the sink's timing rules to every frame it sees**, dropped or not: a repeated or
+        out-of-order timestamp, or a missing duration, on a dropped frame would otherwise go unrefused.
+
+        **The seek's flush restarts it.** Pre-roll decodes from the start of the source before the
+        seek and the flush discards what it decoded, so whatever a pre-roll frame satisfied here must
+        be satisfied again by the frame decoded after the seek (`_restart_selection`).
+        """
+        gst = self._gst
+        if not info.type & gst.PadProbeType.BUFFER:
+            event = info.get_event()
+            if event is not None and event.type == gst.EventType.FLUSH_STOP:
+                self._restart_selection()
+                self._passed_since_segment = False
+                self._filter_tracker = FrameTimestampTracker()
+            elif event is not None and event.type == gst.EventType.SEGMENT:
+                self._passed_since_segment = False
+            return gst.PadProbeReturn.OK
+        buffer = info.get_buffer()
+        if buffer is None or buffer.pts == gst.CLOCK_TIME_NONE:
+            return gst.PadProbeReturn.OK
+        pts_ns = int(buffer.pts)
+        # The sink side would have refused such a frame; record why, and pass it and every later one
+        # so nothing past the break is decided on timing already known to be unusable.
+        if self._timing_refused is None and (buffer.duration == gst.CLOCK_TIME_NONE or int(buffer.duration) <= 0):
+            self._timing_refused = NO_FRAME_DURATIONS
+        if not self._filter_tracker.observe(pts_ns, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT)):
+            self._timing_refused = self._timing_refused or TIMESTAMP_DISCONTINUITY
+        if self._timing_refused is not None:
+            return gst.PadProbeReturn.OK
+        needed = self._could_keep(pts_ns)
+        first = not self._passed_since_segment
+        self._passed_since_segment = True
+        if needed or first or pts_ns >= self._range_end_ns:
+            return gst.PadProbeReturn.OK
+        self.dropped_before_encode_count += 1
+        return gst.PadProbeReturn.DROP
+
     def reset(self) -> None:
         """Nothing accumulates before the seek: every counter here is fed by the pull below."""
 
     def consume(self, slice_ns: int) -> Consumption:
+        self._raise_if_timing_refused()
         sample = self._sink.emit("try-pull-sample", slice_ns)
         if sample is None:
             return READ_THE_BUS
@@ -212,11 +308,17 @@ class _FrameCapture:
             # Past the requested range, so there is nothing to publish — but the appsink may
             # still hold frames, and draining it matters more than reading the bus this pass.
             return CONSUME_AGAIN
-        encoded = self._encoded_bytes(buffer)
-        self._select(encoded, source_pts_ns, source_duration_ns)
+        self._select(_PendingJpeg(lambda: self._encoded_bytes(sample)), source_pts_ns, source_duration_ns)
         return READ_THE_BUS
 
-    def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
+    def _restart_selection(self) -> None:
+        """Forget what the frames before the seek's flush admitted. The one per-mode reset."""
+
+    def _could_keep(self, pts_ns: int) -> bool:
+        """Whether `_select` could keep the frame at `pts_ns`, asked of every decoded frame in order."""
+        raise NotImplementedError
+
+    def _select(self, frame: "_PendingJpeg", source_pts_ns: int, source_duration_ns: int) -> None:
         """Keep this frame however many times this run's rule says to. The one per-mode decision."""
         raise NotImplementedError
 
@@ -239,16 +341,23 @@ class _FrameCapture:
             raise FrameSamplingError("UNSUPPORTED_MEDIA", TIMESTAMP_DISCONTINUITY)
         return source_pts_ns, source_duration_ns
 
-    @staticmethod
-    def _encoded_bytes(buffer: Any) -> bytes:
-        encoded = buffer.extract_dup(0, buffer.get_size())
+    def _encoded_bytes(self, sample: Any) -> bytes:
+        """The frame as a JPEG, from the pixels of the picture alone (`jpeg.py` says why not `jpegenc`)."""
+        # pylint: disable=import-outside-toplevel  # required, with Gst, on the native thread
+        from gi.repository import GstVideo
+
+        info = GstVideo.VideoInfo.new_from_caps(sample.get_caps())
+        buffer = sample.get_buffer()
+        rows = np.frombuffer(buffer.extract_dup(0, buffer.get_size()), dtype=np.uint8)
+        pixels = rows[: info.stride[0] * info.height].reshape(info.height, info.stride[0])
+        encoded = encode_jpeg(pixels[:, : info.width * 3].reshape(info.height, info.width, 3))
         if len(encoded) > MAX_JPEG_BYTES:
             raise FrameSamplingError("SOURCE_LIMIT_EXCEEDED", "A sampled frame exceeds the artifact size limit.")
         return encoded
 
     def _keep(
         self,
-        encoded: bytes,
+        frame: "_PendingJpeg",
         *,
         target_pts_ns: int | None,
         source_pts_ns: int,
@@ -257,7 +366,7 @@ class _FrameCapture:
     ) -> None:
         """Write one image and record it, in the next staged slot."""
         output_index = len(self.selected)
-        self._output_paths[output_index].write_bytes(encoded)
+        self._output_paths[output_index].write_bytes(frame.jpeg())
         self.selected.append(
             SampledFrameOutput(
                 target_pts_ns=target_pts_ns,
@@ -293,91 +402,20 @@ class _IntervalFrameCapture(_FrameCapture):
         super().__init__(source_path, output_paths, selection, output_width, output_height)
         self._targets_ns = selection.targets_ns
         self._target_index = 0
-        # The pre-encode filter's own view: which target the next kept frame must satisfy, and
-        # whether a buffer has passed since the last segment (one always passes, to pre-roll on).
+        # The pre-encode filter's view of the targets: which one the next kept frame must satisfy.
         self._admit_index = 0
-        self._passed_since_segment = False
-        # A dropped frame never reaches the sink's timing checks, so the filter applies the same
-        # checks to every frame it sees and records the first refusal for the pumping thread to raise.
-        self._filter_tracker = FrameTimestampTracker()
-        self._timing_refused: str | None = None
 
-    def consume(self, slice_ns: int) -> Consumption:
-        self._raise_if_timing_refused()
-        return super().consume(slice_ns)
+    def _restart_selection(self) -> None:
+        self._admit_index = 0
 
-    def _raise_if_timing_refused(self) -> None:
-        if self._timing_refused is not None:
-            raise FrameSamplingError("UNSUPPORTED_MEDIA", self._timing_refused)
-
-    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
-        """Drop the frames no target needs before they are scaled and encoded.
-
-        Selection below reads encoded bytes, so without this every decoded frame was scaled and
-        JPEG-encoded and most were thrown away: at 1 fps from a 24 fps source, 23 encodes of 24 were
-        waste (measured on a 1920x800 H.264 source, 181 s: 44 s with every frame encoded, 4 s with
-        the unneeded ones dropped first). The filter sits on `scale`'s sink pad, downstream of the
-        seek gate on `convert`, so a frame is never dropped and counted twice.
-        """
-        super().attach(gst, elements, lifecycle)
-        pad = elements["scale"].get_static_pad("sink")
-        lifecycle.track_probe(
-            pad,
-            pad.add_probe(
-                gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_DOWNSTREAM | gst.PadProbeType.EVENT_FLUSH,
-                self._before_encode,
-            ),
-        )
-
-    def _before_encode(self, _pad: Any, info: Any) -> Any:
-        """Pass a decoded frame only when the sink side could keep it or must see it.
-
-        Runs on the streaming thread, so it decides and counts and never raises. It passes the first
-        buffer after every segment (pre-roll, and the first frame after the seek), any buffer without
-        a timestamp and any at or past the range end (the sink side owns refusing or ignoring those),
-        and the first frame at or after each target, which is exactly what `_select` keeps.
-
-        **It applies the sink's timing rules to every frame it sees**, dropped or not: a repeated or
-        out-of-order timestamp, or a missing duration, on a dropped frame would otherwise go unrefused.
-
-        **The seek's flush restarts it.** Pre-roll decodes from the start of the source before the
-        seek and the flush discards what it decoded, so a target a pre-roll frame satisfied here must
-        be satisfied again by the frame decoded after the seek; without the restart that frame would
-        be dropped and the sink side would keep a later one for the target.
-        """
-        gst = self._gst
-        if not info.type & gst.PadProbeType.BUFFER:
-            event = info.get_event()
-            if event is not None and event.type == gst.EventType.FLUSH_STOP:
-                self._admit_index = 0
-                self._passed_since_segment = False
-                self._filter_tracker = FrameTimestampTracker()
-            elif event is not None and event.type == gst.EventType.SEGMENT:
-                self._passed_since_segment = False
-            return gst.PadProbeReturn.OK
-        buffer = info.get_buffer()
-        if buffer is None or buffer.pts == gst.CLOCK_TIME_NONE:
-            return gst.PadProbeReturn.OK
-        pts_ns = int(buffer.pts)
-        # The sink side would have refused such a frame; record why, and pass it and every later one
-        # so nothing past the break is decided on timing already known to be unusable.
-        if self._timing_refused is None and (buffer.duration == gst.CLOCK_TIME_NONE or int(buffer.duration) <= 0):
-            self._timing_refused = NO_FRAME_DURATIONS
-        if not self._filter_tracker.observe(pts_ns, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT)):
-            self._timing_refused = self._timing_refused or TIMESTAMP_DISCONTINUITY
-        if self._timing_refused is not None:
-            return gst.PadProbeReturn.OK
+    def _could_keep(self, pts_ns: int) -> bool:
+        """The first frame at or after each target, which is exactly what `_select` keeps."""
         needed = self._admit_index < len(self._targets_ns) and pts_ns >= self._targets_ns[self._admit_index]
         while self._admit_index < len(self._targets_ns) and pts_ns >= self._targets_ns[self._admit_index]:
             self._admit_index += 1
-        first = not self._passed_since_segment
-        self._passed_since_segment = True
-        if needed or first or pts_ns >= self._range_end_ns:
-            return gst.PadProbeReturn.OK
-        self.dropped_before_encode_count += 1
-        return gst.PadProbeReturn.DROP
+        return needed
 
-    def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
+    def _select(self, frame: "_PendingJpeg", source_pts_ns: int, source_duration_ns: int) -> None:
         """Write this frame once per target it satisfied.
 
         One decoded frame can satisfy several targets, and each still gets its own record and
@@ -385,7 +423,7 @@ class _IntervalFrameCapture(_FrameCapture):
         """
         while self._target_index < len(self._targets_ns) and source_pts_ns >= self._targets_ns[self._target_index]:
             self._keep(
-                encoded,
+                frame,
                 target_pts_ns=self._targets_ns[self._target_index],
                 source_pts_ns=source_pts_ns,
                 source_duration_ns=source_duration_ns,
@@ -506,7 +544,7 @@ class _KeyframeFrameCapture(_FrameCapture):
             "The video stream repeats a presentation timestamp across access units.",
         )
 
-    def _select(self, encoded: bytes, source_pts_ns: int, source_duration_ns: int) -> None:
+    def _select(self, frame: "_PendingJpeg", source_pts_ns: int, source_duration_ns: int) -> None:
         if source_pts_ns < self._selection.start_ns:
             # The seek snapped back to the access point at or before the range start, so the
             # frames decoded to get there are outside what the caller asked about.
@@ -519,12 +557,16 @@ class _KeyframeFrameCapture(_FrameCapture):
             self.truncated = True
             return
         self._keep(
-            encoded,
+            frame,
             target_pts_ns=None,
             source_pts_ns=source_pts_ns,
             source_duration_ns=source_duration_ns,
             is_access_point=True,
         )
+
+    def _could_keep(self, pts_ns: int) -> bool:
+        """An access point in the range, or a frame whose flag is unknown, which `_select` must refuse."""
+        return pts_ns >= self._selection.start_ns and self._access_point_by_pts.get(pts_ns) is not False
 
     def _access_point(self, source_pts_ns: int) -> bool:
         access_point = self._access_point_by_pts.get(source_pts_ns)
@@ -611,6 +653,7 @@ class GstFrameSampler(FrameSampler):
         import gi
 
         gi.require_version("Gst", "1.0")
+        gi.require_version("GstVideo", "1.0")
         from gi.repository import Gst
 
         _, capture_type = _MODES[selection.mode]
