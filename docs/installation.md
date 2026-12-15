@@ -114,7 +114,7 @@ ssh -L 8080:localhost:8080 -L 5173:localhost:5173 -L 7860:localhost:7860 -L 4000
 - **Control Plane:** <http://127.0.0.1:8080>
 - **Demo UI:** <http://127.0.0.1:5173>
 - **Langflow:** <http://127.0.0.1:7860>
-- **LiteLLM:** <http://127.0.0.1:4000>
+- **LiteLLM:** <http://127.0.0.1:4000/ui>
 - **pgAdmin:** <http://127.0.0.1:5050>
 
 Control Plane Dashboard:
