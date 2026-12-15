@@ -167,7 +167,8 @@ EMB 84-89
 RR 90-95"
 
 # Sub-NUMA clustering: <sockets> <nodes per socket> <cores per node>, two threads per core. The LLM keeps one node
-# (vLLM places its memory on one node); the VLM gets the physical cores of every other node, so none sits idle.
+# (vLLM places its memory on one node); ASR, the embedder and the reranker take the physical cores of a second node so
+# they do not share the LLM node's memory; the VLM gets the physical cores of every remaining node, so none sits idle.
 snc() {
   local per=$2 cores=$3 nodes=$(($1 * $2)) t n c
   echo "# CPU,Core,Socket,Node"
@@ -180,23 +181,36 @@ snc() {
   done
 }
 snc 2 3 21 >"$scratch/snc3"
-expect "2 sockets, SNC3: the VLM on the other five nodes" "$scratch/snc3" "" "LLM 105-125
-VLM 0-104
-ASR 231-240
-EMB 241-245
-RR 246-251"
+expect "2 sockets, SNC3: LLM on node 5, ASR/EMB/RR on node 4, VLM on nodes 0-3" "$scratch/snc3" "" "LLM 105-125
+VLM 0-83
+ASR 84-93
+EMB 94-98
+RR 99-104"
 snc 2 2 32 >"$scratch/snc2"
-expect "2 sockets, SNC2: the VLM on the other three nodes" "$scratch/snc2" "" "LLM 96-127
-VLM 0-95
-ASR 224-239
-EMB 240-247
-RR 248-255"
+expect "2 sockets, SNC2: LLM on node 3, ASR/EMB/RR on node 2, VLM on nodes 0-1" "$scratch/snc2" "" "LLM 96-127
+VLM 0-63
+ASR 64-79
+EMB 80-87
+RR 88-95"
+snc 2 2 16 >"$scratch/snc2-16"
+expect "2 sockets, SNC2 16 cores/node (128 threads): LLM on node 3, ASR/EMB/RR on node 2, VLM on nodes 0-1" "$scratch/snc2-16" "" "LLM 48-63
+VLM 0-31
+ASR 32-39
+EMB 40-43
+RR 44-47"
 snc 1 3 28 >"$scratch/snc3-1s"
-expect "1 socket, SNC3: the VLM on the other two nodes" "$scratch/snc3-1s" "" "LLM 56-83
-VLM 0-55
-ASR 140-153
-EMB 154-160
-RR 161-167"
+expect "1 socket, SNC3: LLM on node 2, ASR/EMB/RR on node 1, VLM on node 0" "$scratch/snc3-1s" "" "LLM 56-83
+VLM 0-27
+ASR 28-41
+EMB 42-48
+RR 49-55"
+# 3+ nodes where dropping one node leaves the remaining nodes too small for the VLM share: falls back to all other
+# nodes for VLM and SMT siblings of the LLM node for ASR/EMB/RR (proves cores_of does not leak taken[] across calls).
+expect "2 sockets, SNC2 with small node 0-1 slice: falls back to 2-node split" "$scratch/snc2-16" "0-7,32-47,48-63,112-127" "LLM 48-63
+VLM 0-7,32-47
+ASR 112-119
+EMB 120-123
+RR 124-127"
 
 # Core ids repeat per socket and NUMA information is missing (one node): sockets keep the cores apart.
 {

@@ -2,11 +2,14 @@
 # The CPUs each vLLM engine is bound to (VLLM_CPU_OMP_THREADS_BIND), derived from the host's CPU topology.
 #
 # The reasoning LLM gets the physical cores (the first thread of each core) of one NUMA node: vLLM places an
-# engine's memory on one node. When the other nodes have at least the VLM's share below of physical cores, the VLM
-# gets the physical cores of all of them (with sub-NUMA clustering a socket has several nodes), and the other
-# threads of the LLM's cores (SMT siblings) are split 1/2, 1/4 and 1/4 to Whisper, the embedder and the reranker:
-# on two nodes of 64 cores, 64, 64, 32, 16 and 16 CPUs. Otherwise the siblings are split, in CPU order, 3/4 to the VLM, 1/8 to
-# Whisper, 1/16 to the embedder and the rest to the reranker: 64, 48, 8, 4 and 4 CPUs on one node of 64 cores.
+# engine's memory on one node. When 3 or more nodes are present (e.g. sub-NUMA clustering) and the nodes besides the
+# LLM's and one other still have at least the VLM's share below of physical cores, Whisper, the embedder and the
+# reranker take the physical cores of that second node (1/2, 1/4 and 1/4) so they do not share the LLM node's memory,
+# and the VLM takes the physical cores of all remaining nodes. With 2 nodes where the other has at least the VLM's
+# share of physical cores, the VLM gets its physical cores, and the other threads of the LLM's cores (SMT siblings) are
+# split 1/2, 1/4 and 1/4 to Whisper, the embedder and the reranker: on two nodes of 64 cores, 64, 64, 32, 16 and 16
+# CPUs. Otherwise the siblings are split, in CPU order, 3/4 to the VLM, 1/8 to Whisper, 1/16 to the embedder and the
+# rest to the reranker: 64, 48, 8, 4 and 4 CPUs on one node of 64 cores.
 # installation.sh writes them into the toolkit's model-configs.yaml; vLLM does the binding.
 #
 # Usage: lscpu -p=CPU,CORE,SOCKET,NODE | engine-cpus.sh [--inherited] [ALLOWED]
@@ -69,7 +72,7 @@ awk -F, -v allowed="$allowed" -v strict="$strict" '
   }
   # Split sorted CPU ids into physical cores (the first thread of each core, in CPU order) and SMT siblings
   # (the later threads); returns the number of physical cores.
-  function cores_of(ids, n, phys, sib,    i, np, ns) {
+  function cores_of(ids, n, phys, sib,    i, np, ns, taken) {
     np = ns = 0
     for (i = 1; i <= n; i++) {
       if (core[ids[i]] in taken) sib[++ns] = ids[i]
@@ -126,13 +129,12 @@ awk -F, -v allowed="$allowed" -v strict="$strict" '
     for (i = 1; i <= count[n]; i++) ids[i] = cpu[n, i]
     sort_ids(ids, count[n])
     np = cores_of(ids, count[n], phys, sib); ns = count[n] - np
-    # The other nodes with allowed CPUs: their physical cores serve the VLM. With sub-NUMA clustering a socket has
-    # several nodes; the LLM keeps one (vLLM places its memory on one node), and the VLM takes all the others.
-    o = -1; on = 0
-    for (k in count) if (k + 0 != n) { o = 1; for (i = 1; i <= count[k]; i++) oids[++on] = cpu[k, i] }
-    if (o >= 0) {
-      sort_ids(oids, on)
-      onp = cores_of(oids, on, ophys, osib)
+    # Count nodes with allowed CPUs and pick the secondary node (most physical cores, tie: highest-numbered).
+    # With 3+ nodes (sub-NUMA clustering), giving ASR/EMB/RR a separate node keeps them off the LLM node memory.
+    nnodes = 0; s = -1
+    for (k in count) {
+      nnodes++
+      if (k + 0 != n && (s < 0 || cores[k] > cores[s] || (cores[k] == cores[s] && k + 0 > s))) s = k + 0
     }
     if (ns < 16 && left_out) {
       print "share NUMA node " n " has " ns " SMT siblings in the allowed CPUs, fewer than 16"
@@ -144,21 +146,46 @@ awk -F, -v allowed="$allowed" -v strict="$strict" '
     if (ns < 16) { print "auto NUMA node " n " has " ns " SMT siblings, fewer than 16"; exit }
     print "LLM " cpulist(phys, np)
     vlm = ns - int(ns / 8) - 2 * int(ns / 16)  # the VLM share of the second threads, on one node
-    if (o >= 0 && onp >= vlm) {
-      # Two nodes: the VLM on the physical cores of the other node (their second threads made it slower); the
-      # second threads of the LLM node split 1/2, 1/4 and 1/4 to Whisper, the embedder and the reranker.
-      asr = int(ns / 2); emb = int(ns / 4); rr = ns - asr - emb
-      slice(sib, 1, asr, b); slice(sib, asr + 1, emb, c); slice(sib, asr + emb + 1, rr, d)
-      print "VLM " cpulist(ophys, onp)
-    } else {
-      emb = int(ns / 16); rr = emb; asr = int(ns / 8)
-      slice(sib, 1, vlm, a); slice(sib, vlm + 1, asr, b); slice(sib, vlm + asr + 1, emb, c)
-      slice(sib, vlm + asr + emb + 1, rr, d)
-      # Physical cores of the other nodes, too few for the VLM alone, go to the VLM too rather than to no engine.
-      na = vlm
-      for (i = 1; i <= onp; i++) a[++na] = ophys[i]
-      sort_ids(a, na)
-      print "VLM " cpulist(a, na)
+    # With 3+ nodes, give ASR/EMB/RR the physical cores of node s when the remaining nodes still cover the VLM share.
+    use_s = 0
+    if (nnodes >= 3 && s >= 0 && cores[s] >= 4) {
+      rn = 0
+      for (k in count) if (k + 0 != n && k + 0 != s) for (i = 1; i <= count[k]; i++) rids[++rn] = cpu[k, i]
+      sort_ids(rids, rn)
+      rnp = cores_of(rids, rn, rphys, rsib)
+      if (rnp >= vlm) {
+        use_s = 1
+        for (i = 1; i <= count[s]; i++) sids[i] = cpu[s, i]
+        sort_ids(sids, count[s])
+        snp = cores_of(sids, count[s], sphys, ssib)
+        asr = int(snp / 2); emb = int(snp / 4); rr = snp - asr - emb
+        slice(sphys, 1, asr, b); slice(sphys, asr + 1, emb, c); slice(sphys, asr + emb + 1, rr, d)
+        print "VLM " cpulist(rphys, rnp)
+      }
+    }
+    if (!use_s) {
+      o = -1; on = 0
+      for (k in count) if (k + 0 != n) { o = 1; for (i = 1; i <= count[k]; i++) oids[++on] = cpu[k, i] }
+      if (o >= 0) {
+        sort_ids(oids, on)
+        onp = cores_of(oids, on, ophys, osib)
+      }
+      if (o >= 0 && onp >= vlm) {
+        # Two nodes (or 3+ where the others cannot spare a node): the VLM on the physical cores of the other node(s);
+        # the second threads of the LLM node split 1/2, 1/4 and 1/4 to Whisper, the embedder and the reranker.
+        asr = int(ns / 2); emb = int(ns / 4); rr = ns - asr - emb
+        slice(sib, 1, asr, b); slice(sib, asr + 1, emb, c); slice(sib, asr + emb + 1, rr, d)
+        print "VLM " cpulist(ophys, onp)
+      } else {
+        emb = int(ns / 16); rr = emb; asr = int(ns / 8)
+        slice(sib, 1, vlm, a); slice(sib, vlm + 1, asr, b); slice(sib, vlm + asr + 1, emb, c)
+        slice(sib, vlm + asr + emb + 1, rr, d)
+        # Physical cores of the other nodes, too few for the VLM alone, go to the VLM too rather than to no engine.
+        na = vlm
+        for (i = 1; i <= onp; i++) a[++na] = ophys[i]
+        sort_ids(a, na)
+        print "VLM " cpulist(a, na)
+      }
     }
     print "ASR " cpulist(b, asr)
     print "EMB " cpulist(c, emb)

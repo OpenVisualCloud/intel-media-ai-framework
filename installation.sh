@@ -57,7 +57,10 @@ YQ_SHA256=6dc2d0cd4e0caca5aeffd0d784a48263591080e4a0895abe69f3a76eb50d1ba3
 UV_VERSION=$(sed -n 's/^uv==\([^ ;]*\).*/\1/p' "$(dirname "${BASH_SOURCE[0]}")/mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt")
 WAIT_SET=${WAIT_SECS:+yes}
 WAIT_SECS=${WAIT_SECS:-5400}   # first run downloads every model
+WAIT_POLL_SECS=${WAIT_POLL_SECS:-15}
 MAX_RESTARTS=${MAX_RESTARTS:-3}   # restarts of a container without becoming healthy before the install stops
+NUMA_SYSFS=${NUMA_SYSFS:-/sys/devices/system/node}
+declare -A WAIT_BASE=()
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TK=$ROOT/enterprise-agent-toolkit
@@ -128,24 +131,73 @@ print(key)
 PY
 }
 
-# Fails early when a container stops, is OOM-killed, or restarts MAX_RESTARTS times: its restart policy
-# (unless-stopped) would otherwise keep it in a restart loop, never healthy, until WAIT_SECS runs out.
-wait_healthy() {
-  local deadline=$((SECONDS + WAIT_SECS)) n base st rc oom
+# Records each container's RestartCount before it is started or recreated, so crashes during earlier steps still count
+# toward MAX_RESTARTS when step 8 waits for it. Missing containers start at 0.
+snapshot_restarts() {
+  local n
   for n in "$@"; do
+    WAIT_BASE[$n]=$(docker inspect -f '{{.RestartCount}}' "$n" 2>/dev/null || echo 0)
+  done
+}
+# Prints a memory-failure reason from a container's recent logs or exit code (137 = SIGKILL/OOM), or nothing.
+# Catches NUMA/host OOM kills and vLLM's per-node KV-cache memory errors, neither of which sets .State.OOMKilled.
+container_oom_reason() {
+  local n=$1 code log hit
+  code=$(docker inspect -f '{{.State.ExitCode}}' "$n" 2>/dev/null || echo 0)
+  log=$(docker logs --tail 50 "$n" 2>&1 || true)
+  hit=$(grep -E -m1 'Available memory on node [0-9]+.*is less than|MemoryError|OutOfMemoryError|std::bad_alloc|Cannot allocate memory|SIGKILL|(^|[^[:alpha:]])Killed([^[:alpha:]]|$)' <<<"$log" || true)
+  if [[ -n $hit ]]; then
+    echo "$hit"
+  elif [[ $code == 137 ]]; then
+    echo "exit code 137 (SIGKILL / OOM)"
+  fi
+}
+# Fails early when any container stops, runs out of memory (cgroup OOM, NUMA/vLLM memory error, or SIGKILL), or
+# restarts MAX_RESTARTS times: its restart policy (unless-stopped) would otherwise keep it in a restart loop, never
+# healthy, until WAIT_SECS runs out. Polls all given containers together and prints periodic progress.
+wait_healthy() {
+  local start=$SECONDS deadline=$((SECONDS + WAIT_SECS)) poll=0 n st rc oom hl reason
+  local pending=("$@") next=() summary=()
+  local -A base=()
+  for n in "${pending[@]}"; do
     docker inspect "$n" >/dev/null 2>&1 || die "container $n does not exist"
-    base=$(docker inspect -f '{{.RestartCount}}' "$n")   # a container kept from an earlier run keeps its count
-    until [[ $(docker inspect -f '{{.State.Health.Status}}' "$n" 2>/dev/null) == healthy ]]; do
-      read -r st rc oom <<<"$(docker inspect -f '{{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}}' "$n")"
+    rc=$(docker inspect -f '{{.RestartCount}}' "$n")
+    if [[ -v WAIT_BASE[$n] ]]; then
+      base[$n]=${WAIT_BASE[$n]}
+      if ((rc < base[$n])); then base[$n]=0; fi   # container was recreated since the snapshot
+    else
+      base[$n]=$rc   # a container kept from an earlier run keeps its count
+    fi
+  done
+  while ((${#pending[@]})); do
+    next=() summary=()
+    for n in "${pending[@]}"; do
+      read -r st rc oom hl <<<"$(docker inspect -f '{{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$n")"
+      if [[ $hl == healthy ]]; then
+        ok "$n healthy"
+        continue
+      fi
       [[ $oom != true ]] ||
-        die "$n was killed for lack of memory (OOM). Free up memory or pick fewer or smaller models. Check: docker logs $n"
-      ((rc - base < MAX_RESTARTS)) ||
-        die "$n restarted $((rc - base)) times without becoming healthy (MAX_RESTARTS=$MAX_RESTARTS). Check: docker logs $n"
+        die "$n was killed for lack of memory (OOM). Free up memory, check NUMA placement (IMF_CPUS=auto), or pick fewer or smaller models. Check: docker logs $n"
+      if ((rc > base[$n])) || [[ $st == restarting || $st == exited || $st == dead || $hl == unhealthy ]]; then
+        reason=$(container_oom_reason "$n")
+        [[ -z $reason ]] ||
+          die "$n failed for lack of memory ($reason). Free up memory, check NUMA placement (IMF_CPUS=auto), or pick fewer or smaller models. Check: docker logs $n"
+      fi
+      ((rc - base[$n] < MAX_RESTARTS)) ||
+        die "$n restarted $((rc - base[$n])) times without becoming healthy (MAX_RESTARTS=$MAX_RESTARTS). Check: docker logs $n"
       [[ $st != exited && $st != dead ]] || die "$n stopped ($st). Check: docker logs $n"
       ((SECONDS < deadline)) || die "$n is not healthy. Check: docker logs $n"
-      sleep 15
+      next+=("$n")
+      summary+=("$n ($hl, restarts=$((rc - base[$n])))")
     done
-    ok "$n healthy"
+    pending=("${next[@]}")
+    ((${#pending[@]})) || break
+    poll=$((poll + 1))
+    if ((poll % 4 == 0)); then
+      say "still waiting ($((SECONDS - start))s): ${summary[*]}"
+    fi
+    if ((WAIT_POLL_SECS > 0)); then sleep "$WAIT_POLL_SECS"; fi
   done
 }
 wait_http() {
@@ -199,6 +251,60 @@ resource_check() {
   fi
   [[ -z $2 ]] || (($2 >= need_disk)) ||
     warn "Not enough disk for the picked models: they need $need_disk GB; $2 GB free for Docker. Free up disk or pick fewer models, or the downloads will fail."
+}
+# Reads one NUMA node's total and available memory (GB) from $NUMA_SYSFS/node$1/meminfo, using vLLM's own
+# get_memory_node_info() formula (MemFree + Active(file) + Inactive(file) + SReclaimable). Prints "<total> <avail>".
+numa_node_mem() {
+  local f=$NUMA_SYSFS/node$1/meminfo
+  [[ -r $f ]] || return 1
+  awk '
+    $3 == "MemTotal:" { tot = $4 }
+    $3 == "MemFree:" || $3 == "Active(file):" || $3 == "Inactive(file):" || $3 == "SReclaimable:" { avail += $4 }
+    END { if (tot > 0) printf "%d %d\n", int(tot / 1048576), int(avail / 1048576) }
+  ' "$f"
+}
+# Checks per-NUMA-node memory for pinned vLLM engines against $NUMA_SYSFS using the lscpu -p=CPU,CORE,SOCKET,NODE
+# topology on stdin ($1: GB used by currently running engines being replaced). When the models pinned to a node exceed
+# that node's memory on a multi-node host, disables strict MPOL_BIND (resources.numa_membind = false, dropping
+# SYS_NICE) for those models so Linux can spill to other nodes instead of swap-thrashing or OOM-killing.
+numa_memory_check() {
+  local eng_mem=${1:-0} topo c nd m bind first_cpu node kv mem n tot avail room
+  local nodes=() models_on_node=()
+  local -A cpu_node=() node_seen=() node_need=() node_models=()
+  topo=$(cat)
+  while IFS=, read -r c _ _ nd; do
+    [[ $c =~ ^[0-9]+$ && $nd =~ ^[0-9]+$ ]] || continue
+    cpu_node[$c]=$nd
+    node_seen[$nd]=1
+  done <<<"$topo"
+  ((${#node_seen[@]} > 1)) || return 0
+  for m in "${picks[@]}"; do
+    [[ $m != microsoft/Florence-2-base ]] || continue
+    bind=$(yq ".models[\"$m\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$TK/docker/model-configs.yaml")
+    [[ -n $bind && $bind != auto ]] || continue
+    first_cpu=${bind%%[,|-]*}
+    [[ -n $first_cpu && -v cpu_node[$first_cpu] ]] || continue
+    node=${cpu_node[$first_cpu]}
+    kv=$(yq ".models[\"$m\"].environment.VLLM_CPU_KVCACHE_SPACE // 0" "$TK/docker/model-configs.yaml")
+    mem=$((MEM_BASE[$m] + kv))
+    node_need[$node]=$((${node_need[$node]:-0} + mem))
+    node_models[$node]="${node_models[$node]:-}${node_models[$node]:+ }$m"
+  done
+  ((${#node_need[@]})) || return 0
+  mapfile -t nodes < <(printf '%s\n' "${!node_need[@]}" | sort -n)
+  for n in "${nodes[@]}"; do
+    read -r tot avail <<<"$(numa_node_mem "$n" || true)"
+    [[ -n ${tot:-} ]] || continue
+    room=$((avail + eng_mem))
+    if ((room > tot)); then room=$tot; fi
+    if ((node_need[$n] > room)); then
+      read -ra models_on_node <<<"${node_models[$n]}"
+      for m in "${models_on_node[@]}"; do
+        yq -i ".models[\"$m\"].resources.numa_membind = false" "$TK/docker/model-configs.yaml"
+      done
+      warn "NUMA node $n has ${room} GB available (${tot} GB total), but the engines placed on it (${node_models[$n]}) need ${node_need[$n]} GB: strict NUMA memory binding (SYS_NICE) disabled for them so they can spill to other nodes. If startup still fails, disable Sub-NUMA Clustering or pick smaller models."
+    fi
+  done
 }
 cfg_written() { [[ -f $TK/docker/config.cfg ]] && ! git -C "$TK" diff --quiet -- docker/config.cfg; }
 tk_compose() {
@@ -655,7 +761,8 @@ ok "$(basename "$TK_PATCH") applied"
 # AI Framework may use are split: IMF_CPUS (kept in config.cfg; auto: no binding), or else the CPUs this script may run on.
 CPUS=${IMF_CPUS-$(cfg_written && cfgval imf_cpus || true)}
 cpus_from=IMF_CPUS; [[ -v IMF_CPUS ]] || cpus_from="config.cfg imf_cpus"
-binding=$(engine_binding "$CPUS" "$cpus_from" < <(lscpu -p=CPU,CORE,SOCKET,NODE 2>/dev/null || true))
+topo=$(lscpu -p=CPU,CORE,SOCKET,NODE 2>/dev/null || true)
+binding=$(engine_binding "$CPUS" "$cpus_from" <<<"$topo")
 if [[ $binding == auto* ]]; then
   sed -i '/VLLM_CPU_OMP_THREADS_BIND: "@IMF_CPUS_[A-Z]*@"/d' "$TK/docker/model-configs.yaml"
   if [[ $binding == "auto requested" ]]; then
@@ -687,9 +794,11 @@ else
 fi
 # Before any download: the engines running now are replaced, so their memory counts as available.
 say "memory and disk for the picked models (a warning only; the install goes on):"
-mem_free=$(($(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo) + $(engines_mem)))
+eng_mem=$(engines_mem)
+mem_free=$(($(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo) + eng_mem))
 disk_free=$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" 2>/dev/null | tail -1 | tr -dc 0-9) || true
 resource_check "$mem_free" "$disk_free"
+numa_memory_check "$eng_mem" <<<"$topo"
 
 # Download on the host: the model servers have no route out (model-net is internal). Step 5 binds each model's cache
 # volume to its directory, Florence-2's included.
@@ -787,6 +896,7 @@ for i in "${!vllm[@]}"; do bind_cache "docker_vllm-model-cache-${vllm[i]#agentic
 [[ $FLORENCE == no ]] || bind_cache docker_florence2-model-cache "$FLORENCE_ID"
 read -r IMF_UID IMF_GID < <(container_uid_gid)
 export IMF_UID IMF_GID   # deploy.sh starts the containers too, before its .env has them
+snapshot_restarts agentic-postgres agentic-redis agentic-litellm "${vllm[@]}"
 (cd "$TK/docker" && bash deploy.sh --skip-confirmation)
 kv_set "$TK/docker/.env" IMF_UID "$IMF_UID" && kv_set "$TK/docker/.env" IMF_GID "$IMF_GID"
 chmod 600 "$TK/docker/.env" "$TK/docker/config.cfg"   # deploy.sh writes .env world-readable; it holds every secret
@@ -825,6 +935,7 @@ docker restart agentic-litellm >/dev/null && ok "LiteLLM config updated and rest
 step "6/13 Florence-2"
 if [[ $FLORENCE == yes ]]; then
   docker build -q -t agentic-florence2-base:local "$TK/docker/florence2"
+  snapshot_restarts agentic-florence2-base
   tk_compose up -d --no-build florence2-base
 else
   docker rm -f agentic-florence2-base >/dev/null 2>&1 || true

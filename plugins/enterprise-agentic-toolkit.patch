@@ -223,7 +223,7 @@ index 2d299a7..ee52773 100755
  BASE_PORT=2080
  
  MODEL_ARRAY=()
-@@ -87,6 +87,28 @@ get_speculative_args() {
+@@ -87,6 +87,30 @@ get_speculative_args() {
      echo "      - '${spec_json}'"
  }
  
@@ -237,11 +237,13 @@ index 2d299a7..ee52773 100755
 +}
 +
 +# Intel Media AI Framework: SYS_NICE for a model pinned to CPUs (VLLM_CPU_OMP_THREADS_BIND), so vLLM can bind its
-+# memory to their NUMA node; vLLM's automatic binding needs no capability.
++# memory to their NUMA node; omitted when resources.numa_membind is false (node RAM too small for strict MPOL_BIND)
++# or with vLLM's automatic binding.
 +get_model_cap_add() {
-+    local bind
++    local bind membind
 +    bind=$(yq eval ".models[\"${1}\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$MODEL_CONFIGS" 2>/dev/null || true)
-+    [[ -n "$bind" && "$bind" != "auto" ]] || return 0
++    membind=$(yq eval ".models[\"${1}\"].resources.numa_membind" "$MODEL_CONFIGS" 2>/dev/null || true)
++    [[ -n "$bind" && "$bind" != "auto" && "$membind" != "false" ]] || return 0
 +    cat <<EOF
 +    # Intel Media AI Framework: lets vLLM bind its memory to the NUMA node of the CPUs it is pinned to.
 +    cap_add:
@@ -252,7 +254,7 @@ index 2d299a7..ee52773 100755
  # Read and validate tool_call_parser from config.cfg; sets TOOL_CALL_PARSER global
  read_tool_call_parser() {
      local raw
-@@ -252,7 +274,8 @@ get_model_environment() {
+@@ -252,7 +276,8 @@ get_model_environment() {
      fi
  
      # Convert YAML to Docker Compose environment format
@@ -262,7 +264,7 @@ index 2d299a7..ee52773 100755
  }
  
  # Get command args for a model as Docker Compose YAML array
-@@ -324,14 +347,23 @@ generate_vllm_service() {
+@@ -324,14 +349,23 @@ generate_vllm_service() {
      image: ${VLLM_IMAGE}
      container_name: ${container_name}
      hostname: ${container_name}
@@ -293,7 +295,7 @@ index 2d299a7..ee52773 100755
  $(get_model_environment "$model_id")
      command:
        - "--model"
-@@ -344,19 +376,17 @@ $(get_model_environment "$model_id")
+@@ -344,19 +378,17 @@ $(get_model_environment "$model_id")
        - "8000"
  $(get_model_command_args "$model_id")
  $(get_speculative_args "$model_id")
@@ -319,7 +321,7 @@ index 2d299a7..ee52773 100755
      healthcheck:
        test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
        interval: 30s
-@@ -394,10 +424,13 @@ EOF
+@@ -394,10 +426,13 @@ EOF
          local container_name="agentic-vllm-${served_name}"
          local litellm_mode
          litellm_mode=$(get_model_config "$model_id" "litellm_mode" "null")
@@ -334,7 +336,7 @@ index 2d299a7..ee52773 100755
        api_base: http://${container_name}:8000/v1
        api_key: dummy
  EOF
-@@ -427,8 +460,11 @@ generate_volumes() {
+@@ -427,8 +462,11 @@ generate_volumes() {
  volumes:
  EOF
  
@@ -348,7 +350,7 @@ index 2d299a7..ee52773 100755
          echo "    driver: local"
      done
  }
-@@ -438,8 +474,10 @@ generate_networks() {
+@@ -438,8 +476,10 @@ generate_networks() {
      cat <<EOF
  
  networks:

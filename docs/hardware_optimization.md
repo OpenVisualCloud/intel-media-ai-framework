@@ -70,13 +70,20 @@ The script prints the CPUs of each engine, for example on the whole host above:
 
 - **The reasoning model** gets the first thread of each core of one NUMA node: the node with the most cores in the
   set, and of equal ones the highest-numbered.
-- **When the other nodes in the set have enough cores,** as many as 3/4 of the reasoning model's second threads, the
-  vision model gets the first threads of all of them. Whisper, the embedder and the reranker share the second
-  threads of the reasoning model's cores: 1/2, 1/4 and 1/4. With sub-NUMA clustering a socket has several nodes; the
-  reasoning model keeps one, as vLLM keeps its memory on one node.
+- **With three or more NUMA nodes (such as sub-NUMA clustering),** when the remaining nodes still have enough cores for
+  the vision model's share below, Whisper, the embedder and the reranker take the first threads of a second NUMA node
+  (1/2, 1/4 and 1/4) so they do not share the reasoning model's node memory, and the vision model gets the first
+  threads of all remaining nodes.
+- **With two NUMA nodes (or when another node cannot be spared),** if the other node(s) have at least 3/4 of the
+  reasoning model's second threads, the vision model gets the first threads of all of them, and Whisper, the embedder
+  and the reranker share the second threads of the reasoning model's cores (1/2, 1/4 and 1/4).
 - **Otherwise,** the vision model, Whisper, the embedder and the reranker share the second threads of the reasoning
   model's node: 3/4, 1/8, 1/16 and 1/16. The vision model also gets the first threads of the other nodes' cores
   in the set: with `IMF_CPUS=0-95,128-223` on the host above, `VLM 64-95,128-175`.
+- **Per-node memory check:** on multi-node hosts, the installer compares the memory needed by the engines placed on each
+  NUMA node against that node's available memory. If a node cannot fit its engines, the installer warns and disables
+  strict NUMA memory binding (`SYS_NICE`) for them so Linux can spill allocations to other nodes instead of thrashing
+  swap or failing with OOM.
 - **The CPUs no engine gets are left to the rest of the stack:** the second threads of the other nodes (128-191 on
   the whole host above), and the CPUs outside the set.
 - **Two models picked in one category share its CPUs:** both reasoning models, several ASR models, or

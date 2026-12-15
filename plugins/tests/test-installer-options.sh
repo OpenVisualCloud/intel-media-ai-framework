@@ -274,5 +274,145 @@ expect "no vault.yml next to a kept database volume: no new one" \
   new_vault
 unset -f docker
 
+# Step 4: per-NUMA-node memory check disables strict MPOL_BIND (SYS_NICE) only for engines whose node cannot fit them.
+numa_dir=$scratch/numa
+mkdir -p "$numa_dir/node0" "$numa_dir/node1" "$numa_dir/node2" "$numa_dir/node3"
+fake_node_meminfo() {
+  local node=$1 tot_gb=$2 avail_gb=$3
+  cat >"$numa_dir/node$node/meminfo" <<EOF
+Node $node MemTotal:       $((tot_gb * 1048576)) kB
+Node $node MemFree:        $((avail_gb * 1048576)) kB
+Node $node Active(file):            0 kB
+Node $node Inactive(file):          0 kB
+Node $node SReclaimable:            0 kB
+EOF
+}
+for nd in 0 1 2 3; do fake_node_meminfo "$nd" 63 59; done
+snc4_topo=$(
+  echo "# CPU,Core,Socket,Node"
+  for t in 0 1; do
+    for nd in 0 1 2 3; do
+      for c in $(seq 0 15); do
+        echo "$((t * 64 + nd * 16 + c)),$((nd * 16 + c)),$((nd / 2)),$nd"
+      done
+    done
+  done
+)
+# Reset model-configs.yaml from the patched toolkit commit and apply the 4-node CPU sets.
+git -C "$TK" checkout -q -- docker/model-configs.yaml
+git -C "$TK" apply --include=docker/model-configs.yaml "$TK_PATCH"
+while read -r role cpus; do
+  sed -i "s|\"@IMF_CPUS_${role}@\"|\"${cpus}\"|" "$TK/docker/model-configs.yaml"
+done < <(bash "$ROOT/plugins/engine-cpus.sh" <<<"$snc4_topo")
+
+# Default models on 4x63 GB nodes: Qwen3.5-9B (37 GB) on node 3, Whisper+bge-m3+reranker (26 GB) on node 2 -> both fit.
+numa_caps() {
+  sed -i "s|^models=.*|models=$1|" "$TK/docker/config.cfg"
+  bash "$TK/docker/scripts/generate-docker-compose.sh" >/dev/null 2>&1
+  yq '.services | to_entries | .[] | .key + " " + ((.value.cap_add // []) | join(","))' "$TK/docker/docker-compose.vllm.yml"
+}
+numa_fit() {
+  local NUMA_SYSFS=$numa_dir
+  picks=(RedHatAI/Qwen3.5-9B-quantized.w8a8 BAAI/bge-m3 BAAI/bge-reranker-base openai/whisper-small microsoft/Florence-2-base)
+  numa_memory_check 0 <<<"$snc4_topo"
+}
+expect "NUMA check: default models on 4x63 GB nodes fit with no warning" "" numa_fit
+expect "NUMA check: fitting models keep SYS_NICE in generated compose" "vllm-qwen3-5-9b-w8a8 SYS_NICE" \
+  numa_caps RedHatAI/Qwen3.5-9B-quantized.w8a8
+
+# 30B model (80 GB) on node 3 (63 GB): exceeds node 3 -> warns and drops SYS_NICE for Qwen3-30B while keeping it on node 2.
+picks=(Qwen/Qwen3-30B-A3B BAAI/bge-m3)
+numa_over=$(NUMA_SYSFS=$numa_dir numa_memory_check 0 <<<"$snc4_topo" 2>&1)
+numa_warn_excerpt() {
+  grep -o "NUMA node 3 has 59 GB available (63 GB total), but the engines placed on it (Qwen/Qwen3-30B-A3B) need 80 GB" <<<"$numa_over"
+}
+expect "NUMA check: 30B model on 63 GB node warns about strict NUMA binding" \
+  "NUMA node 3 has 59 GB available (63 GB total), but the engines placed on it (Qwen/Qwen3-30B-A3B) need 80 GB" \
+  numa_warn_excerpt
+expect "NUMA check: overflowing model drops SYS_NICE, fitting node keeps it" \
+  "vllm-qwen3-30b-a3b 
+vllm-bge-m3 SYS_NICE" \
+  numa_caps Qwen/Qwen3-30B-A3B,BAAI/bge-m3
+
+# Step 8: wait_healthy fails fast on NUMA/vLLM memory errors, SIGKILL (137), pre-step-8 restarts, and sibling crashes.
+# shellcheck disable=SC2329 # wait_healthy calls fake docker
+wait_case() {
+  local mode=$1
+  bash -c '
+    set -euo pipefail
+    source "$1"
+    WAIT_POLL_SECS=0
+    WAIT_SECS=60
+    MAX_RESTARTS=3
+    mode=$2
+    tick_file=$3
+    echo 0 >"$tick_file"
+    docker() {
+      case "$1 $2" in
+        "inspect -f")
+          local fmt=$3 name=$4 tick
+          case "$mode:$name:$fmt" in
+            *:*:"{{.RestartCount}}")
+              case "$mode:$name" in
+                pre-restarts:qwen) echo 3 ;;
+                numa-err:qwen) echo 0 ;;
+                sigkill:qwen) echo 0 ;;
+                sibling:qwen|sibling:bge) echo 0 ;;
+                ok:*) echo 0 ;;
+              esac ;;
+            *:*:"{{.State.ExitCode}}")
+              case "$mode:$name" in
+                sigkill:qwen) echo 137 ;;
+                *) echo 1 ;;
+              esac ;;
+            *)
+              tick=$(($(cat "$tick_file") + 1))
+              echo "$tick" >"$tick_file"
+              case "$mode:$name" in
+                pre-restarts:qwen) echo "running 3 false starting" ;;
+                numa-err:qwen) echo "restarting 1 false starting" ;;
+                sigkill:qwen) echo "running 1 false starting" ;;
+                sibling:qwen) echo "running 0 false starting" ;;
+                sibling:bge) echo "running 1 true starting" ;;
+                ok:qwen) ((tick >= 3)) && echo "running 0 false healthy" || echo "running 0 false starting" ;;
+                ok:bge) echo "running 0 false healthy" ;;
+              esac ;;
+          esac ;;
+        "inspect "*) return 0 ;;
+        "logs --tail")
+          case "$mode:$4" in
+            numa-err:qwen) echo "ValueError: Available memory on node 3 (2.10/62.94 GiB) on kv cache allocation is less than requested memory for kv (10.00 GiB)." ;;
+            *) echo "normal startup" ;;
+          esac ;;
+        *) echo "unexpected docker $*" >&2; return 1 ;;
+      esac
+    }
+    if [[ $mode == pre-restarts ]]; then
+      WAIT_BASE[qwen]=0
+      wait_healthy qwen
+    elif [[ $mode == sibling || $mode == ok ]]; then
+      wait_healthy qwen bge
+    else
+      wait_healthy qwen
+    fi
+  ' test "$here/../../installation.sh" "$mode" "$scratch/wait-tick"
+}
+expect "wait_healthy: vLLM per-node memory error fails on first restart" \
+  "exit 1: [Intel Media AI Framework] ✘ qwen failed for lack of memory (ValueError: Available memory on node 3 (2.10/62.94 GiB) on kv cache allocation is less than requested memory for kv (10.00 GiB).). Free up memory, check NUMA placement (IMF_CPUS=auto), or pick fewer or smaller models. Check: docker logs qwen" \
+  wait_case numa-err
+expect "wait_healthy: exit code 137 (SIGKILL/OOM) fails on first restart even when OOMKilled is false" \
+  "exit 1: [Intel Media AI Framework] ✘ qwen failed for lack of memory (exit code 137 (SIGKILL / OOM)). Free up memory, check NUMA placement (IMF_CPUS=auto), or pick fewer or smaller models. Check: docker logs qwen" \
+  wait_case sigkill
+expect "wait_healthy: restarts recorded since step 5 snapshot count toward MAX_RESTARTS" \
+  "exit 1: [Intel Media AI Framework] ✘ qwen restarted 3 times without becoming healthy (MAX_RESTARTS=3). Check: docker logs qwen" \
+  wait_case pre-restarts
+expect "wait_healthy: sibling container OOM is caught while first container is still starting" \
+  "exit 1: [Intel Media AI Framework] ✘ bge was killed for lack of memory (OOM). Free up memory, check NUMA placement (IMF_CPUS=auto), or pick fewer or smaller models. Check: docker logs bge" \
+  wait_case sibling
+expect "wait_healthy: containers becoming healthy out of order both succeed" \
+  "[Intel Media AI Framework] ✔ bge healthy
+[Intel Media AI Framework] ✔ qwen healthy" \
+  wait_case ok
+
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))
