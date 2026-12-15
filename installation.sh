@@ -283,7 +283,8 @@ engines_mem() {
   docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' | awk '/^agentic-(vllm-|florence2)/ {
     v = $2 + 0; if ($2 ~ /MiB/) v /= 1024; else if ($2 ~ /KiB/) v /= 1048576; s += v } END { printf "%.0f", s }'
 }
-# Prints what the picked models need against what this host has ($1 GB memory, $2 GB disk); warns, never stops.
+# Prints what the picked models need against what this host has ($1 GB memory, $2 GB disk free for Docker, $3 GB free
+# for the model weights in HF_CACHE_ROOT when that is another file system); warns, never stops.
 # A model already in the host cache (Florence-2: in its cache volume) needs no disk.
 # shortcut: the images always count STACK_DISK, even when pulled already; check each image if that false-warns.
 resource_check() {
@@ -308,14 +309,34 @@ resource_check() {
     "Total for the models and the stack" "" "$need_mem GB" "$need_disk GB" "" \
     "Workload Runway (recommended)" "" "$RUNWAY_MEM GB" - "" \
     "Total recommended" "" "$((need_mem + RUNWAY_MEM)) GB" "$need_disk GB" "" \
-    "Available on this host" "" "$1 GB" "${2:-?} GB" ""
+    "Available on this host" "" "$1 GB" "$( [[ -n ${3:-} ]] && echo - || echo "${2:-?} GB")" ""
+  # shellcheck disable=SC2059
+  [[ -z ${3:-} ]] || printf "$row" "  in Docker's data root (images)" "" "" "${2:-?} GB" "" \
+    "  in the model cache (weights)" "" "" "$3 GB" " ($HF_CACHE_ROOT)"
   if (($1 < need_mem)); then
     warn "Not enough memory to start the picked models: they need $need_mem GB without the Workload Runway; $1 GB available. Free up memory or pick fewer models, or IMF will fail to start."
   elif (($1 < need_mem + RUNWAY_MEM)); then
     warn "Models fit, but recommend about $RUNWAY_MEM GB more memory for workloads: $need_mem GB + $RUNWAY_MEM GB Workload Runway = $((need_mem + RUNWAY_MEM)) GB; $1 GB available. Workloads may run out of memory."
   fi
-  [[ -z $2 ]] || (($2 >= need_disk)) ||
-    warn "Not enough disk for the picked models: they need $need_disk GB; $2 GB free for Docker. Free up disk or pick fewer models, or the downloads will fail."
+  if [[ -z ${3:-} ]]; then
+    [[ -z $2 ]] || (($2 >= need_disk)) ||
+      warn "Not enough disk for the picked models: they need $need_disk GB; $2 GB free for Docker. Free up disk or pick fewer models, or the downloads will fail."
+  else
+    # The weights go to HF_CACHE_ROOT, the images to Docker's data root: two file systems, each checked for its share.
+    (($3 >= need_disk - STACK_DISK)) ||
+      warn "Not enough disk for the model weights: they need $((need_disk - STACK_DISK)) GB in $HF_CACHE_ROOT; $3 GB free there. Free up disk, pick fewer models, or set IMF_HF_CACHE to a larger disk, or the downloads will fail."
+    [[ -z $2 ]] || (($2 >= STACK_DISK)) ||
+      warn "Not enough disk for the images: they need $STACK_DISK GB in Docker's data root; $2 GB free there. Free up disk, or the image pulls will fail."
+  fi
+}
+# GB free on the file system of $1, or of its nearest existing parent (HF_CACHE_ROOT may not exist yet); empty if
+# unknown. With $2, prints nothing when both are on one file system.
+disk_free_gb() {
+  local d=$1
+  [[ -n $d ]] || return 0
+  while [[ ! -e $d && $d != / ]]; do d=$(dirname "$d"); done
+  [[ -z ${2:-} || $(stat -L -c %d "$d" 2>/dev/null) != "$(stat -L -c %d "$2" 2>/dev/null)" ]] || return 0
+  df -BG --output=avail "$d" 2>/dev/null | tail -1 | tr -dc 0-9 || true
 }
 # Reads one NUMA node's total and available memory (GB) from $NUMA_SYSFS/node$1/meminfo, using vLLM's own
 # get_memory_node_info() formula (MemFree + Active(file) + Inactive(file) + SReclaimable). Prints "<total> <avail>".
@@ -854,8 +875,11 @@ fi
 say "memory and disk for the picked models (a warning only; the install goes on):"
 eng_mem=$(engines_mem)
 mem_free=$(($(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo) + eng_mem))
-disk_free=$(df -BG --output=avail "$(docker info -f '{{.DockerRootDir}}')" 2>/dev/null | tail -1 | tr -dc 0-9) || true
-resource_check "$mem_free" "$disk_free"
+docker_root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)
+disk_free=$(disk_free_gb "$docker_root")
+# The weights download to HF_CACHE_ROOT on the host, which may be another file system than Docker's data root.
+cache_free=$(disk_free_gb "$HF_CACHE_ROOT" "$docker_root")
+resource_check "$mem_free" "$disk_free" "$cache_free"
 numa_memory_check "$eng_mem" <<<"$topo"
 
 # Download on the host: the model servers have no route out (model-net is internal). Step 5 binds each model's cache

@@ -169,6 +169,25 @@ expect "enough of both: no warning" "" rc_warns 127 90
 expect "models fit, short of the Workload Runway" "Models fit" rc_warns 126 90
 expect "short of memory and disk: both warnings" "Not enough memory
 Not enough disk" rc_warns 94 89
+# The weights on another file system than Docker's: 65 GB of weights there, 25 GB of images for Docker.
+rc_disk_warns() { resource_check 500 "$1" "$2" | sed -n 's/.*⚠ \(Not enough disk for [a-z ]*\):.*/\1/p'; }
+expect "two file systems, both large enough: no warning" "" rc_disk_warns 25 65
+expect "two file systems: a small model disk is reported on its own" "Not enough disk for the model weights" \
+  rc_disk_warns 500 64
+expect "two file systems: a small Docker disk is reported on its own" "Not enough disk for the images" rc_disk_warns 24 500
+expect "two file systems: Docker's space is not counted for the weights" "Not enough disk for the model weights" \
+  rc_disk_warns 90 10
+expect "disk_free_gb: one file system for both prints nothing" "" disk_free_gb "$HF_CACHE_ROOT/not-yet" "$HF_CACHE_ROOT"
+expect "disk_free_gb: a directory not created yet is measured on its parent" \
+  "$(df -BG --output=avail "$HF_CACHE_ROOT" | tail -1 | tr -dc 0-9)" disk_free_gb "$HF_CACHE_ROOT/a/b"
+expect "disk_free_gb: an unknown Docker data root is unknown" "" disk_free_gb ""
+# A cache path that is a symlink to another file system is measured where it points, as df measures it.
+if [[ $(stat -c %d /dev/shm) != "$(stat -c %d "$HF_CACHE_ROOT")" ]]; then
+  ln -s /dev/shm "$HF_CACHE_ROOT/elsewhere"
+  expect "disk_free_gb: a symlink to another file system is measured where it points" \
+    "$(df -BG --output=avail /dev/shm | tail -1 | tr -dc 0-9)" disk_free_gb "$HF_CACHE_ROOT/elsewhere" "$HF_CACHE_ROOT"
+  rm "$HF_CACHE_ROOT/elsewhere"
+fi
 mkdir "$HF_CACHE_ROOT/BAAI--bge-m3" && head -c 1M /dev/zero >"$HF_CACHE_ROOT/BAAI--bge-m3/w"
 expect "a model in the host cache needs no disk" "- 7 GB 0 GB (cached, 1 GB)" rc_row BAAI/bge-m3
 rm -rf "$HF_CACHE_ROOT" && HF_CACHE_ROOT=$real_cache

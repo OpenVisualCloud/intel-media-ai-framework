@@ -84,7 +84,8 @@ WAIT_SECS=10800 ./installation.sh
     > **Space needed:** The [throughput-oriented models](getting-started.md#25-list-of-models) will be used by default and
     > need about **88 GB free RAM**
     > including KV cache and
-    > **47 GB free disk space** in the Docker data directory. The script checks both and prompts a warning if space is low.
+    > **47 GB free disk space**: the model weights in `~/.cache/imf-models` (`IMF_HF_CACHE`), the images in the Docker
+    > data directory. The script checks memory and each disk, and prompts a warning if space is low.
 
    ![Interactive Model Selection Menu](images/installation-7.png)
 
