@@ -2,6 +2,9 @@
 # Intel Media AI Framework one-stop installer: toolkit (LiteLLM + vLLM + Postgres) -> Florence-2 -> MCP servers -> Langflow, pgAdmin -> control plane -> demo UI.
 # Re-runnable: every step checks before acting. Guide: docs/installation.md. --uninstall removes it all again.
 set -euo pipefail
+# Compose names each project after its directory (the toolkit's docker/, mcp-servers/) or the name in its compose.yaml:
+# the volume, container and port checks below rely on those names, which COMPOSE_PROJECT_NAME would override.
+unset COMPOSE_PROJECT_NAME
 
 # --- Pins and placeholders ---------------------------------------------------
 TK_URL=https://github.com/intel/enterprise-agent-toolkit.git
@@ -337,6 +340,44 @@ disk_free_gb() {
   while [[ ! -e $d && $d != / ]]; do d=$(dirname "$d"); done
   [[ -z ${2:-} || $(stat -L -c %d "$d" 2>/dev/null) != "$(stat -L -c %d "$2" 2>/dev/null)" ]] || return 0
   df -BG --output=avail "$d" 2>/dev/null | tail -1 | tr -dc 0-9 || true
+}
+# Whether TCP port $1 can be bound on 127.0.0.1, where the stack publishes it (with SO_REUSEADDR, as Docker binds).
+port_bindable() {
+  python3 -c 'import socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))' "$1" 2>/dev/null
+}
+# The program listening on TCP port $1 on this host, or nothing. ss names it only to its owner and to root.
+port_owner() {
+  local l
+  l=$(ss -ltnpH "sport = :$1" 2>/dev/null | head -1) || true
+  [[ -n $l ]] || return 0
+  if [[ $l == *users:* ]]; then echo "program ${l##*users:}"; else echo "another user's program (sudo ss -ltnp 'sport = :$1' names it)"; fi
+}
+# Stops before the downloads when a port the stack publishes on this host is taken: Compose finds it only when it
+# starts that service, after the downloads. Each argument is "port|project/service|hint": the Compose service that
+# publishes the port. A container of that service (a re-run) holds it for Compose to reuse; anything else is in the way.
+ports_check() {
+  local spec p svc hint name owns ports t owner bad=()
+  local -A pub=() pub_svc=()
+  while IFS=$'\t' read -r name owns ports; do
+    for t in $(grep -oE ':[0-9]+->' <<<"$ports" || true); do t=${t#:} t=${t%->}; pub[$t]=$name pub_svc[$t]=$owns; done
+  done < <(docker ps --format '{{.Names}}\t{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}\t{{.Ports}}' 2>/dev/null || true)
+  for spec in "$@"; do
+    IFS='|' read -r p svc hint <<<"$spec"
+    [[ -n $p ]] || continue
+    if [[ -n ${pub[$p]:-} ]]; then
+      [[ ${pub_svc[$p]} != "$svc" ]] || continue
+      owner="container ${pub[$p]}"
+    else
+      ! port_bindable "$p" || continue
+      owner=$(port_owner "$p")
+      owner=${owner:-a program on this host}
+    fi
+    bad+=("port $p (${svc#*/}) is in use by $owner. ${hint:-Stop it, then re-run $0.}")
+  done
+  ((${#bad[@]} == 0)) || die "Ports the install publishes on this host are taken:$(printf '\n    %s' "${bad[@]}")"
 }
 # Reads one NUMA node's total and available memory (GB) from $NUMA_SYSFS/node$1/meminfo, using vLLM's own
 # get_memory_node_info() formula (MemFree + Active(file) + Inactive(file) + SReclaimable). Prints "<total> <avail>".
@@ -881,6 +922,24 @@ disk_free=$(disk_free_gb "$docker_root")
 cache_free=$(disk_free_gb "$HF_CACHE_ROOT" "$docker_root")
 resource_check "$mem_free" "$disk_free" "$cache_free"
 numa_memory_check "$eng_mem" <<<"$topo"
+# Fixed ports, and the MCP servers' from a kept mcp-servers/.env (a new one gets free ports from up.sh).
+env_port() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1 | tr -d "\"' "; }
+# The Compose projects are named after their directories (the toolkit's docker/, mcp-servers/) or in their compose.yaml.
+ports=("5432|docker/postgres|" "4000|docker/litellm|")
+p=$(env_port "$CP/.env" IMF_CP_PORT || true)
+ports+=("${p:-8080}|imf-control-plane/control-plane|Set IMF_CP_PORT in $CP/.env to a free port, or stop it.")
+if [[ $LANGFLOW == yes ]]; then
+  ports+=("7860|imf-langflow/langflow|")
+  p=$(env_port "$ROOT/ui/demo/.env" DEMO_PORT || true)
+  ports+=("${p:-5173}|imf-demo-ui/demo-ui|Set DEMO_PORT in $ROOT/ui/demo/.env to a free port, or stop it.")
+fi
+[[ $PGADMIN == no ]] || ports+=("5050|imf-pgadmin/pgadmin|")
+for kv in VIDEO_SEARCH_PORT=video-curation-search MEDIA_PROCESSING_PORT=media-processing MEDIA_CURATION_PORT=media-curation; do
+  p=$(env_port "$MCP/.env" "${kv%%=*}" || true)
+  [[ -z $p ]] || ports+=("$p|mcp-servers/${kv#*=}|Set ${kv%%=*} in $MCP/.env to a free port, or stop it.")
+done
+ports_check "${ports[@]}"
+ok "the ports the install publishes are free"
 
 # Download on the host: the model servers have no route out (model-net is internal). Step 5 binds each model's cache
 # volume to its directory, Florence-2's included.

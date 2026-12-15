@@ -567,5 +567,61 @@ unset -f docker sudo systemctl
 unset fake_rootless fake_root fake_have fake_user_unit
 http_proxy='' https_proxy='' no_proxy=''
 
+# Step 4: a taken port stops the install before the downloads. The Compose service that publishes a port may hold it
+# (a re-run: Compose reuses its container); another container of the same name, or anything else on 127.0.0.1, may not.
+# shellcheck disable=SC2329  # ports_check calls it
+docker() {
+  [[ $* == 'ps --format {{.Names}}\t{{.Label "com.docker.compose.project"}}/{{.Label "com.docker.compose.service"}}\t{{.Ports}}' ]] ||
+    { echo "unexpected docker $*" >&2; return 1; }
+  printf '%s\n' "agentic-postgres	docker/postgres	127.0.0.1:5432->5432/tcp" \
+    "imf-langflow	imf-langflow/langflow	127.0.0.1:7860->7860/tcp, 8080/tcp" \
+    "agentic-litellm	other-project/litellm	127.0.0.1:4000->4000/tcp" \
+    "someone-elses-db	/	0.0.0.0:15432->5432/tcp, [::]:15432->5432/tcp"
+}
+# 127.0.0.1 is taken on 5432, 8000 and 8765; 18080 has a listener on [::1] only, which 127.0.0.1 does not clash with.
+# shellcheck disable=SC2329  # ports_check calls it
+port_bindable() { [[ ! " 5432 8000 8765 " == *" $1 "* ]]; }
+# shellcheck disable=SC2329  # port_owner calls it
+ss() {
+  case "$*" in
+    "-ltnpH sport = :18080") echo 'LISTEN 0 5 [::1]:18080 [::]:* users:(("python3",pid=7,fd=3))' ;;
+    "-ltnpH sport = :5432") echo 'LISTEN 0 4096 127.0.0.1:5432 0.0.0.0:* users:(("rootlesskit",pid=1,fd=9))' ;;
+    "-ltnpH sport = :8000") echo 'LISTEN 0 2048 0.0.0.0:8000 0.0.0.0:* users:(("python3",pid=4242,fd=12))' ;;
+    "-ltnpH sport = :8765") echo 'LISTEN 0 128 127.0.0.1:8765 0.0.0.0:*' ;;
+  esac
+}
+expect "ports: free ones, and ones their own Compose service holds, pass" "" \
+  ports_check "5432|docker/postgres|" "7860|imf-langflow/langflow|" "8766|mcp-servers/media-curation|" "|empty|" \
+    "18080|x/listener-elsewhere|"
+expect "ports: a program on the port is named, with the hint" \
+  "exit 1: [Intel Media AI Framework] ✘ Ports the install publishes on this host are taken:
+    port 8000 (video-curation-search) is in use by program ((\"python3\",pid=4242,fd=12)). Set VIDEO_SEARCH_PORT." \
+  ports_check "8000|mcp-servers/video-curation-search|Set VIDEO_SEARCH_PORT." "5432|docker/postgres|"
+expect "ports: another user's program, another project's container of the same name, and any other container" \
+  "exit 1: [Intel Media AI Framework] ✘ Ports the install publishes on this host are taken:
+    port 8765 (media-processing) is in use by another user's program (sudo ss -ltnp 'sport = :8765' names it). Stop it, then re-run $0.
+    port 4000 (litellm) is in use by container agentic-litellm. Stop it, then re-run $0.
+    port 15432 (test) is in use by container someone-elses-db. Stop it, then re-run $0." \
+  ports_check "8765|mcp-servers/media-processing|" "4000|docker/litellm|" "15432|x/test|"
+unset -f docker ss port_bindable
+# port_bindable itself, on real sockets: a listener on 127.0.0.1 takes the port, one on [::1] only does not.
+port_real() {
+  local p
+  source "$here/../../installation.sh"   # the real port_bindable again
+  python3 -c 'import socket, sys, time
+s = socket.socket(socket.AF_INET6 if sys.argv[1] == "::1" else socket.AF_INET)
+if sys.argv[1] == "::1":
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+s.bind((sys.argv[1], 0)); s.listen(); print(s.getsockname()[1], flush=True); time.sleep(5)' "$1" >"$scratch/port" &
+  until [[ -s $scratch/port ]]; do kill -0 $! 2>/dev/null || { echo "listener on $1 failed"; return; }; sleep 0.1; done
+  p=$(<"$scratch/port"); rm "$scratch/port"
+  if port_bindable "$p"; then echo bindable; else echo taken; fi
+  kill %1 2>/dev/null; wait 2>/dev/null || true
+}
+expect "port_bindable: a listener on 127.0.0.1 takes the port" "taken" port_real 127.0.0.1
+if python3 -c 'import socket; socket.socket(socket.AF_INET6).bind(("::1", 0))' 2>/dev/null; then
+  expect "port_bindable: a listener on [::1] only leaves 127.0.0.1 free" "bindable" port_real ::1
+fi
+
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))

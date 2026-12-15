@@ -89,7 +89,8 @@ WAIT_SECS=10800 ./installation.sh
 
    ![Interactive Model Selection Menu](images/installation-7.png)
 
-6. **Model downloading:** Model download status and resource check.
+6. **Model downloading:** Model download status and resource check. Before downloading, the installer stops if a
+   port it publishes on `127.0.0.1` is taken and names what holds it.
 
    ![Model Download status and Resource Check](images/installation-8.png)
 
