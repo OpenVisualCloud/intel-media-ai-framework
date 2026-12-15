@@ -80,10 +80,14 @@ The script prints the CPUs of each engine, for example on the whole host above:
 - **Otherwise,** the vision model, Whisper, the embedder and the reranker share the second threads of the reasoning
   model's node: 3/4, 1/8, 1/16 and 1/16. The vision model also gets the first threads of the other nodes' cores
   in the set: with `IMF_CPUS=0-95,128-223` on the host above, `VLM 64-95,128-175`.
-- **Per-node memory check:** on multi-node hosts, the installer compares the memory needed by the engines placed on each
-  NUMA node against that node's available memory. If a node cannot fit its engines, the installer warns and disables
-  strict NUMA memory binding (`SYS_NICE`) for them so Linux can spill allocations to other nodes instead of thrashing
-  swap or failing with OOM.
+- **Per-node memory check:** on multi-node hosts, the installer checks that the engines bound to each NUMA node fit
+  there. vLLM binds an engine's memory to the node of its first CPU, also when its CPUs span several nodes (for example
+  the vision model with Sub-NUMA Clustering); Florence-2, which is not bound, counts its share on each of its nodes. A
+  node's room is its total memory less its reserved huge pages and 6% for the system, not what is free at that moment,
+  so a re-run decides the same way. If the engines do not fit, the installer warns and disables strict NUMA memory
+  binding (`SYS_NICE`) for them, so Linux may spill allocations to other nodes instead of thrashing swap or failing with
+  OOM. vLLM still wants an engine's KV cache free on its first CPU's node: if startup still fails, disable Sub-NUMA
+  Clustering in the BIOS or pick smaller models.
 - **The CPUs no engine gets are left to the rest of the stack:** the second threads of the other nodes (128-191 on
   the whole host above), and the CPUs outside the set.
 - **Two models picked in one category share its CPUs:** both reasoning models, several ASR models, or

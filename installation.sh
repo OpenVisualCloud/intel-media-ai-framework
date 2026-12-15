@@ -63,6 +63,7 @@ WAIT_SECS=${WAIT_SECS:-5400}   # first run downloads every model
 WAIT_POLL_SECS=${WAIT_POLL_SECS:-15}
 MAX_RESTARTS=${MAX_RESTARTS:-3}   # restarts of a container without becoming healthy before the install stops
 NUMA_SYSFS=${NUMA_SYSFS:-/sys/devices/system/node}
+NUMA_RESERVE_PCT=6   # of each NUMA node's memory, kept from the engines (numa_memory_check)
 SYSTEMD_SYSTEM_DIR=/etc/systemd/system   # the system daemon's unit drop-ins (step 1: its proxy)
 declare -A WAIT_BASE=()
 
@@ -379,58 +380,68 @@ ports_check() {
   done
   ((${#bad[@]} == 0)) || die "Ports the install publishes on this host are taken:$(printf '\n    %s' "${bad[@]}")"
 }
-# Reads one NUMA node's total and available memory (GB) from $NUMA_SYSFS/node$1/meminfo, using vLLM's own
-# get_memory_node_info() formula (MemFree + Active(file) + Inactive(file) + SReclaimable). Prints "<total> <avail>".
-numa_node_mem() {
-  local f=$NUMA_SYSFS/node$1/meminfo
-  [[ -r $f ]] || return 1
-  awk '
-    $3 == "MemTotal:" { tot = $4 }
-    $3 == "MemFree:" || $3 == "Active(file):" || $3 == "Inactive(file):" || $3 == "SReclaimable:" { avail += $4 }
-    END { if (tot > 0) printf "%d %d\n", int(tot / 1048576), int(avail / 1048576) }
-  ' "$f"
-}
-# Checks per-NUMA-node memory for pinned vLLM engines against $NUMA_SYSFS using the lscpu -p=CPU,CORE,SOCKET,NODE
-# topology on stdin ($1: GB used by currently running engines being replaced). When the models pinned to a node exceed
-# that node's memory on a multi-node host, disables strict MPOL_BIND (resources.numa_membind = false, dropping
-# SYS_NICE) for those models so Linux can spill to other nodes instead of swap-thrashing or OOM-killing.
-numa_memory_check() {
-  local eng_mem=${1:-0} topo c nd m bind first_cpu node kv mem n tot avail room
-  local nodes=() models_on_node=()
-  local -A cpu_node=() node_seen=() node_need=() node_models=()
-  topo=$(cat)
-  while IFS=, read -r c _ _ nd; do
-    [[ $c =~ ^[0-9]+$ && $nd =~ ^[0-9]+$ ]] || continue
-    cpu_node[$c]=$nd
-    node_seen[$nd]=1
-  done <<<"$topo"
-  ((${#node_seen[@]} > 1)) || return 0
-  for m in "${picks[@]}"; do
-    [[ $m != microsoft/Florence-2-base ]] || continue
-    bind=$(yq ".models[\"$m\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$TK/docker/model-configs.yaml")
-    [[ -n $bind && $bind != auto ]] || continue
-    first_cpu=${bind%%[,|-]*}
-    [[ -n $first_cpu && -v cpu_node[$first_cpu] ]] || continue
-    node=${cpu_node[$first_cpu]}
-    kv=$(yq ".models[\"$m\"].environment.VLLM_CPU_KVCACHE_SPACE // 0" "$TK/docker/model-configs.yaml")
-    mem=$((MEM_BASE[$m] + kv))
-    node_need[$node]=$((${node_need[$node]:-0} + mem))
-    node_models[$node]="${node_models[$node]:-}${node_models[$node]:+ }$m"
+# One NUMA node's memory the engines may use (GB): MemTotal less its reserved huge pages (no engine uses them) and less
+# NUMA_RESERVE_PCT (the kernel's own share, the OS and the rest of the stack). Empty when $NUMA_SYSFS/node$1 is unreadable.
+numa_node_room() {
+  local d=$NUMA_SYSFS/node$1 f tot huge=0 n
+  [[ -r $d/meminfo ]] || return 1
+  tot=$(awk '$3 == "MemTotal:" && $4 > 0 { print $4 }' "$d/meminfo")   # kB
+  [[ -n $tot ]] || return 1
+  for f in "$d"/hugepages/hugepages-*kB/nr_hugepages; do
+    [[ -r $f ]] || continue
+    n=${f%kB/nr_hugepages}; n=${n##*hugepages-}
+    huge=$((huge + $(<"$f") * n))
   done
-  ((${#node_need[@]})) || return 0
-  mapfile -t nodes < <(printf '%s\n' "${!node_need[@]}" | sort -n)
-  for n in "${nodes[@]}"; do
-    read -r tot avail <<<"$(numa_node_mem "$n" || true)"
-    [[ -n ${tot:-} ]] || continue
-    room=$((avail + eng_mem))
-    if ((room > tot)); then room=$tot; fi
-    if ((node_need[$n] > room)); then
-      read -ra models_on_node <<<"${node_models[$n]}"
-      for m in "${models_on_node[@]}"; do
-        yq -i ".models[\"$m\"].resources.numa_membind = false" "$TK/docker/model-configs.yaml"
+  echo "$(((tot - huge) * (100 - NUMA_RESERVE_PCT) / 100 / 1048576)) $((tot / 1048576))"
+}
+# A cpulist (0-3,8,10-11; | separates the ranks of one engine) as one CPU id per line.
+cpulist_ids() {
+  local part
+  for part in ${1//[,|]/ }; do
+    if [[ $part == *-* ]]; then seq "${part%-*}" "${part#*-}"; else echo "$part"; fi
+  done
+}
+# Checks the memory of the NUMA nodes the pinned vLLM engines bind to, from the lscpu -p=CPU,CORE,SOCKET,NODE topology
+# on stdin. vLLM binds an engine's memory to one node, that of its first CPU (vllm/v1/worker/cpu_worker.py,
+# MPOL_BIND with SYS_NICE), even when its CPUs span several nodes (the VLM with Sub-NUMA Clustering). Florence-2 runs
+# unbound on the VLM's CPUs: its memory is counted spread over their nodes, and it has no binding to drop. Where a
+# node's engines do not fit, strict binding is turned off for them (resources.numa_membind = false: no SYS_NICE) so
+# Linux may spill to other nodes instead of swap-thrashing or OOM-killing. A node's room (numa_node_room) is fixed,
+# not what is free now: a re-run with the engines up decides the same, where a changed decision would recreate them.
+# resource_check compares the whole host with what is free.
+numa_memory_check() {
+  local c nd m bind mem n room tot nodes=()
+  local -A cpu_node=() need=() names=() bound=()
+  while IFS=, read -r c _ _ nd; do
+    [[ $c =~ ^[0-9]+$ && $nd =~ ^[0-9]+$ ]] && cpu_node[$c]=$nd
+  done
+  (($(printf '%s\n' "${cpu_node[@]}" | sort -u | wc -l) > 1)) || return 0
+  for m in "${picks[@]}"; do
+    if [[ $m == microsoft/Florence-2-base ]]; then
+      bind=$(yq '.services["florence2-base"].environment.FLORENCE_CPUS // ""' "$TK/docker/docker-compose.florence2.yml" 2>/dev/null || true)
+      [[ $bind =~ ^[0-9] ]] || continue
+      mapfile -t nodes < <(for c in $(cpulist_ids "$bind"); do [[ -z ${cpu_node[$c]:-} ]] || echo "${cpu_node[$c]}"; done | sort -un)
+      for nd in "${nodes[@]}"; do
+        need[$nd]=$((${need[$nd]:-0} + (MEM_BASE[$m] + ${#nodes[@]} - 1) / ${#nodes[@]}))
+        names[$nd]="${names[$nd]:-}${names[$nd]:+, }$m"
       done
-      warn "NUMA node $n has ${room} GB available (${tot} GB total), but the engines placed on it (${node_models[$n]}) need ${node_need[$n]} GB: strict NUMA memory binding (SYS_NICE) disabled for them so they can spill to other nodes. If startup still fails, disable Sub-NUMA Clustering or pick smaller models."
+      continue
     fi
+    bind=$(yq ".models[\"$m\"].environment.VLLM_CPU_OMP_THREADS_BIND // \"\"" "$TK/docker/model-configs.yaml")
+    [[ $bind =~ ^[0-9] ]] || continue   # auto, or a placeholder left unreplaced: no binding
+    nd=${cpu_node[$(cpulist_ids "$bind" | sort -n | head -1)]:-}
+    [[ -n $nd ]] || continue
+    mem=$((MEM_BASE[$m] + $(yq ".models[\"$m\"].environment.VLLM_CPU_KVCACHE_SPACE // 0" "$TK/docker/model-configs.yaml")))
+    need[$nd]=$((${need[$nd]:-0} + mem))
+    names[$nd]="${names[$nd]:-}${names[$nd]:+, }$m"
+    bound[$nd]="${bound[$nd]:-} $m"
+  done
+  for n in $(printf '%s\n' "${!bound[@]}" | sort -n); do
+    read -r room tot <<<"$(numa_node_room "$n" || true)"
+    [[ -n ${room:-} ]] || continue
+    ((need[$n] > room)) || continue
+    for m in ${bound[$n]}; do yq -i ".models[\"$m\"].resources.numa_membind = false" "$TK/docker/model-configs.yaml"; done
+    warn "NUMA node $n has $room GB for the engines ($tot GB total), but the engines placed on it (${names[$n]}) need ${need[$n]} GB: strict NUMA memory binding (SYS_NICE) disabled for its vLLM engines, so their memory may spill to other nodes (vLLM still wants their KV cache free on node $n). If startup still fails, disable Sub-NUMA Clustering in the BIOS or pick smaller models."
   done
 }
 cfg_written() { [[ -f $TK/docker/config.cfg ]] && ! git -C "$TK" diff --quiet -- docker/config.cfg; }
@@ -921,7 +932,7 @@ disk_free=$(disk_free_gb "$docker_root")
 # The weights download to HF_CACHE_ROOT on the host, which may be another file system than Docker's data root.
 cache_free=$(disk_free_gb "$HF_CACHE_ROOT" "$docker_root")
 resource_check "$mem_free" "$disk_free" "$cache_free"
-numa_memory_check "$eng_mem" <<<"$topo"
+numa_memory_check <<<"$topo"
 # Fixed ports, and the MCP servers' from a kept mcp-servers/.env (a new one gets free ports from up.sh).
 env_port() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1 | tr -d "\"' "; }
 # The Compose projects are named after their directories (the toolkit's docker/, mcp-servers/) or in their compose.yaml.

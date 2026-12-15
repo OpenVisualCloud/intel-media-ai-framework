@@ -333,7 +333,7 @@ numa_caps() {
 numa_fit() {
   local NUMA_SYSFS=$numa_dir
   picks=(RedHatAI/Qwen3.5-9B-quantized.w8a8 BAAI/bge-m3 BAAI/bge-reranker-base openai/whisper-small microsoft/Florence-2-base)
-  numa_memory_check 0 <<<"$snc4_topo"
+  numa_memory_check <<<"$snc4_topo"
 }
 expect "NUMA check: default models on 4x63 GB nodes fit with no warning" "" numa_fit
 expect "NUMA check: fitting models keep SYS_NICE in generated compose" "vllm-qwen3-5-9b-w8a8 SYS_NICE" \
@@ -341,17 +341,69 @@ expect "NUMA check: fitting models keep SYS_NICE in generated compose" "vllm-qwe
 
 # 30B model (80 GB) on node 3 (63 GB): exceeds node 3 -> warns and drops SYS_NICE for Qwen3-30B while keeping it on node 2.
 picks=(Qwen/Qwen3-30B-A3B BAAI/bge-m3)
-numa_over=$(NUMA_SYSFS=$numa_dir numa_memory_check 0 <<<"$snc4_topo" 2>&1)
+numa_over=$(NUMA_SYSFS=$numa_dir numa_memory_check <<<"$snc4_topo" 2>&1)
 numa_warn_excerpt() {
-  grep -o "NUMA node 3 has 59 GB available (63 GB total), but the engines placed on it (Qwen/Qwen3-30B-A3B) need 80 GB" <<<"$numa_over"
+  grep -o "NUMA node 3 has 59 GB for the engines (63 GB total), but the engines placed on it (Qwen/Qwen3-30B-A3B) need 80 GB" <<<"$numa_over"
 }
 expect "NUMA check: 30B model on 63 GB node warns about strict NUMA binding" \
-  "NUMA node 3 has 59 GB available (63 GB total), but the engines placed on it (Qwen/Qwen3-30B-A3B) need 80 GB" \
+  "NUMA node 3 has 59 GB for the engines (63 GB total), but the engines placed on it (Qwen/Qwen3-30B-A3B) need 80 GB" \
   numa_warn_excerpt
 expect "NUMA check: overflowing model drops SYS_NICE, fitting node keeps it" \
   "vllm-qwen3-30b-a3b 
 vllm-bge-m3 SYS_NICE" \
   numa_caps Qwen/Qwen3-30B-A3B,BAAI/bge-m3
+
+# vLLM binds an engine's memory to the node of its first CPU, also when its CPUs span nodes: Qwen3-VL (80 GB) over
+# nodes 0 and 1 must fit on node 0 (59 GB room) alone, so it loses its binding.
+numa_vlm() {
+  local NUMA_SYSFS=$numa_dir
+  picks=(RedHatAI/Qwen3.5-9B-quantized.w8a8 BAAI/bge-m3 BAAI/bge-reranker-base openai/whisper-small
+         Qwen/Qwen3-VL-30B-A3B-Instruct "$@")
+  git -C "$TK" checkout -q -- docker/model-configs.yaml
+  git -C "$TK" apply --include=docker/model-configs.yaml "$TK_PATCH"
+  while read -r role cpus; do
+    sed -i "s|\"@IMF_CPUS_${role}@\"|\"${cpus}\"|" "$TK/docker/model-configs.yaml"
+  done < <(bash "$ROOT/plugins/engine-cpus.sh" <<<"$snc4_topo")
+  numa_memory_check <<<"$snc4_topo" 2>&1 | sed -n 's/.*⚠ \(NUMA node [0-9]* has [0-9]* GB\).*need \([0-9]* GB\).*/\1, need \2/p'
+  yq '.models["Qwen/Qwen3-VL-30B-A3B-Instruct"].resources.numa_membind' "$TK/docker/model-configs.yaml"   # null: bound
+}
+expect "NUMA check: a VLM over two nodes must fit on the node of its first CPU" "NUMA node 0 has 59 GB, need 80 GB
+false" numa_vlm
+# Engines up on a re-run: the nodes have little free memory, and the verdict is the same as on a fresh host.
+for nd in 0 1 2 3; do fake_node_meminfo "$nd" 63 2; done
+expect "NUMA check: what is free now does not change the verdict" "" numa_fit
+# Reserved huge pages are no engine's: 30 x 1 GB on node 3 leave 31 GB, too little for Qwen3.5-9B (37 GB).
+mkdir -p "$numa_dir/node3/hugepages/hugepages-1048576kB" && echo 30 >"$numa_dir/node3/hugepages/hugepages-1048576kB/nr_hugepages"
+numa_huge() { numa_fit 2>&1 | sed -n 's/.*⚠ \(NUMA node [0-9]* has [0-9]* GB\).*need \([0-9]* GB\).*/\1, need \2/p'; }
+expect "NUMA check: reserved huge pages are not room for the engines" "NUMA node 3 has 31 GB, need 37 GB" numa_huge
+rm -rf "$numa_dir/node3/hugepages"
+# Florence-2 runs unbound on the VLM's CPUs (nodes 0 and 1): half of its 21 GB counts on node 0. With node 0 at 90 GB
+# (84 GB room), Qwen3-VL fits alone (80 GB) but not with Florence-2 (91 GB).
+cp "$ROOT/plugins/florence2/docker-compose.florence2.yml" "$TK/docker/"
+sed -i "s|\"@IMF_CPUS_VLM@\"|\"$(bash "$ROOT/plugins/engine-cpus.sh" <<<"$snc4_topo" | sed -n 's/^VLM //p')\"|" \
+  "$TK/docker/docker-compose.florence2.yml"
+fake_node_meminfo 0 90 90
+expect "NUMA check: the VLM alone fits a larger first node" "null" numa_vlm
+expect "NUMA check: Florence-2's share on the node counts, and only the vLLM engine loses its binding" \
+  "NUMA node 0 has 84 GB, need 91 GB
+false" numa_vlm microsoft/Florence-2-base
+# Florence-2 as the only VLM, on 2 x 10 GB nodes: too little, but no vLLM engine there to unbind. Called bare: under
+# set -e a non-zero status would stop the install without a word.
+florence_only() {
+  local NUMA_SYSFS=$numa_dir
+  picks=(RedHatAI/Qwen3.5-9B-quantized.w8a8 BAAI/bge-m3 BAAI/bge-reranker-base openai/whisper-small microsoft/Florence-2-base)
+  for nd in 0 1; do fake_node_meminfo "$nd" 10 10; done
+  numa_memory_check <<<"$snc4_topo"
+  echo "status $?"
+  for nd in 0 1; do fake_node_meminfo "$nd" 63 63; done
+}
+expect "NUMA check: Florence-2 alone on its nodes has no binding to drop" "status 0" florence_only
+expect "cpulist_ids: ranges, single CPUs and ranks" "0
+1
+2
+5
+8
+9" cpulist_ids "0-2,5|8-9"
 
 # Step 8: wait_healthy fails fast on NUMA/vLLM memory errors, SIGKILL (137), pre-step-8 restarts, and sibling crashes.
 # shellcheck disable=SC2329 # wait_healthy calls fake docker
