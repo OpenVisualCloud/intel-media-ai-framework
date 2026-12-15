@@ -48,6 +48,7 @@ For quick setup, you need **Ubuntu 24.04 LTS Desktop** on a host that meets thes
 | Memory | 256 GB | 512 GB |
 | Storage | 512 GB | 1 TB |
 | GPU (optional) | — | Intel® Arc™ Pro GPU B60 or B70 |
+| **Supported List of Models** (see [supported models](docs/getting-started.md#25-list-of-models)) | Throughput-oriented models | Throughput and Quality-oriented models |
 
 Quick start with the following commands:
 

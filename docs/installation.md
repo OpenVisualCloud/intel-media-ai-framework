@@ -1,5 +1,7 @@
 # Media AI Framework: Installation
 
+[← Back to Getting Started](getting-started.md#31-installation)
+
 ## Before You Begin
 
 Review the security guide [Choose and Prepare the Host](docs/security.md#1-choose-and-prepare-the-host)
@@ -128,33 +130,6 @@ Demo UI:
 
 ![Demo UI](images/demo-opening-the-application.png)
 
-## Expected results and notes
-
-- **Healthy containers:** Every service in `docker ps` shows `(healthy)`, except
-  `mcp-servers-video-curation-search-schema-1`, a one-time setup job that shows `Exited (0)`.
-- **Ready services:** Models and the three MCP servers are registered in LiteLLM and Langflow.
-- **Demo UI:** The `imf-demo-ui` container serves the demo at `http://127.0.0.1:5173` and runs
-  `Default_Media_Curation_Flow`. Each run refreshes its settings in `ui/demo/.env`. See
-  [ui/demo/README.md](../ui/demo/README.md).
-- **Default flow:** Langflow loads `Default_Media_Curation_Flow` in the `Intel Media AI Framework` project for the
-  Demo UI. Your edits are kept on re-runs. Delete the flow and run `./installation.sh` again to reset it.
-- **Sign-in:** Sign in as `admin`: the `.env` generated in `ui/control-plane` and `ui/demo` contain the credentials for
-  the control plane and Demo UI.
-- **Control plane settings:** `ui/control-plane/.env` is written on the first run. Later runs only
-  add keys it lacks and never change existing values. After editing it, apply the change with
-  `docker compose -f compose.yaml -f compose.stack.yaml up -d` in `ui/control-plane/`.
-- **Secrets:** Passwords and keys are saved in gitignored `.env` files. Never commit `.env` files.
-- **Timing and errors:** The first run can take over an hour. The script stops at the first error and prints the
-  reason. Increase `WAIT_SECS` if model downloads need more time.
-- **Engine that keeps failing:** an engine that runs out of memory or crashes is restarted by
-  Docker. The script stops after 3 such restarts, or at once when Docker reports the engine was
-  killed for lack of memory, and names the container to check with `docker logs`. Change the limit
-  with `MAX_RESTARTS=<n> ./installation.sh`.
-- **Re-runs:** Running `./installation.sh` again reuses your settings with no prompts. Run
-  `./installation.sh --models` to change models.
-- **Network security:** LiteLLM (port `4000`) and model ports listen on all interfaces, and model ports have no
-  authentication. Block them with a firewall on shared networks. All other services listen on `127.0.0.1` only.
-
 ## Reinstalling on the Same Host
 
 Use a fresh host if you can. If another copy of this repository is already installed on the host, this
@@ -210,3 +185,8 @@ The uninstaller matches Docker items by name, so it works from any copy of the r
 - **Config files:** `enterprise-agent-toolkit/` (`docker/vault.yml`, `docker/config.cfg`, `docker/.env`),
   `mcp-servers/.env`, `ui/control-plane/.env`, `ui/demo/.env`, and `mcp-servers/media-processing/.models`. A later run
   reuses these files and passwords without prompts. Delete them to start fresh with all prompts.
+
+## Expected results and notes
+
+For healthy container states, sign-in, secrets, re-runs and
+network security notes, see [Expected Results and Notes](expected-results-and-notes.md).

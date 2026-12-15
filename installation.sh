@@ -552,7 +552,7 @@ for u in https://huggingface.co https://registry-1.docker.io/v2/ https://github.
   ((rc != 60 && rc != 77)) || die "TLS verification to $u failed (curl exit $rc).
   Your network appears to inspect HTTPS traffic with a certificate this system does not trust.
   Ask your IT team to add your organisation's root CA to the system trust store, then re-run.
-  Do not disable certificate checks. See $ROOT/docs/getting-started.md (4.1.4 Proxy That Inspects TLS)."
+  Do not disable certificate checks. See $ROOT/docs/troubleshooting.md (Proxy That Inspects TLS)."
   ((rc == 0)) || die "Cannot reach $u over IPv4 (proxy? delete $TK/docker/config.cfg and re-run to answer again)."
 done
 # Docker pulls go through the daemon, not this shell: test that before installing anything.
