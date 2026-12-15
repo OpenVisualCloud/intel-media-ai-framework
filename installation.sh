@@ -986,7 +986,7 @@ EOF
   LF_MCP="mcp-search=http://video-curation-search:8000/mcp mcp-media=http://media-processing:8765/mcp media-curation=http://media-curation:8000/mcp" \
   LF_PW=$LF_PW LF_KEY=$LANGFLOW_KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json \
   LF_SELECTOR=$ROOT/ui/langflow/maif_model_selector.py python3 - <<'PY'
-import copy, gzip, json, os, urllib.error, urllib.parse, urllib.request
+import copy, gzip, json, os, subprocess, urllib.error, urllib.parse, urllib.request
 PROJECT = "Intel Media AI Framework"
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 token = None
@@ -1050,12 +1050,14 @@ else:
                   "media-curation": {"start_curation", "get_curation_job"}}
     ROLES = {"mcp-search": {"reranker"}, "media-curation": {"vlm", "asr"}}
     urls = dict(kv.split("=", 1) for kv in os.environ["LF_MCP"].split())
+    # Ask from inside imf-langflow: container names resolve only there, and it is the path Langflow uses.
+    PROBE = """import json, sys, urllib.request as u
+req = u.Request(sys.argv[1], method="POST", data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
+                headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+print(u.build_opener(u.ProxyHandler({})).open(req, timeout=60).read().decode())"""
     def mcp_tools(url):
-        req = urllib.request.Request(url, method="POST", data=json.dumps(
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).encode(),
-            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-        with http.open(req, timeout=60) as r:
-            raw = r.read().decode()
+        raw = subprocess.run(["docker", "exec", "imf-langflow", "python", "-c", PROBE, url],
+                             check=True, capture_output=True, text=True).stdout
         raw = raw if raw.lstrip().startswith("{") else next(l[6:] for l in raw.splitlines() if l.startswith("data: "))
         return json.loads(raw)["result"]["tools"]
     for node in flow["data"]["nodes"]:
@@ -1125,6 +1127,15 @@ if [[ $PGADMIN == yes ]]; then
     docker exec -i imf-pgadmin sh -c 'd=/var/lib/pgadmin/storage/admin_example.com && mkdir -p "$d" &&
       umask 077 && cat > "$d/pgpass"'
   wait_healthy imf-pgadmin
+  # servers.json is imported only into a new pgAdmin database: an install from before the network split keeps its
+  # server at 127.0.0.1, which is now pgAdmin itself. Move only that server; servers the user added are left as they are.
+  moved=$(docker exec imf-pgadmin python3 -c 'import sqlite3
+db = sqlite3.connect("file:/var/lib/pgadmin/pgadmin4.db?mode=rw", uri=True)
+with db:
+    print(db.execute("UPDATE server SET host = ? WHERE name = ? AND host = ?",
+                     ("agentic-postgres", "agentic-postgres", "127.0.0.1")).rowcount)') ||
+    warn "pgAdmin: could not check the agentic-postgres server's host"
+  [[ ${moved:-0} == 0 ]] || ok "pgAdmin: server agentic-postgres moved from 127.0.0.1 to agentic-postgres"
 else
   ok "pgAdmin skipped"
 fi
