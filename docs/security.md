@@ -142,7 +142,7 @@ nmap -Pn -p 2080-2089,4000,5050,5173,5432,6379,7860,8000,8080,8765,8766 <host>
 | `mcp-servers/.env`, `mcp-servers/.env.local` | Database password, LiteLLM key, proxy URL |
 | `ui/control-plane/.env`, `ui/demo/.env`, `ui/langflow/.env`, `ui/pgadmin/.env` | UI login passwords, control plane LiteLLM key |
 | `langflow-data` Docker volume | Langflow SQLite database, stored LiteLLM key, flow API keys |
-| `/etc/systemd/system/docker.service.d/imf-proxy.conf`, `~/.docker/config.json` | Proxy URL (if configured) |
+| `docker.service.d/imf-proxy.env` (in `/etc/systemd/system/`, or `~/.config/systemd/user/` with rootless Docker), `~/.docker/config.json` | Proxy URL (if configured) |
 
 ### Secret protection
 
@@ -154,11 +154,10 @@ nmap -Pn -p 2080-2089,4000,5050,5173,5432,6379,7860,8000,8080,8765,8766 <host>
     mcp-servers/.env mcp-servers/.env.local ui/control-plane/.env
   ```
 
-- If `/etc/systemd/system/docker.service.d/imf-proxy.conf` contains proxy credentials, restrict it:
-
-  ```bash
-  sudo chmod 600 /etc/systemd/system/docker.service.d/imf-proxy.conf
-  ```
+- The installer gives the Docker daemon its proxy through `imf-proxy.env`, mode `0600`, which `imf-proxy.conf` names
+  in `EnvironmentFile=`. It does not use `Environment=` lines, because `systemctl show docker` shows them to every
+  local user, with any proxy password. An `imf-proxy.conf` from an older install is rewritten on the next run; with
+  rootless Docker, the installer asks you to remove the one an older install left under `/etc/systemd/system`.
 
 - Recreate the PostgreSQL volume only through `installation.sh`.
 - Exclude secret files from version control and file copies.

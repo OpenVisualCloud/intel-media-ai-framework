@@ -414,5 +414,139 @@ expect "wait_healthy: containers becoming healthy out of order both succeed" \
 [Intel Media AI Framework] ✔ qwen healthy" \
   wait_case ok
 
+# Step 1: snap Docker is refused; the daemon proxy goes to the daemon this user talks to, in an owner-only file.
+# shellcheck disable=SC2329  # the functions under test call these fakes
+docker() {
+  case "$*" in
+    "info --format {{range .SecurityOptions}}{{println .}}{{end}}") printf 'name=seccomp\n%s' "${fake_rootless:+name=rootless}" ;;
+    "info -f {{.DockerRootDir}}") echo "$fake_root" ;;
+    "info -f {{.HTTPProxy}}|{{.HTTPSProxy}}|{{.NoProxy}}") echo "$fake_have" ;;
+    info) return 0 ;;
+    *) echo "unexpected docker $*" >&2; return 1 ;;
+  esac
+}
+# shellcheck disable=SC2329  # daemon_proxy calls it
+sudo() { echo "sudo $1" >>"$calls"; "$@"; }
+# shellcheck disable=SC2032,SC2329  # daemon_proxy calls it, through the fake sudo above too
+systemctl() {
+  echo "systemctl $*" >>"$calls"
+  [[ $* != "--user cat docker.service" || -n $fake_user_unit ]]
+}
+fake_rootless='' fake_root=/var/lib/docker
+expect "docker_snap: Docker Engine is not the snap" "exit 1: " docker_snap
+fake_root=/var/snap/docker/common/var-lib-docker
+expect "docker_snap: the snap's data root is recognised" "" docker_snap
+expect "proxy_masked: a proxy password is masked like docker info masks it" "http://xxxxx:xxxxx@proxy.example.com:912" \
+  proxy_masked "http://me:s3cret@proxy.example.com:912"
+expect "proxy_masked: the user info ends at the last @, as Go's url.Parse reads it" \
+  "http://xxxxx:xxxxx@proxy.example.com:912" proxy_masked "http://me:p@ss@proxy.example.com:912"
+# shellcheck disable=SC2016  # the $ is meant literally
+expect "env_quoted: backslash and double quote escaped, single quote and dollar kept" 'a\\b\"c'"'"'d$e' \
+  env_quoted 'a\b"c'"'"'d$e'
+expect "proxy_masked: the scheme in lower case, as Go's url.String writes it" "http://xxxxx:xxxxx@Proxy:912" \
+  proxy_masked "HTTP://me:pw@Proxy:912"
+expect "proxy_masked: a proxy without credentials is kept" "http://proxy.example.com:912" proxy_masked "http://proxy.example.com:912"
+
+http_proxy=http://me:s3cret@proxy.example.com:912 https_proxy=http://me:s3cret@proxy.example.com:912 no_proxy=localhost,agentic-litellm
+SYSTEMD_SYSTEM_DIR=$scratch/etc-systemd
+proxy_run() { : >"$calls"; daemon_proxy >/dev/null; cat "$calls"; }
+proxy_files() {
+  local d=$1
+  stat -c '%a %n' "$d/imf-proxy.env" "$d/imf-proxy.conf" | sed "s|$scratch/||"
+  cat "$d/imf-proxy.env" "$d/imf-proxy.conf"
+}
+fake_have="||"
+expect "proxy, rootful: written with sudo, then Docker restarts" "sudo mkdir
+sudo sh
+sudo sh
+sudo systemctl
+systemctl daemon-reload
+sudo systemctl
+systemctl restart docker" proxy_run
+expect "proxy, rootful: the values only in an owner-only EnvironmentFile" "600 etc-systemd/docker.service.d/imf-proxy.env
+644 etc-systemd/docker.service.d/imf-proxy.conf
+HTTP_PROXY=\"$http_proxy\"
+HTTPS_PROXY=\"$https_proxy\"
+NO_PROXY=\"$no_proxy\"
+[Service]
+EnvironmentFile=$SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.env" proxy_files "$SYSTEMD_SYSTEM_DIR/docker.service.d"
+fake_have="http://xxxxx:xxxxx@proxy.example.com:912|http://xxxxx:xxxxx@proxy.example.com:912|$no_proxy"
+expect "proxy, rootful: a daemon that already has it is not restarted" "" proxy_run
+# A changed password alone (docker info masks it): deleting imf-proxy.env makes the next run write it again.
+rm "$SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.env"
+expect "proxy, rootful: a deleted imf-proxy.env is written again" "sudo mkdir
+sudo sh
+sudo sh
+sudo systemctl
+systemctl daemon-reload
+sudo systemctl
+systemctl restart docker" proxy_run
+printf '[Service]\nEnvironment="HTTP_PROXY=%s"\n' "$http_proxy" >"$SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.conf"
+expect "proxy, rootful: an older imf-proxy.conf with the values in Environment= is rewritten" "sudo mkdir
+sudo sh
+sudo sh
+sudo systemctl
+systemctl daemon-reload
+sudo systemctl
+systemctl restart docker" proxy_run
+fake_have="http://old-proxy:3128|http://old-proxy:3128|localhost"
+expect "proxy, rootful: Docker reports another proxy than the current files: a warning, no restart" "sudo cmp" proxy_run
+http_proxy=http://new-proxy.example.com:912 https_proxy=http://new-proxy.example.com:912
+expect "proxy, rootful: a changed proxy rewrites this install's files and restarts Docker" "sudo cmp
+sudo mkdir
+sudo sh
+sudo sh
+sudo systemctl
+systemctl daemon-reload
+sudo systemctl
+systemctl restart docker" proxy_run
+http_proxy=http://me:s3cret@proxy.example.com:912 https_proxy=http://me:s3cret@proxy.example.com:912
+rm -rf "$SYSTEMD_SYSTEM_DIR" && fake_have="||"
+# The fake daemon keeps reporting no proxy after the restart: said once, not left to the next run.
+proxy_after() { daemon_proxy | sed -n 's/.*⚠ \(Docker reports another proxy than\).*/\1/p'; }
+expect "proxy, rootful: a daemon that does not take the proxy after the restart is reported" \
+  "Docker reports another proxy than" proxy_after
+rm -rf "$SYSTEMD_SYSTEM_DIR"
+# shellcheck disable=SC2329  # daemon_proxy calls it
+systemctl() { echo "systemctl $*" >>"$calls"; [[ $* != "restart docker" ]]; }
+proxy_restart_fails() { daemon_proxy 2>&1 >/dev/null | sed "s|$scratch/||"; }
+expect "proxy, rootful: a failed restart is reported" \
+  "exit 1: [Intel Media AI Framework] ✘ Docker's proxy is written to etc-systemd/docker.service.d, but restarting Docker failed. Check: sudo systemctl status docker" \
+  proxy_restart_fails
+# shellcheck disable=SC2329  # daemon_proxy calls it
+systemctl() { echo "systemctl $*" >>"$calls"; [[ $* != "--user cat docker.service" || -n $fake_user_unit ]]; }
+rm -rf "$SYSTEMD_SYSTEM_DIR"
+fake_have="http://admin-proxy:3128|http://admin-proxy:3128|"
+expect "proxy, rootful: a proxy an admin set is left alone" "" proxy_run
+# Rootless: the user manager's drop-ins are in ~/.config/systemd/user, whatever XDG_CONFIG_HOME this shell has.
+fake_rootless=yes fake_have="||" fake_user_unit=yes
+proxy_run_rootless() { HOME=$scratch/home XDG_CONFIG_HOME=$scratch/elsewhere proxy_run; }
+expect "proxy, rootless: this user's daemon, without sudo" "systemctl --user cat docker.service
+systemctl --user daemon-reload
+systemctl --user restart docker" proxy_run_rootless
+expect "proxy, rootless: in the user's drop-in directory, the values owner-only" "600 home/.config/systemd/user/docker.service.d/imf-proxy.env
+644 home/.config/systemd/user/docker.service.d/imf-proxy.conf
+HTTP_PROXY=\"$http_proxy\"
+HTTPS_PROXY=\"$https_proxy\"
+NO_PROXY=\"$no_proxy\"
+[Service]
+EnvironmentFile=$scratch/home/.config/systemd/user/docker.service.d/imf-proxy.env" proxy_files "$scratch/home/.config/systemd/user/docker.service.d"
+rm -rf "${scratch:?}/home" && fake_user_unit=''
+# Rootless now, with the system daemon's drop-in an earlier install wrote, values in Environment=: a warning to remove it.
+mkdir -p "$SYSTEMD_SYSTEM_DIR/docker.service.d"
+printf '[Service]\nEnvironment="HTTP_PROXY=%s"\n' "$http_proxy" >"$SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.conf"
+proxy_old_system() { HOME=$scratch/home daemon_proxy | sed -n 's/.*⚠ .*imf-proxy.conf, \(from an earlier install\).*/\1/p'; }
+expect "proxy, rootless: the system drop-in an earlier install left is reported" "from an earlier install" proxy_old_system
+rm -rf "$SYSTEMD_SYSTEM_DIR" "${scratch:?}/home"
+proxy_warn() {
+  HOME=$scratch/home daemon_proxy | sed -n 's/.*⚠ \(rootless Docker does not run as a systemd user service\).*/\1/p'
+  { ls "$scratch/home" 2>&1 || true; } | sed "s|$scratch/||"
+}
+expect "proxy, rootless without a user service: a warning, nothing written" "rootless Docker does not run as a systemd user service
+ls: cannot access 'home': No such file or directory" proxy_warn
+unset -f docker sudo systemctl
+unset fake_rootless fake_root fake_have fake_user_unit
+http_proxy='' https_proxy='' no_proxy=''
+
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))

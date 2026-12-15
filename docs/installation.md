@@ -63,6 +63,9 @@ WAIT_SECS=10800 ./installation.sh
 2. **Dependency Installation Prompt:** The installer needs Ubuntu with `sudo`. If `git`, `curl`, `make`, `python3`,
    `openssl` or Docker Engine is missing, it offers to install them (Docker from Docker's official apt repository),
    asking for your `sudo` password, and continues on its own. Log out and back in before running `docker` yourself.
+   Docker from the snap store is not supported: its confinement keeps it from the model caches and the proxy
+   settings, so the installer stops and asks you to use Docker Engine instead. With rootless Docker, the proxy is set
+   for your own Docker service (`systemctl --user`), without `sudo`.
 
    ![Install Docker Prompt](images/installation-2.png)
 

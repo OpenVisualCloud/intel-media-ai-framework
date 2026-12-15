@@ -60,6 +60,7 @@ WAIT_SECS=${WAIT_SECS:-5400}   # first run downloads every model
 WAIT_POLL_SECS=${WAIT_POLL_SECS:-15}
 MAX_RESTARTS=${MAX_RESTARTS:-3}   # restarts of a container without becoming healthy before the install stops
 NUMA_SYSFS=${NUMA_SYSFS:-/sys/devices/system/node}
+SYSTEMD_SYSTEM_DIR=/etc/systemd/system   # the system daemon's unit drop-ins (step 1: its proxy)
 declare -A WAIT_BASE=()
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -91,12 +92,76 @@ ui_password() {
 }
 # The uid:gid of the containers that read or write host-owned files (Redis's acl.conf, the vLLM model caches):
 # this user on a rootful daemon, 0:0 under rootless Docker, where container uid 0 is this user on the host.
+docker_rootless() { docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -q '^name=rootless$'; }
 container_uid_gid() {
-  if docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' 2>/dev/null | grep -q '^name=rootless$'; then
+  if docker_rootless; then
     echo "0 0"
   else
     echo "$(id -u) $(id -g)"
   fi
+}
+# Docker from the snap store: its confinement keeps it out of hidden directories in a home (the model caches are in
+# ~/.cache) and out of most of the file system, and its daemon does not read docker.service's drop-ins (the proxy).
+docker_snap() {
+  [[ $(command -v docker) == /snap/* || $(docker info -f '{{.DockerRootDir}}' 2>/dev/null) == /var/snap/docker/* ]]
+}
+# $1 escaped for a double-quoted EnvironmentFile value: systemd reads \\ and \" there, and expands nothing.
+env_quoted() { local v=${1//\\/\\\\}; printf '%s' "${v//\"/\\\"}"; }
+# A proxy URL as `docker info` shows it: the scheme in lower case, and any user and password replaced with xxxxx.
+proxy_masked() { sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)#\L\1#; s#^([a-z][a-z0-9+.-]*://)[^/]*@#\1xxxxx:xxxxx@#' <<<"$1"; }
+# Daemon proxy (image pulls): for the system daemon (sudo), or under rootless Docker this user's own (systemctl --user,
+# with its drop-ins in ~/.config/systemd/user). Its own drop-in, so an admin's http-proxy.conf is not overwritten, and
+# the values in an EnvironmentFile only its owner reads: Environment= lines are shown to every local user (systemctl
+# show), with any proxy password in them. Docker restarts only when these files change. A proxy an admin set on the
+# daemon is left alone. A changed proxy password alone is not seen (docker info masks it): delete imf-proxy.env and
+# re-run to write it again.
+daemon_proxy() {
+  local dir run=(sudo) ctl=(sudo systemctl) env conf have want i
+  if docker_rootless; then
+    dir=$HOME/.config/systemd/user/docker.service.d run=() ctl=(systemctl --user)
+    # Earlier installs wrote the system daemon's drop-in even under rootless Docker, with the values in Environment=.
+    ! grep -qs '^Environment=' "$SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.conf" ||
+      warn "$SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.conf, from an earlier install, shows the proxy to every local user (systemctl show docker), and Docker here is rootless: remove it (sudo rm $SYSTEMD_SYSTEM_DIR/docker.service.d/imf-proxy.conf && sudo systemctl daemon-reload)."
+  else
+    dir=$SYSTEMD_SYSTEM_DIR/docker.service.d
+  fi
+  env=$(printf 'HTTP_PROXY="%s"\nHTTPS_PROXY="%s"\nNO_PROXY="%s"' \
+    "$(env_quoted "$http_proxy")" "$(env_quoted "$https_proxy")" "$(env_quoted "$no_proxy")")
+  conf=$(printf '[Service]\nEnvironmentFile=%s' "$dir/imf-proxy.env")
+  # What the daemon uses, credentials masked as docker info masks them; read without sudo.
+  have=$(docker info -f '{{.HTTPProxy}}|{{.HTTPSProxy}}|{{.NoProxy}}' 2>/dev/null || true)
+  want="$(proxy_masked "$http_proxy")|$(proxy_masked "$https_proxy")|$no_proxy"
+  if [[ ! -f $dir/imf-proxy.conf ]]; then
+    [[ $have != "$want" ]] || return 0
+    if [[ -n ${have//|/} ]]; then ok "Docker daemon already has a proxy; leaving it"; return 0; fi
+  elif [[ $(<"$dir/imf-proxy.conf") == "$conf" && -e $dir/imf-proxy.env ]]; then
+    [[ $have != "$want" ]] || return 0
+    # The files hold this proxy, yet Docker reports another: rewriting them and restarting would not change that.
+    if printf '%s\n' "$env" | "${run[@]}" cmp -s - "$dir/imf-proxy.env"; then
+      proxy_differs "$dir"
+      return 0
+    fi
+  fi
+  if ((${#run[@]} == 0)) && ! systemctl --user cat docker.service >/dev/null 2>&1; then
+    warn "rootless Docker does not run as a systemd user service (systemctl --user cat docker.service), so its proxy is not set here: give its daemon HTTP_PROXY, HTTPS_PROXY and NO_PROXY yourself (https://docs.docker.com/engine/daemon/proxy/)."
+    return 0
+  fi
+  say "configuring Docker's proxy in $dir${run:+ (sudo)}; restarts Docker (containers with a restart policy come back)"
+  "${run[@]}" mkdir -p "$dir"
+  # shellcheck disable=SC2016  # $1 is the inner shell's: the file to write
+  printf '%s\n' "$env" |
+    "${run[@]}" sh -c 'umask 077 && cat >"$1.tmp" && chmod 600 "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$dir/imf-proxy.env"
+  # shellcheck disable=SC2016  # as above
+  printf '%s\n' "$conf" | "${run[@]}" sh -c 'cat >"$1.tmp" && chmod 644 "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$dir/imf-proxy.conf"
+  { "${ctl[@]}" daemon-reload && "${ctl[@]}" restart docker; } ||
+    die "Docker's proxy is written to $dir, but restarting Docker failed. Check: ${ctl[*]} status docker"
+  # A rootless daemon is a simple service: it answers a moment after systemctl returns.
+  for i in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
+  docker info >/dev/null 2>&1 || die "Docker did not come back after its proxy was set. Check: ${ctl[*]} status docker"
+  [[ $(docker info -f '{{.HTTPProxy}}|{{.HTTPSProxy}}|{{.NoProxy}}' 2>/dev/null) == "$want" ]] || proxy_differs "$dir"
+}
+proxy_differs() {
+  warn "Docker reports another proxy than $1/imf-proxy.env sets, for example from a \"proxies\" entry in its daemon.json, which takes precedence; left as it is. Check: docker info | grep -i proxy"
 }
 # Prints a new LiteLLM virtual key named $1, limited to the models picked in categories $3... (0 Reasoning ...
 # 4 VLM) and, when $2 is not empty, to the routes in $2 (a JSON list). It replaces the key of that name from an
@@ -595,6 +660,10 @@ EOF
   say "Docker installed; continuing as group docker (log out and back in before using docker yourself)"
   exec sg docker -c "$(printf '%q ' "$0" "$@")"
 fi
+! docker_snap || die "Docker here is the snap package ($(command -v docker)). Its confinement keeps it from the model caches
+    ($HF_CACHE_ROOT) and its daemon ignores the proxy settings this install writes. Use Docker Engine instead
+    (https://docs.docker.com/engine/install/); removing the snap deletes its containers, images and volumes, so keep
+    what you need first. Then re-run $0."
 docker info >/dev/null 2>&1 || die "Cannot talk to Docker. Start it (sudo systemctl start docker) or join the group:
     sudo usermod -aG docker \"\$USER\"   # then log out and back in"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing (package docker-compose-plugin)."
@@ -603,18 +672,7 @@ cv=$(docker compose version --short); cv=${cv#v}; cv=${cv%%[+-]*}
 printf '2.24.4\n%s\n' "$cv" | sort -V -C || die "Docker Compose $cv is too old; 2.24.4 or newer is needed (upgrade docker-compose-plugin)."
 
 if [[ -n $http_proxy$https_proxy ]]; then
-  # Daemon proxy (image pulls). Own drop-in file, so an admin's http-proxy.conf is not overwritten.
-  # A daemon proxy set by an admin is left alone.
-  dropin=/etc/systemd/system/docker.service.d/imf-proxy.conf
-  want=$(printf '[Service]\nEnvironment="HTTP_PROXY=%s" "HTTPS_PROXY=%s" "NO_PROXY=%s"' \
-    "${http_proxy//%/%%}" "${https_proxy//%/%%}" "${no_proxy//%/%%}")
-  if [[ ! -f $dropin && -n $(docker info -f '{{.HTTPProxy}}{{.HTTPSProxy}}' 2>/dev/null) ]]; then
-    ok "Docker daemon already has a proxy; leaving it"
-  elif [[ $(cat "$dropin" 2>/dev/null) != "$want" ]]; then
-    say "configuring Docker's proxy in $dropin (sudo; restarts Docker, containers come back)"
-    sudo mkdir -p "${dropin%/*}" && printf '%s\n' "$want" | sudo tee "$dropin" >/dev/null
-    sudo systemctl daemon-reload && sudo systemctl restart docker
-  fi
+  daemon_proxy
   # Client proxy (builds, and injected into new containers). Merged so registry logins are kept;
   # an existing proxies.default is left alone.
   python3 - "$HOME/.docker/config.json" <<'PY'
@@ -663,7 +721,7 @@ for u in https://huggingface.co https://registry-1.docker.io/v2/ https://github.
 done
 # Docker pulls go through the daemon, not this shell: test that before installing anything.
 docker image inspect python:3.11-slim >/dev/null 2>&1 || docker pull -q python:3.11-slim >/dev/null ||
-  die "Docker cannot pull images (daemon proxy? see: systemctl show docker -p Environment)"
+  die "Docker cannot pull images (daemon proxy? check: docker info | grep -i proxy)"
 ok "prerequisites"
 
 # --- 2. Ask (only what is not already on disk) --------------------------------
