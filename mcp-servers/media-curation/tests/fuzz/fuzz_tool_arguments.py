@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 4: the media-curation MCP tool arguments (threat model AV7, AV15).
 
 Input: byte 0 selects the tool (start_curation, get_curation_job, cancel_curation_job,

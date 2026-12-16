@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """retrieve.py's evidence-resolution SQL was written against a transcript_segment source_type before
 anything ever wrote a row of that kind. This exercises the real bridge against real Postgres: a
 transcript_segment chunk written through the actual fuse/ingest pipeline, then resolved through

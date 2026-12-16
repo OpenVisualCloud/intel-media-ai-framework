@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Control-flow claims about the shared graph runner, provable without the media runtime.
 
 What is tested here is `GraphRunner`'s own sequencing — that cleanup happens on a path where the

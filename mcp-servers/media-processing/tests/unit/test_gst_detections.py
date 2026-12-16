@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What `detect_objects`' adapter tells `gvadetect`, for the two properties it must sometimes omit.
 
 Both are the same trap seen twice: **more configuration is the defect**. A network declaring its own

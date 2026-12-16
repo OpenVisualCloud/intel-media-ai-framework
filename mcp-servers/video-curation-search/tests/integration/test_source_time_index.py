@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """fusion_chunk_source_time_idx replaces a plain GIST on time_span alone with a composite
 (source_id, time_span) GIST, since every real time_span overlap query in retrieve.py also filters
 by source_id. Confirms the extension and index exist and that the composite predicate they serve

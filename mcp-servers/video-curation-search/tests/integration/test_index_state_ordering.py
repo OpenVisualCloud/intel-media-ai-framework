@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Index state coverage must be computed numerically, not lexicographically on chunk_key.
 
 chunk_key is a string derived from source_pts_ns, and string ordering breaks at magnitude boundaries:

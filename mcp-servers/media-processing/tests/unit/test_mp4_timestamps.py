@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`normalise_mp4_timestamps` on a real muxed file.
 
 `mp4mux` stamps the wall clock into every `mvhd`, `tkhd` and `mdhd` it writes, so two clips of the

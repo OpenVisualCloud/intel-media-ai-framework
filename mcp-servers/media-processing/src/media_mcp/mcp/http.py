@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Serve the media tools over Streamable HTTP, on the requirements the SDK does not cover itself.
 
 **Most of this transport is configuration, and that is a measured result rather than an assumption.**

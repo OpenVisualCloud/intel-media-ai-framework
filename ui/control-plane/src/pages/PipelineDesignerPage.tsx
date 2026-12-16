@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { AsyncSection } from "../components/AsyncSection";
 import { DefinitionList } from "../components/DefinitionList";
 import { ExternalLinkButton } from "../components/ExternalLinkButton";

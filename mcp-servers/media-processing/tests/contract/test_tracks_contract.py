@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `track_objects` contract: what one call may return, and that every bound on it is enforced.
 
 The bounds exist for the 1 MiB serialized-JSON response ceiling, which nothing between a reply and a

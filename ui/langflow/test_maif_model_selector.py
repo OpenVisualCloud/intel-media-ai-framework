@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Bind logic of maif_model_selector. Run with `cd ui/langflow && uv run pytest -q`."""
 
 import asyncio

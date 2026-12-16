@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The things around the tools: the connection pool, the probe route the deployment's readiness
 check calls, and the records the read tools leave behind.
 

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """One small call per hosted model at startup, so the first real call already has a measured deadline.
 
 Without a measurement a call gets the deadline ceiling (`media_mcp.inference.speed`). Measuring once at startup

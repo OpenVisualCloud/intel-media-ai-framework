@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `caption_image` service: one description per published frame, and the only `partial` here.
 
 **Everything that can refuse an image runs before any of it leaves the process**, in this order: the

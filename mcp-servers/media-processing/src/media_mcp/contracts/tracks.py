@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `track_objects` contract: people followed through one bounded range of one video.
 
 A track result is per-track columnar samples, appearance evidence and a colour summary per tracklet,

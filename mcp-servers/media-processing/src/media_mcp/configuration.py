@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The server's configuration boundary: environment in, validated values out.
 
 Everything a deployed server needs that a caller may never supply — the workspace it serves, the

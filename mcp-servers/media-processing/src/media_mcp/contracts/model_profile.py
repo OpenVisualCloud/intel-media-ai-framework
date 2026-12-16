@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The optional `options.model_profile` both hosted-model tools take, defined once.
 
 A caller chooses one of the models the operator configured by the name the operator gave it. The pattern is

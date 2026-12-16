@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The one boundary between an index row and what a calling model reads.
 
 Every read tool projects its rows through this module, so what reaches a caller is decided in one

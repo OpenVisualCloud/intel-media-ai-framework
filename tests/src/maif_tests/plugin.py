@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """pytest plugin for MAIF scenarios: fixtures, markers, cleanup, and logs on failure.
 
 A scenario declares what it needs by requesting fixtures. A fixture whose service is down or not

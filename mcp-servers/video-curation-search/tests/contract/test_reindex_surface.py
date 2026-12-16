@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """reindex advertises one re-embedding pass onto the deployment's own vector namespace.
 
 Its arguments name the tenant, the caller's job and how much work one call may do, and nothing that

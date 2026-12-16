@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The agent: one measured turn per question through Langflow, its answer time and its split (LLM, MCP tools,
 Langflow) from vLLM's histograms and Langflow's spans, and the answer rules. Run one with
 ``pytest "scenarios/bench/test_90_ask.py::test_ask[T2.1]"``."""

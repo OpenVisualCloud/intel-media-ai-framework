@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """From analysed frames to a `track_objects` reply: association, normalization, rounding, and bounds.
 
 Pure, so every decision the reply depends on is proved in the unit and protocol layers: which detections

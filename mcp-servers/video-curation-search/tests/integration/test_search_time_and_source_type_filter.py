@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """search had no temporal predicate and no source_type filter at all - fusion_chunk.time_span
 carried a GiST index (`fusion_chunk_source_time_idx`) that no query in search.py ever used.
 Needs a real Postgres: the GiST `&&` overlap operator's actual behavior against a real time_span

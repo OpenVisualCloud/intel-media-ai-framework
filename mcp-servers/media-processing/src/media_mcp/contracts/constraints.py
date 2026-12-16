@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared field constraints that must hold identically on both sides of a boundary.
 
 A constraint lives here when the same rule has to bind an assumed external contract *and* the

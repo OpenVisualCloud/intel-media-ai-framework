@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The configured runtime bounds are the ones a client meets, through the real composition root.
 
 `MEDIA_MCP_MEDIA_CAPACITY` decides how many media operations run at once, and the idempotency

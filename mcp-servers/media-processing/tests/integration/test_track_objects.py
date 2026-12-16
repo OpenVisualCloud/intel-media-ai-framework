@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`track_objects` against real CPU inference and real decoding, in the pinned container.
 
 **No committed fixture shows a person**: this repository commits synthetic or consented media only,

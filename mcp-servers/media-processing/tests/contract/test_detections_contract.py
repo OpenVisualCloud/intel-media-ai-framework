@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Model-level rules of the detection contract, provable without a server or a pipeline.
 
 The retiring `extract_visual_entities` had a contract test and `detect_objects` inherited its shapes

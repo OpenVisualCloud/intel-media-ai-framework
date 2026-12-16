@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { runtimeConfig } from "../config/runtimeConfig";
 import { createMockProviders } from "../providers/mock/createMockProviders";
 import { createHttpProviders } from "../providers/http/createHttpProviders";

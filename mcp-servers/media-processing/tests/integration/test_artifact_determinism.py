@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A tool that declares `reproducibility="deterministic"` must publish the same bytes from any process.
 
 Artifact identifiers are derived from the request, and the store refuses different bytes under an

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Where the bigger models live, and which of them a caller may choose for each capability.
 
 The gateway, its key and the models it serves are operator configuration, never tool arguments. A caller

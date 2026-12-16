@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which host user a container this repository starts writes as, and how that is decided.
 
 One rule, two callers: the export and describe phases in `containers`, and `make serve-http`, which

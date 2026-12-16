@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Fails when a generated dependency file no longer matches the file it is generated from.
 
 A dependency changed in one place must not ship while the file that is actually installed still pins the old

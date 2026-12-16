@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The shared idempotency, capacity, and replay protocol every artifact-producing tool inherits.
 
 `run_idempotent_operation` is the one place that decides which outcomes are recorded against a

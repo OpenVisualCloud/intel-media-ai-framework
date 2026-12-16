@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How a model-profile failure becomes a typed result.
 
 **This file exists because a defect got past review.** `OperationFailure.inference_stage` reads `.code`

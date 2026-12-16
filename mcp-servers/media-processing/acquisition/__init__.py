@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Acquire, fingerprint, admit, and propose the model profiles in `models/recipes/`.
 
 Beside `publication/` rather than inside it, and outside `src/` on purpose. `publication/` publishes

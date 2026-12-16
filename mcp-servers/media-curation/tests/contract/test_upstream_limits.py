@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every bound restated in curation/limits.py, held to the constant it mirrors on either server."""
 
 import ast

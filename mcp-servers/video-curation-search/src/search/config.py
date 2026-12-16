@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Non-secret settings load from config.yaml (baked into the image next to this file; a deployment
 can mount its own config.yaml over the SAME path to override it without a rebuild).
 An environment variable of the same name always wins over config.yaml, for local overrides.

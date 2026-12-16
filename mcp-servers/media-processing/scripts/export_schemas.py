@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Regenerate everything this repository publishes about its own contracts and tools.
 
 Two artifacts, one command, because they answer the same question at different depths:

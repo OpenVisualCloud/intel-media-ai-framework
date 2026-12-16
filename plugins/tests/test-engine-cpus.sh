@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Tests for engine-cpus.sh: the per-engine CPU sets derived from a recorded or a synthetic CPU topology.
 #
 # The recorded host: 2 sockets, 2 NUMA nodes, 128 cores, 256 threads (`lscpu -p=CPU,CORE,SOCKET,NODE`). Each case runs under every awk found (gawk, mawk,

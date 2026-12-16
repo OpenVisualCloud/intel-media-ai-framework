@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState, type FormEvent } from "react";
 import { FLOW_ID, getFlowId, setFlowId } from "../api/flow";
 

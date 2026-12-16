@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Randomized batches against the rules a caption batch must keep, whatever the timing.
 
 Each case is a batch of frames whose replies are scripted at random: fast or slow answers, answers that never

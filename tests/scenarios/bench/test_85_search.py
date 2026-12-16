@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Search, end to end, one query at a time: the 12 probes (top 5 against gold) and their latency."""
 
 from __future__ import annotations

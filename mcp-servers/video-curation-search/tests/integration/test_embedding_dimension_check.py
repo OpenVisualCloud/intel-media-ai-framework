@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Needs a real Postgres: the exact shape format_type(atttypid, atttypmod) returns for a pgvector
 column is not something a fake cursor can exercise.
 """

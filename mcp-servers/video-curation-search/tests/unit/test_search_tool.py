@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The search tool's own job, separate from retrieval and reranking (test_ranking.py covers those):
 sequence the query's four phases, project storage rows into the advertised wire shape, record the
 query in the trace, and stay inside its budget.

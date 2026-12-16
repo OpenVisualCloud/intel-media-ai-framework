@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`caption_image`'s service behaviour, over a faked HTTP transport and real published frames.
 
 **The transport is faked, never the client.** Request construction, reply validation and failure

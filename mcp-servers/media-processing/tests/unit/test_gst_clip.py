@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`clip_video`'s pure decisions, proved with no media at all.
 
 `ClipSourceSurvey` decides *where a remux may open* — the latest codec access point at or before the

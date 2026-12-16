@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The bench media: fetched on first use (HTTP Range resume), pinned by sha256 in media.lock, staged where
 media-processing reads it, and probed (duration).
 

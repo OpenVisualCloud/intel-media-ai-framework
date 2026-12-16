@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Guards against the sparse leg's conjunctive gate rejecting prose: contracts.py's own advertised
 query style ("a player in a white jersey releases a jump shot") becomes a six-lexeme AND under
 websearch_to_tsquery, and a real caption almost never contains every one of those words verbatim,

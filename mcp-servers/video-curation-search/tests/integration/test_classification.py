@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Classification against the real schema and the real handlers.
 
 Every asset carries exactly one of the four upstream labels, and each of its moments carries a copy the

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a published artifact remembers about where it came from.
 
 The store writes one of these beside every artifact, inside the same transaction as the bytes. It

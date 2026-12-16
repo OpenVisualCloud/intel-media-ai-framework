@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Reading the pose and re-ID tensors off one region of `gvametaconvert` JSON.
 
 The payloads here are synthetic numbers in the shape measured in the pinned image on 2026-10-12

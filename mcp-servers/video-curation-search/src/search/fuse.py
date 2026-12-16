@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Fuse one index_chunk bundle into one moment descriptor.
 
 A bundle is validated against its variant in contracts.py first (a frame, an event or a transcript

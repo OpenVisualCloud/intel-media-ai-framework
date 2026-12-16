@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """video-curation-search's fuzz harnesses: each replays its committed seeds once (the default), or fuzzes for
 ``--fuzz-seconds`` and fails on every finding not listed as known here. See mcp-servers/fuzzing/README.md."""
 

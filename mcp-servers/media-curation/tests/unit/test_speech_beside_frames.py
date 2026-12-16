@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The speech runs beside the frame windows: extract_audio first, then transcription and its indexing
 on one side and the windows, one at a time, on the other."""
 

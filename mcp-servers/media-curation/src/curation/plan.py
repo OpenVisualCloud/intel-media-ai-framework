@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a curation job derives from a video, and the named presets a caller can ask for instead.
 
 A plan is a closed model: an unknown field is refused, so a misspelled step is an error rather than a

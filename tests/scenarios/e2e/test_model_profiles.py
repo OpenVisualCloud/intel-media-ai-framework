@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Choosing the speech and vision model per call, against the installed models.
 
 Every scenario reads what the stack offers from `media://inference/profiles` and checks it against

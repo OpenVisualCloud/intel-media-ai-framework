@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The worker CPU slices of the Florence-2 server.
 
 Standard library only: python3 -I -m unittest discover -s plugins/florence2/tests -t plugins/florence2

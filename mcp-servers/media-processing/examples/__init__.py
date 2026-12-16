@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Worked examples of the extension points this repository's tools expose.
 
 An example package depends on `media_mcp` and never the reverse, exactly as a demonstration package

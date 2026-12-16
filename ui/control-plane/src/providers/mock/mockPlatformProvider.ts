@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { shownOnPlatform } from "../../config/platformVisibility";
 import { mockIntegrations } from "../../mocks/integrations";
 import { mockReadiness } from "../../mocks/readiness";

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Fusion of one validated bundle into one moment descriptor.
 
 Every bundle here is built from the upstream media-processing models (media_payloads.py), so a case

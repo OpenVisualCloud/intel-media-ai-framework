@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The decisions `run_frame_ocr` makes before and around its pipelines, on a bare host."""
 
 # `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a

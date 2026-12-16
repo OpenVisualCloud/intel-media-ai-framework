@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which rows reindex selects, and how runs are scoped.
 
 A vector is comparable only with others in its vector namespace (model@revision@dim), and search

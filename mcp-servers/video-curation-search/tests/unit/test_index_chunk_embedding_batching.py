@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """index_chunk must not await one embedding call per bundle, serially: an asset sampled at 1 fps for
 ten minutes would cost 600 sequential gateway round trips inside one MCP call. This asserts the real
 embeddings.generate_embeddings_batched path is called a bounded number of times regardless of how

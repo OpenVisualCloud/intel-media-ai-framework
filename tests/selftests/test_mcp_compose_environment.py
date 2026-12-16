@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Each MCP service in mcp-servers/docker-compose.yaml passes every setting its server reads.
 
 The services name their environment (no env_file), so a secret meant for one server never reaches another. The cost

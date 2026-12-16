@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState } from "react";
 import { formatTimestamp } from "../format";
 import type { SearchResult } from "../types/demo";

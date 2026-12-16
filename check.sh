@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Runs the repository's pre-commit checks without committing, installing everything they need on first use.
 #
 # The checks and their tools are declared in .pre-commit-config.yaml and configured in .github/linters/. The

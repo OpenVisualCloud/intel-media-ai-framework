@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """create_text_embedding exists so a vector is inspectable when a search result is surprising, which
 only helps if the answer says which model produced it and whether the text survived intact: a vector
 alone reveals neither, and a silently truncated one describes the opening of what was passed.

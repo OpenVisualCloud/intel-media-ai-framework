@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The grey pre-pad canvas a region is read through, and the side table that maps a read back.
 
 **Why grey.** PaddleOCR recognisers normalise a pixel as `(p / 255 - 0.5) / 0.5` and pad with the

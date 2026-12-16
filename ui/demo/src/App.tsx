@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchFrames } from "./api/frames";
 import { runLangFlowStream } from "./api/langflow";

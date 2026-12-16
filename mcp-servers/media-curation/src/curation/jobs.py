@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The job table: creating, claiming, progressing and finishing curation jobs.
 
 Every write a worker makes is conditioned on it still holding the job's lease, so a worker that

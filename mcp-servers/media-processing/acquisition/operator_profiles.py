@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Describe an operator's own model and write the operator profile document the server installs.
 
 The operator tier exists so a deployment can swap a tool's model without a commit or an image rebuild:

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which decoded frames `track_objects` analyses: inside the range, and no denser than 30 a second."""
 
 # `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a

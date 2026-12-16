@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every GObject namespace an adapter imports is one `initialize_gst` loads under its lock.
 
 The lock only protects a namespace it loads itself. A namespace it does not list is first imported on

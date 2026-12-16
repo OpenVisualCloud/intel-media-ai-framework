@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The DL Streamer adapter for `run_frame_ocr`: a decode graph, then a recognition graph, in sequence.
 
 **Two graphs, because the canvas has to exist before inference.** The recogniser must see each region

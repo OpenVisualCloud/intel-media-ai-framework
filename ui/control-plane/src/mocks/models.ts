@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { GatewaySummary, McpSummary, ModelSummary } from "../types/model";
 
 /** Editable development baseline. Only mock providers may import this file. */

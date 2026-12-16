@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The shared key-unit seek's abnormal paths on a B-frame source, each followed by a healthy run.
 
 `GraphRunner` aims a key-unit seek `KEY_UNIT_SEEK_LEAD_NS` before the instant an operation needs, gates

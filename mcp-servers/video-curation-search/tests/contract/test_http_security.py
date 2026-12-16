@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The HTTP surface's two disclosure guards: the Host/Origin check against DNS rebinding, and masked error
 details. Both run in-process, without a database."""
 

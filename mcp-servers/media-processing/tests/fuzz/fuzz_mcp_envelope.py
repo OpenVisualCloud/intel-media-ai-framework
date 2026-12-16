@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 3a: the protocol-version guard's view of a request body, in `media_mcp.mcp.http`.
 
 `carries_modern_envelope` and `request_id` run on every POST to `/mcp` that lacks the protocol

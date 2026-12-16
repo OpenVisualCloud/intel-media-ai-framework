@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The committed local model profiles, as package data.
 
 Every `*.json` here is a `ModelProfile` document and every file under `model-proc/` is a vendored

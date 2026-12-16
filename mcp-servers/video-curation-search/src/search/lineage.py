@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Upstream caption-model lineage, and the sha256 normalization it shares with ingest."""
 
 import re

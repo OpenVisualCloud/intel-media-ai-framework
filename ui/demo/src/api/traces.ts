@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { AgentStep, ExecutionReport, ExecutionSpan, ExecutionSpanStatus, ExecutionSpanType } from "../types/demo";
 
 /**

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """stack.Relays: an engine on internal networks only is reached through a loopback relay for the run."""
 
 from __future__ import annotations

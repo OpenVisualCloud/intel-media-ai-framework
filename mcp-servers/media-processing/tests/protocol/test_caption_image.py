@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`caption_image` end to end, over a faked HTTP transport and real published frames.
 
 **The transport is what is faked, never the client.** What this file establishes is that the tool is

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Indexing a moment again replaces it, against the real schema.
 
 Each test drives the real index_chunk handler so the per-bundle transaction, the moment upsert, and

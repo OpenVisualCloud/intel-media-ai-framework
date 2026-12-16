@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """MCP result parsing, Langflow login, the demo UI stream, Docker logs, and redaction."""
 
 from __future__ import annotations

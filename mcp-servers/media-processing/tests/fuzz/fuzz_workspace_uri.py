@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 1: `parse_workspace_uri`, the one parser both workspace roots share.
 
 The input is the URI's UTF-8 bytes (invalid sequences replaced). It is parsed against both roots.

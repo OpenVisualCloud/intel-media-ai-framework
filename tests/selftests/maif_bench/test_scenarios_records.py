@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The curate, search and ask scenarios' records on the fakes: which clip id they look for, and what they save."""
 
 from __future__ import annotations

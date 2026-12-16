@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The vision engine: seconds per image on 8 nonce images, then the caption checklist's 30 frames, one request
 each (caption accuracy)."""
 

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The frozen media operating envelope, checked in one place for every operation.
 
 `docs/using/contract-semantics.md#media-operating-envelope` freezes these bounds, and they are a

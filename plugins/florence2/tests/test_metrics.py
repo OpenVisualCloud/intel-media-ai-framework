@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The /metrics text: vLLM's names and labels, and the request account it closes.
 
 Standard library only (the server's own dependencies are not needed):

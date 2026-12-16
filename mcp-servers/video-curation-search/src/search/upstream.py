@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The media-processing result shapes index_chunk consumes, restated for validation and for the
 advertised bundle schema.
 

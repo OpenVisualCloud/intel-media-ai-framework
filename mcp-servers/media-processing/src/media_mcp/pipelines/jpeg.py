@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The server's one JPEG encoder, so every JPEG it publishes is a function of its pixels alone.
 
 **Not `jpegenc`.** That element hands libjpeg the frame's own rows (`raw_data_in`), and libjpeg codes

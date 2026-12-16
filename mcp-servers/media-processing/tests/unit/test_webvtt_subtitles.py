@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The WebVTT sidecar, decided as a pure function over an already-mapped transcript.
 
 No I/O appears here on purpose. Rendering cues is a formatting decision — precision, escaping, cue

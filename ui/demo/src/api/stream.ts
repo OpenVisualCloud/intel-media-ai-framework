@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * Reads a newline-delimited JSON stream and yields each parsed record.
  * LangFlow's streaming run endpoint emits one JSON object per line rather

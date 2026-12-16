@@ -1,0 +1,6 @@
+# Commits that only reformat or lint-clean code, skipped by `git blame` so each line keeps its real author.
+# GitHub reads this file automatically; locally run: git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Keep the full hashes as they are on main: merge pull requests that add a hash here with "Rebase and merge".
+
+# style: bring the Python sources to the lint gate
+f02db2f0cc95afe06cbf6c408182ed42d9b1cb79

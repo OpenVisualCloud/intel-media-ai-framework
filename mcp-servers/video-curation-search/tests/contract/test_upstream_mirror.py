@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """search/upstream.py restates the media-processing models index_chunk consumes; these tests hold
 every restated field to the current upstream model, so a change on that side fails here instead of
 drifting silently.

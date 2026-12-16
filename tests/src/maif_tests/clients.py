@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Clients for the stack's MCP servers, Langflow, the demo UI, and Docker container logs.
 
 Every HTTP client sets ``trust_env=False`` so proxy variables never reroute calls to 127.0.0.1. No secret is

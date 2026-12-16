@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Multi-stage build: compile deps in a full image, run in a slim non-root image.
 FROM python:3.12-slim AS builder
 

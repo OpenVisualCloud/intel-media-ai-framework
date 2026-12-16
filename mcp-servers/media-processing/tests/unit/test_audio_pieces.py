@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The one piece of arithmetic a published audio set rests on, held to the geometry it must satisfy.
 
 `audio_piece_spans` is shared by the service, which stages one output per span it returns, and by the

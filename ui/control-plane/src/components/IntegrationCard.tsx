@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { Link } from "react-router-dom";
 import type { IntegrationCardModel } from "../types/integration";
 import { ExternalLinkButton } from "./ExternalLinkButton";

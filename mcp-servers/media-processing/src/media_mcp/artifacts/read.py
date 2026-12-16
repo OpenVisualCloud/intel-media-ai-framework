@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Reading back an artifact this server published earlier.
 
 The first place in this repository where a caller-supplied identifier reaches a filesystem lookup, so

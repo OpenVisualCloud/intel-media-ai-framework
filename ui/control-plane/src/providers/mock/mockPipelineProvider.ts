@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { shownOnPlatform } from "../../config/platformVisibility";
 import { mockDesigners, mockPipelineRegistryPlaceholder } from "../../mocks/pipelines";
 import type { PipelineService } from "../../services/serviceContracts";

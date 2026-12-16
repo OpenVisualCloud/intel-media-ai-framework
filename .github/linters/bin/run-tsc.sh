@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Type-checks the TypeScript projects that own the given files: for each, `tsc -b` with the project's own
 # TypeScript and type packages, run from its node_modules. A project is the nearest directory holding both
 # package.json and tsconfig.json; files outside every project are skipped, since tsc has no configuration to

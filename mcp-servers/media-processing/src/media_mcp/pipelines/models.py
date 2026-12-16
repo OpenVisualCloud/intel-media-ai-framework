@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The local model profile contract, its committed documents, and their resolution.
 
 A profile document is a **contract this code enforces**, not deployment configuration, so the

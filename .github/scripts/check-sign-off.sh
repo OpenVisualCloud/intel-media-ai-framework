@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Fail when a commit in <base>..<head> lacks a Signed-off-by trailer naming its own author.
 #
 # The Developer Certificate of Origin (https://developercertificate.org/) is certified by whoever

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=too-many-lines  # one adapter, and the scripted toolkit its cases share
 """What the multi-piece audio adapter decides, provable without the media runtime.
 

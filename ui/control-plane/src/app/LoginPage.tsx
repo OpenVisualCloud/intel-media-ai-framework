@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState, type FormEvent } from "react";
 import { Lock, LogIn, User } from "lucide-react";
 

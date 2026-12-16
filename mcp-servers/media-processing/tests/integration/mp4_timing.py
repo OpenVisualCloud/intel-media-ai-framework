@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Change when one audio packet of a committed MP4 is presented, without touching a single media byte.
 
 **Why a byte edit rather than a generated file.** The timing faults real downloads carry are made by

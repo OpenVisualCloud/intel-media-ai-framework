@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Synthetic media fixtures from the checkout, and staging them into media-processing's workspace.
 
 The fixtures are media-processing's own test media: each ``<name>.mp4`` has a ``<name>.json`` manifest

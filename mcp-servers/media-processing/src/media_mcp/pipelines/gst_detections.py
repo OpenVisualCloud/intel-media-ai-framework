@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The DL Streamer adapter for `detect_objects`: one detector over one published still.
 
 Two graphs, and neither opens a container. A JPEG this server published has exactly one stream, known

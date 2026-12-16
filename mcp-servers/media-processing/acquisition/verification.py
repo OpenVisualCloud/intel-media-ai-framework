@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Offline verification: one file, one vendored model-proc, and the whole installed cache.
 
 Nothing here may reach the network. This is the separate mode with no fallback that the model-supply

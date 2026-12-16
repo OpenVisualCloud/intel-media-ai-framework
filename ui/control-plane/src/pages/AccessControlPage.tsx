@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { ComingSoon } from "../components/ComingSoon";
 import { PageHeader } from "../components/PageHeader";
 

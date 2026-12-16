@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Intel Media AI Framework Demo UI image.
 #
 # Serves the built UI and the demo's server routes (vite-demo-server.ts) with

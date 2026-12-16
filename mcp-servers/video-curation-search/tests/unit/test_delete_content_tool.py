@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """delete_content's handler: what it passes down, what it reports, and what a failed deletion leaves.
 
 The storage step is replaced or given a fake connection here; what the SQL removes is verified against

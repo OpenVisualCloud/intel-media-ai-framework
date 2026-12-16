@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `fetch_then_derive` engine: fetch hash-pinned inputs, then build the network from them offline.
 
 For a model whose publisher ships something other than the IR a profile needs — PaddlePaddle's

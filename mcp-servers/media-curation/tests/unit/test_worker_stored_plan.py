@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A stored plan the current limits refuse fails its job once, instead of failing every claim."""
 
 from typing import cast

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How classification is advertised: the four upstream labels, required at index time, and a read
 filter a caller can only narrow to labels that exist. A label outside the vocabulary is a validation
 error at the schema rather than a silently empty result."""

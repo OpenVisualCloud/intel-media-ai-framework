@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a committed profile looks like in one cache, and how to name a cache that disagrees.
 
 Both the admission phase and the offline verification mode need this, because the cache is where the

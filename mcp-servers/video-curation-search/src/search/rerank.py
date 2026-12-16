@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Cross-encoder reranking of retrieved candidates, via a reranker model served by the gateway.
 
 Called only by search.py, which reranks every query's candidate pool before truncating it to the

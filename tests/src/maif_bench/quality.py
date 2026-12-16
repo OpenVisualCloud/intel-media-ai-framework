@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Quality measures (the A/B gates) against v1's gold data (``data/*.yaml``): answer rules, the think rule,
 caption checklist, WER (jiwer), index coverage and search probes. Pure functions; ``quality_metrics`` turns
 the run's records into ``Metric`` values."""

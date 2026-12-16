@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState } from "react";
 import { formatFileSize, formatTimestamp } from "../format";
 import { uploadVideo, type VideoInfo } from "../api/video";

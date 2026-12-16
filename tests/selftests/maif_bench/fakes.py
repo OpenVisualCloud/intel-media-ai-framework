@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Bench-owned fakes for the self-tests: a fake ``perf`` program and a fake run for the block protocol.
 
 The fake perf speaks perf stat's control protocol (``--control fifo:ctl,ack``: ping, enable, disable answered

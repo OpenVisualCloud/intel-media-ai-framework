@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`run_frame_ocr` against the real recogniser, in the pinned container.
 
 The committed `text-recognition-v1` profile reads through the real decode graph, the grey canvas, and

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The Compose stack is the deployment: it applies the schema through its own one-shot container
 before the server starts, and every container in it runs least privileged.
 

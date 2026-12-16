@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 3b: the HTTP transport's DNS-rebinding defence and body handling, in `media_mcp.mcp.http`.
 
 The whole ASGI app (`http_app`: `ProtocolVersionGuard` over the SDK's Streamable HTTP app, plus the

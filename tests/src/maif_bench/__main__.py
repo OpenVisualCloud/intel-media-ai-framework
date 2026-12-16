@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """``python -m maif_bench report RUN [RUN2] [--out FILE]``: render a run folder, or compare two (2: unreadable)."""
 
 from __future__ import annotations

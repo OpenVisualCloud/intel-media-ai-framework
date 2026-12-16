@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """wire.py is the one place a storage row becomes something a calling model reads, so it is the one
 place to assert what does and does not cross that boundary.
 

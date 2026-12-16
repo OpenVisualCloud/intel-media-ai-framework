@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Acquisition, fingerprint, and propose-never-overwrite, for the `acquisition/` package.
 
 The load-bearing claim here is an **ordering** one: a candidate export is compared with the committed

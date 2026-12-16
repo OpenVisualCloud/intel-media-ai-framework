@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The DL Streamer adapter for `detect_video_events`: dense analysis, and one captured frame.
 
 Two graphs, one profile. The analysis graph decodes the requested range at the profile's analysis

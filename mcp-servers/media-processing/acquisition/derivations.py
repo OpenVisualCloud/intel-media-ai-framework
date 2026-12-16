@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The companion file a network needs beside it in the cache, derived rather than admitted.
 
 Derived because the export's own copy is not reproducible: it records a build timestamp and the

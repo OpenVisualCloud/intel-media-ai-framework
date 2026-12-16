@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The benchmark session: one run folder per pytest session (maif_bench.open_run), refused with exit 4 when the
 host cannot be measured. Run the files in name order; each test is one measured block."""
 

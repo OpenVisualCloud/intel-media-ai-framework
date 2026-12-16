@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """An asyncio loop whose clock is virtual, so a test's timing cannot depend on how fast the host runs.
 
 Every anyio deadline on the asyncio backend reads `loop.time()` and schedules with `loop.call_at`.

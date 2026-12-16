@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The image and the test environment install exactly the dependency tree recorded in uv.lock.
 
 pyproject.toml holds the ranges; uv.lock resolves them, indirect dependencies included; and the two

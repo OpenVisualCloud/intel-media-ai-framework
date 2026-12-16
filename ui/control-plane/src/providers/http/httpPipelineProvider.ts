@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { PipelineService } from "../../services/serviceContracts";
 import type { DesignerIntegration, PipelineRegistryPlaceholder } from "../../types/pipeline";
 import { getClusterSnapshot } from "./clusterSnapshot";

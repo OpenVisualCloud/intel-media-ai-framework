@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The workspace handle, and the inventory of sources a caller may address inside it.
 
 The inventory is half of this repository's own source contract. A media tool takes a controlled URI

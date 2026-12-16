@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The tracker `track_objects` runs per analysed frame: a pure port of the PoC's T2 tracker.
 
 Every case is synthetic and committed, and needs nothing.

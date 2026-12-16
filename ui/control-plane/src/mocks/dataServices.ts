@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { DataAdminIntegration, DataServiceSummary } from "../types/dataService";
 
 /** Editable development baseline. Only mock providers may import this file. */

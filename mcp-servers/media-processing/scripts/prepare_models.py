@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Command-line front for `acquisition/`: prepare the model profiles, or verify what is installed.
 
 Two modes with **opposite network postures**, which is why they are two branches here and share

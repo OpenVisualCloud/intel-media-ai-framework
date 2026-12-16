@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """One graph skeleton for the operations that decode a stream out of a container.
 
 The adapters here were each carrying their own copy of the same sequence: declare elements and

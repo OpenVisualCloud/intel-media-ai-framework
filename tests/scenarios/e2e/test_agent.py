@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Ask the Langflow agent, through the demo UI, to index a staged video."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
 # generator cannot pass as empty, and pytest prints the unexpected entries on failure.
 # pylint: disable=use-implicit-booleaness-not-comparison

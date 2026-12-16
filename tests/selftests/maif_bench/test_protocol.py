@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """measure.py: the block protocol's step order, the finally path, perf lost, quiet at both edges, and what the
 body reports (requests per finished_reason, busy intervals, units, m.fail)."""
 

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A moment's overlapping speech is evidence built from other rows. Resolving a moment the caller may
 see must not pull in speech the caller may not see. Within one tenant the asset's single
 classification covers its speech too, which the schema enforces; across tenants that share a source,

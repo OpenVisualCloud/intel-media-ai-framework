@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """maif_bench.media offline: the lock, resumable download, mirror, fresh cut, subtitles, duration, staging."""
 
 from __future__ import annotations

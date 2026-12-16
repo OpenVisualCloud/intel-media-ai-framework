@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The read path against a real database: what search and retrieve_evidence report about each moment,
 what get_index_state reports by asset and by job, and the records every read leaves behind.
 

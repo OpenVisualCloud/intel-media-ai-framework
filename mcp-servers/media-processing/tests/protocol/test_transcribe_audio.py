@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`transcribe_audio` end to end, over a faked HTTP transport and a real artifact store.
 
 **The transport is what is faked, never the client.** The client's request construction, reply

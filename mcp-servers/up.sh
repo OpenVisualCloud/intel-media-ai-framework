@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Bring the MCP servers up on Docker Compose: PostgreSQL with pgvector, video-curation-search,
 # media-processing and media-curation. A convenience over plain `docker compose up -d --wait`, which it wraps with the
 # one-time host preparation and a generated .env. Safe to re-run.

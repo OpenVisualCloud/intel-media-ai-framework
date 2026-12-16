@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How fast each hosted model has been on this machine, and the deadline that follows from it.
 
 A fixed deadline is right on one machine and wrong on the next: the same model can be ten times slower on a

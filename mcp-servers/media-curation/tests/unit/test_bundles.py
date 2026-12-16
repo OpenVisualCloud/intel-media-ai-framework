@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 from curation import bundles
 from tests.fakes import SECOND, FakeMedia, media_error, source_identity
 

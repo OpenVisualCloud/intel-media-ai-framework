@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Minimal stub for Atheris, which the MCP servers' fuzz group installs: typed enough for pyright to check
 # mcp-servers/fuzzing/fuzzlib.py and the harnesses in mcp-servers/<server>/tests/fuzz/, as Atheris ships no types.
 from collections.abc import Callable, Sequence

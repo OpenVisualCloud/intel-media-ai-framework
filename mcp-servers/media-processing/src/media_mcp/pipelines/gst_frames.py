@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The GStreamer adapter for `sample_frames`: decode a bounded range, keep the selected frames.
 
 The graph, the properties, and what to do with each decoded frame live here. The build, start,

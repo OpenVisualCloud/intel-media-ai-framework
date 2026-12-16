@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The example analysis profile against real CPU inference, in the pinned container.
 
 **This is the gate the fast suite cannot be.** An analysis profile can be wired perfectly, pass every

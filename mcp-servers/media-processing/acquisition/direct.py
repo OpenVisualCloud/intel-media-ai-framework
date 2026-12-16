@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `direct` engine: fetch a committed document's files from their allowlisted origins.
 
 It is the only engine that can carry a `content_hash` pin — an allowlisted origin checked at every

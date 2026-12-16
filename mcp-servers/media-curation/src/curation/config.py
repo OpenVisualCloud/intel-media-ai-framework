@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Settings for the curation server.
 
 Non-secret settings load from config.yaml next to this file, and an environment variable of the same

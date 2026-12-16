@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The per-role inference thread setting against the pinned `gvadetect`, in the container.
 
 The unit layer proves what the adapter *asks for*; only the element can say whether it accepts it, and

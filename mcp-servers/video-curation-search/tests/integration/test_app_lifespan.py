@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The web application's lifespan against a real pool and a real Postgres: connections are
 available to a handler while the application is up, and gone once it has stopped."""
 

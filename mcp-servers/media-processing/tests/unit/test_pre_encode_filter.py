@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`sample_frames`' pre-encode filter in interval mode, driven with fake pad-probe infos on a bare host.
 
 The filter drops, on the streaming thread, the decoded frames no target needs before they are scaled

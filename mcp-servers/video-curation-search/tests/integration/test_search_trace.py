@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What search records in search_trace, against the real schema: each returned moment by its
 (content_id, chunk_id) pair with its scores and classification, how many candidates each phase
 produced, the models behind the query, the access-policy decision, and whether an asset search that

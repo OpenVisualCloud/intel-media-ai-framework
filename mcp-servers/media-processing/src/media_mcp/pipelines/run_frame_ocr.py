@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `run_frame_ocr` service: read caller-named regions of one video at caller-named instants.
 
 The order of its side effects is the contract. The profile is looked up in the installed set before

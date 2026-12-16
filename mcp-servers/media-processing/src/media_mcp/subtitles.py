@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Rendering an already-mapped transcript as a WebVTT sidecar.
 
 A sibling of `transcripts.py` for the same reason that module exists: the decision is pure, so it

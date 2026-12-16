@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Test doubles for the two things outside this process: Postgres and the LiteLLM gateway.
 
 Both are replaced rather than reached, so these tests need no database and no network. That is not

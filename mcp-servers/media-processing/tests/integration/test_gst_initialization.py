@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A fresh server process whose first media calls overlap: every one of them must succeed.
 
 Loading the GObject bindings and initializing GStreamer happen once per process, so the failures this

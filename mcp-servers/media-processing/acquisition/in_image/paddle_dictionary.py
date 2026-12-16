@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Read `PostProcess.character_dict` from a PaddleOCR `inference.yml`, without PyYAML.
 
 Runs inside the pinned image, which has no PyYAML, and on the host, where the unit layer proves it.

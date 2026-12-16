@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The schemas this repository publishes so a caller can read what its tools return.
 
 One family lives here: the contract shapes this repository owns and defines. There is no family of

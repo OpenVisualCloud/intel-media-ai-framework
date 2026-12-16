@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 /**
  * Shown when the runtime configuration cannot be loaded or is invalid.
  * Must not import anything that reads `runtimeConfig`.

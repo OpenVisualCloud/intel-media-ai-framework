@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Verified file access: contained-path policy and streamed SHA-256.
 
 Path policy is one rule with three parts — fully resolve the path, assert it stays inside the

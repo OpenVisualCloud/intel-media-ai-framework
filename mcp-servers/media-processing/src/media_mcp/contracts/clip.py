@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=duplicate-code  # each published contract spells out its own metric fields, so its JSON schema stands alone
 from typing import Literal, Self
 

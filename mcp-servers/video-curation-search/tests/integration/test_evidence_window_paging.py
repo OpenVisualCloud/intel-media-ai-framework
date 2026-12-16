@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Window mode's paging has to hold against real Postgres, because the property it depends on is a
 property of the database's sort, not of the Python around it.
 

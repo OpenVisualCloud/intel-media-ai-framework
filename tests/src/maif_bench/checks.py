@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A block's validity from its record and its two readings (pure; report re-runs it on old runs).
 
 W1: another workload ran on the host. W2: an engine got requests the bench did not send. W4: the measured

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { splitThinkingContent } from "../thinking";
 import { staleFlowHint, withFlow } from "./flow";
 import { collectOutputs, getOutputLabels } from "./outputs";

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Tenant is part of every key, against the real schema.
 
 The same bytes indexed by two tenants are independent records at every level: asset, artifact,

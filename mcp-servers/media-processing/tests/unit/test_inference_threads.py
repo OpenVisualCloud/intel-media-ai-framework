@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a per-role inference thread count asks of a DL Streamer inference element.
 
 The setting is validated at the configuration boundary (`test_configuration.py`); this file pins the

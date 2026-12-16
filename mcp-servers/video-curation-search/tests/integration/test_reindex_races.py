@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What reindex does when other writers act on its rows while it is embedding them.
 
 The pass embeds with no connection checked out, so between claiming a row and writing its new vector,

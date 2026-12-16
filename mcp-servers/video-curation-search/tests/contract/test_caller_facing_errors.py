@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a caller reads when a call fails, and what is refused before any work starts.
 
 Two promises, both seen over the protocol as an agent sees them. A failure the server did not

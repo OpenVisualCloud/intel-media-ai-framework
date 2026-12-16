@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What `track_objects` measures on decoded pixels: a person's torso colour, and how the camera moved.
 
 Pure functions over numpy arrays and OpenCV, so the unit layer proves every number without a pipeline.

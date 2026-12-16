@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`make describe-model`: an operator's own model in, an operator profile document out.
 
 What these prove is that the document the command writes is one the server installs, under the

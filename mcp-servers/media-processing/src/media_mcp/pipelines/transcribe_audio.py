@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `transcribe_audio` service: speech in a published WAV, as text on the video's own timeline.
 
 The first tool here whose model runs somewhere else, and the orderings below are what that costs.

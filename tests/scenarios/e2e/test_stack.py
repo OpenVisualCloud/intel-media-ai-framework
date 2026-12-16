@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Stack health, MCP tool contracts, and media-processing's Origin/Host guards."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Caption observations must come back in reading order: the whole-chunk caption before region
 detail, and both in time order - not alphabetically by modality (entity_caption < scene_caption <
 vlm_caption), which puts region detail ahead of the caption it refines.

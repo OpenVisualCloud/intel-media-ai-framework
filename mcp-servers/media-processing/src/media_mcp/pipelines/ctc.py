@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Greedy CTC decoding of a text recogniser's raw output, with a digits mode.
 
 `run_frame_ocr` decodes the recogniser's tensor itself rather than reading a label off the element,

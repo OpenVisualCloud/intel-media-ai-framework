@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Build index_chunk bundles from media-processing results.
 
 search validates each bundle on its own and requires every result in it cut to the moment's own

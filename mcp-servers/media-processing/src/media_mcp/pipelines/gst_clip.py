@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The GStreamer adapter for `clip_video`: one source range, one playable MP4.
 
 Three graphs and two alignments, and the difference between the alignments is the whole cost model. A

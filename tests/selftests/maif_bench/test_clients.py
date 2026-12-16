@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """clients: the product calls whose result shape the benchmarks rely on."""
 
 from __future__ import annotations

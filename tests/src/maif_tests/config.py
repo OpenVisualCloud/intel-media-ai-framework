@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Where the stack under test is: service URLs, the media-processing workspace, and installer secrets.
 
 Every value comes from an explicit ``MAIF_*`` environment variable first, then from the ``.env`` files

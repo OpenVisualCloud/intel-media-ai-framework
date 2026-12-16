@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 5: what an accepted curation plan commits a job to (threat model AV8).
 
 Input: a JSON plan (UTF-8 bytes), resolved by `curation.plan.resolve` exactly as `start_curation`

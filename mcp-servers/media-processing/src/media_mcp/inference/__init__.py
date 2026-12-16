@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Access to the bigger models this repository calls but does not host.
 
 One endpoint, one client, one place where a provider's payload shape is allowed to exist. Every tool

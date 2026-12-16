@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which audio `transcribe_audio` will send, decided on bytes and nothing else.
 
 A pure policy decision, so it is proved here rather than through a tool call: the interesting part is

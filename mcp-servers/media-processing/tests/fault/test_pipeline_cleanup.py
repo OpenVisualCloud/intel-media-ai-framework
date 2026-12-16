@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 # `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
 # generator cannot pass as empty, and pytest prints the unexpected entries on failure.

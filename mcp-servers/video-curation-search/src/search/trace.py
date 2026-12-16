@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The records read tools leave behind (sql/schema.sql).
 
 search_trace records every search call: the raw query, a normalized spec of its parameters, how many

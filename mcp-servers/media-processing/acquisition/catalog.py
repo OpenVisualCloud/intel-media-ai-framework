@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The committed profile documents, as this package reads them.
 
 Read-only here by design: every phase compares against these documents and none of them writes one.

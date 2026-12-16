@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=too-many-lines  # every tool's registration, in one factory
 import json
 from collections.abc import Mapping

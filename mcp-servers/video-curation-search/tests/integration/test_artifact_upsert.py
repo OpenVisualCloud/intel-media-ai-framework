@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """artifact rows were insert-once (ON CONFLICT DO NOTHING): a re-run of sample_frames/
 detect_video_events with a moved or changed uri left the stale one in the database forever, since
 upstream frame_id/event_id (and so artifact_id) are deterministic across replays.

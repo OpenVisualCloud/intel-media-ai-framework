@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The Compose service's configuration, held to what the server actually reads.
 
 `mcp-servers/docker-compose.yaml` is the deployment, and the defects that cost the most in a deployment

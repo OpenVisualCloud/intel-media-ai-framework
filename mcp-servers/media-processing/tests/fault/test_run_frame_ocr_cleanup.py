@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Teardown claims about `run_frame_ocr`'s two graphs, against real media and the real recogniser.
 
 The operation runs a decode graph and then a recognition graph, so a fault in either leaves the other's

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { runtimeConfig } from "../../config/runtimeConfig";
 import type { DataPlatformService } from "../../services/serviceContracts";
 import type { DataAdminIntegration, DataServiceSummary } from "../../types/dataService";

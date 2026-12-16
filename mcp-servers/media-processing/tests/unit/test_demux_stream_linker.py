@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The demuxer link decision, proved without a demuxer.
 
 `requested_stream_absent` is what separates a `NO_*_STREAM` report from a `MEDIA_CORRUPT` one, and

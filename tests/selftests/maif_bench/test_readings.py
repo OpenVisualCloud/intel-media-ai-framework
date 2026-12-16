@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """readings.py, host.py and stack.py on a synthetic host: cgroup and NUMA parsing, the pid scan with ppid and
 reaped-child CPU, the stored harness set, compaction that keeps tree pids, daemon cgroups, the sampler, the host
 facts and checks, and the measured-container enumeration from a fake Docker."""

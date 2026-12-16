@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Numbers quoted in advertised text must equal the constants the code enforces.
 
 A tool description is read by a calling model that plans around what it says, so a figure left

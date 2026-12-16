@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

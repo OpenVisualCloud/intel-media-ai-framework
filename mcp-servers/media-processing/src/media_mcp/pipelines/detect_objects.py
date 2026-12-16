@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `detect_objects` service: local detection over frame artifacts this server published.
 
 Three orderings here are contractual rather than incidental.

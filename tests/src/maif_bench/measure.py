@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """``with measure(name, run, case=..., engines=...) as m:``: one measured block and its fixed protocol.
 
 1. quiet at the start; 2. perf started disabled, ready on ``ping``; 3. reading R0; 4. t0, enable; 5. the work;

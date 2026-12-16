@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """delete_content advertises a narrow, address-only surface and states what it removes.
 
 It is the one destructive tool, so its arguments name exactly one asset and an optional kind of moment

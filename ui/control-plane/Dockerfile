@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Intel Media AI Framework Control Plane image.
 #
 # Serves the built UI and the control plane's serving layer (/config.json,

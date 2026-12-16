@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What the example analysis profile decides, and what it refuses to be built from.
 
 The example exists to be copied, so these are the claims a copy must keep true. All of it is pure —

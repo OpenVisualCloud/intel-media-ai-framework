@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`example-cooccurrence`: the smallest complete analysis profile, over a model that already ships.
 
 Read [Installing an Analysis Profile](../../docs/using/analysis-profiles.md) alongside this package;

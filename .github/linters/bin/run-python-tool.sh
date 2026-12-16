@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Runs pylint or pyright on the given Python files, inside the lint environment of the uv project that owns
 # each file, so imports resolve against that project's locked dependencies (the projects pin different `mcp`
 # releases and cannot share one environment). Files outside every uv project use the tools environment.

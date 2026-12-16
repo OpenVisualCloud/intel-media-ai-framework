@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Scaffolding shared by the GStreamer adapters.
 
 Every helper here takes the toolkit handle (`gst`) as an ordinary parameter, so the native

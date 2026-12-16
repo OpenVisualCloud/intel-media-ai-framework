@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which failure the shared state wait reports when a pipeline never reaches its target.
 
 `gst_support.wait_for_state` is the one place that decides this for every demuxing adapter,

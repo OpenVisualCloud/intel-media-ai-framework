@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=too-many-lines  # one table of the profile contract's cases, kept in one module
 
 import hashlib

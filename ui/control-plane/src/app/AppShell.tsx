@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { NavLink, Outlet } from "react-router-dom";
 import { LogOut, RefreshCw } from "lucide-react";
 import { ROUTER_BASENAME, getDataSourceLabel, getPlatformProfileLabel, runtimeConfig } from "../config/runtimeConfig";

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 /** A flow ID (UUID) or endpoint name; vite.config.ts accepts the same. */
 export const FLOW_ID = /^[\w-]{1,100}$/;
 

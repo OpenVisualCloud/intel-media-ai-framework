@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which deployments get `track_objects`, and with what: the composition decision, on a bare host."""
 
 from pathlib import Path

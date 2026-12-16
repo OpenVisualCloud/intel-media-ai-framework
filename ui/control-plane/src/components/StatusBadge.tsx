@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ServiceStatus } from "../types/status";
 import { STATUS_LABELS, normalizeStatus } from "../types/status";
 

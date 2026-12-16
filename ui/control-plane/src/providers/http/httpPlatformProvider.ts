@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { PlatformService } from "../../services/serviceContracts";
 import type { IntegrationCardModel, ServiceReadiness } from "../../types/integration";
 import { runtimeConfig } from "../../config/runtimeConfig";

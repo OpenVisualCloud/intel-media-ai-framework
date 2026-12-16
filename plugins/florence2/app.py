@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Minimal OpenAI-chat-compatible server for Florence-2, backed by Transformers.
 
 Florence-2 has no native vLLM/OVMS support (custom encoder-decoder architecture,

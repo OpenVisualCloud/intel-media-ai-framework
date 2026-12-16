@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Text -> embedding via a LiteLLM gateway.
 
 Called in-process by ingest.py, search.py and reindex.py, so there is exactly one embedding call

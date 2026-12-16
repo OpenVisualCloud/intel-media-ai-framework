@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A synthetic host (from #14's tests/hosttree.py, trimmed): /sys topology and IMC PMUs, /proc pids and /proc/stat,
 and a cgroup v2 tree, all below a temporary directory and advanced between readings by the tests.
 

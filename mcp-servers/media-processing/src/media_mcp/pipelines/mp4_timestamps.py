@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Make a muxed MP4 byte-reproducible by removing the one thing in it that is not.
 
 `mp4mux` stamps the wall clock into the `creation_time` and `modification_time` of every `mvhd`,

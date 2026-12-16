@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Run an MCP server's Atheris harnesses and read what they found.
 
 Each server keeps its harnesses with its other test layers, in ``mcp-servers/<server>/tests/fuzz/fuzz_<target>.py``

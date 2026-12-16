@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The event-analysis port: what an installed profile is, and what an analyzer returns.
 
 The tool is generic and the profile is not. `media_mcp` owns this boundary, the pipeline, and the

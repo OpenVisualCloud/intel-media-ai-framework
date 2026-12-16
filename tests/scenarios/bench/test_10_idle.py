@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The stack at rest for 30 s: the host and stack check, and the idle baseline of the other cases."""
 
 from __future__ import annotations

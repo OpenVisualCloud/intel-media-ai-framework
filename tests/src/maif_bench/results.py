@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """``open_run``: one run folder, the host lock, the refusals, the manifest, harness pinning and the 1 Hz sampler.
 
 The run is what every block reads and appends to (measure.Bench). Results go to ``<root>/<UTC>_<commit7>[-dirty]/``:

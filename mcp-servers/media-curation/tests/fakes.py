@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Stand-ins for the two MCP servers, built on their own code.
 
 FakeMedia validates every request with media-processing's own request model, as its handler would

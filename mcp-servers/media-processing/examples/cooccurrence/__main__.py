@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Serve the media tools with the example analysis profile installed, over either transport.
 
     MEDIA_MCP_TRANSPORT=stdio python -m examples.cooccurrence   # a local interactive client

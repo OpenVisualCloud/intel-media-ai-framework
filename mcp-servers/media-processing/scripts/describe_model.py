@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Command-line front for `acquisition/operator_profiles.py`: describe an operator's own model.
 
 Put the model in the model cache first — one directory holding exactly one `.xml`, its same-stem

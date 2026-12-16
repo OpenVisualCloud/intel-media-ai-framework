@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The canvas a region is read through, and the table that maps a read back to its region.
 
 **The canvas is the measured way past the padding defect.** The inference element letterboxes a

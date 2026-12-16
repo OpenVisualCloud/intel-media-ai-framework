@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which tools the server puts behind one admission gate, read off the services `create_server` builds.
 
 media-curation works a video's speech beside its frame windows because, in this server's wiring, the

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """fuzzrun: harness discovery, import paths, libFuzzer's output, findings, the command line, the host lock and the
 run report. Standard library and pytest only; ./check.sh --test runs it."""
 

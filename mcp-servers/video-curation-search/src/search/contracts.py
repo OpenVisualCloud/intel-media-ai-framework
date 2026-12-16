@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Advertised argument and result contracts for the search MCP tools.
 
 These descriptions are the only text a calling model receives for a tool or an argument, so they are

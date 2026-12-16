@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The stdio entry point, exercised over a real subprocess and a real transport.
 
 This is the only layer that can prove an interactive client can reach the server at all: the

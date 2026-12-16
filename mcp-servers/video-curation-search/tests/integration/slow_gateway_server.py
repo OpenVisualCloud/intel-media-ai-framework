@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Serves the real search application under uvicorn, in its own process, for the shutdown tests.
 
 Only the gateway is replaced: the query embedding prints EMBEDDING_STARTED, then waits

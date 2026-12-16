@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Re-embedding of a tenant's moments onto its current vector namespace, tracked in
 reindex_run.
 

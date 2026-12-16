@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 /** Short artificial latency so pages exercise their loading states. */
 const MOCK_LATENCY_MS = 180;
 

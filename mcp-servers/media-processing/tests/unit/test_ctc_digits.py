@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Greedy CTC decoding of a recogniser's raw output, and the digits mode that keeps one digit.
 
 The element's own decoders cannot carry a jersey number: `paddle_ocr` drops any read of two bytes or

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Assemble the server with its real media collaborators, independent of any transport.
 
 This is the wiring: it serves nothing and contains no media, protocol, or policy logic — every one of

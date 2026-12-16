@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which models a tenant's index is built and ranked with, against the real schema.
 
 Assets are built from the upstream media-processing models and indexed through the real index_chunk

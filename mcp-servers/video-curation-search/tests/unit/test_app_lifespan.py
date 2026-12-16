@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The connection pool belongs to the running web application, not to the MCP server object.
 
 A client connected in memory enters the MCP server's own lifespan, and a pool that has been closed

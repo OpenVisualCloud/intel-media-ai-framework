@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Readings (#14 window.py): cgroup v2 CPU, memory and NUMA with inodes, /proc/stat, the pid scan with ppid and
 reaped-child CPU, the harness set computed at read time, the Docker daemons' cgroups, engine counters, and the
 session-wide 1 Hz sampler.

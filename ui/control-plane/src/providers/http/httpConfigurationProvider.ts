@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { getPlatformProfileLabel, runtimeConfig } from "../../config/runtimeConfig";
 import type { ConfigurationService } from "../../services/serviceContracts";
 import type {

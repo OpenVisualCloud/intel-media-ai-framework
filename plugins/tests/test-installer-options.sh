@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Tests for the installer's kept options: how IMF_<NAME> and config.cfg decide them, what step 4 saves, and the
 # docker-compose.vllm.yml the patched toolkit generator writes from that config.cfg.
 #

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 4: the media-processing tools' arguments, through the in-process MCP client.
 
 The server is the real `create_server` with the real workspace resolver, artifact store and idempotency

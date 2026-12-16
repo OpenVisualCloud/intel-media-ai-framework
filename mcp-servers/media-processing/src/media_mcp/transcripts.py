@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.transcript import (
     ArtifactTranscriptData,

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The two tensors `track_objects` reads off each person, validated before anything uses them.
 
 `gvametaconvert add-tensor-data=true` attaches them to every detected region, beside the detection the

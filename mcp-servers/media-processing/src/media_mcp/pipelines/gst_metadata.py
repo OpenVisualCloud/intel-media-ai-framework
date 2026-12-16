@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The inference metadata `gvametaconvert` attaches, validated once for every adapter that reads it.
 
 Three adapters read this JSON, and until 2026-08-26 two of them defined their own reading of it: one

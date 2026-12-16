@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The source inventory: what is listed, in what order, and with which digest.
 
 Every claim here is about the pure function, because the ordering, the bound, the exclusions, and the

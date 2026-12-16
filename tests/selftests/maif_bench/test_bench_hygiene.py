@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """maif_bench is a library: it imports neither pytest nor maif_tests.plugin, and the benchmark files run no
 programs themselves (perf and git are run by the library only)."""
 

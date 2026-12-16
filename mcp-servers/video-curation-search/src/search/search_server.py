@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Video Curation MCP Server: retrieval over indexed video/audio, plus the write path that fills that
 index.
 

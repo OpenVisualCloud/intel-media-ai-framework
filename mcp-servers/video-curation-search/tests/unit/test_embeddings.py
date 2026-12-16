@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """generate_embeddings_batched batches many texts into as few gateway round trips as possible,
 bounded by a per-request cap, and maps each result back to its input position by the gateway's
 own `index` field rather than assuming the response preserves input order.

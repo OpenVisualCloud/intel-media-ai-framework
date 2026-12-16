@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A tool called without a tenant uses the deployment's DEFAULT_TENANT, resolved when the call runs.
 
 Single-tenant deployments take their tenant from configuration, so a caller that omits it must land in

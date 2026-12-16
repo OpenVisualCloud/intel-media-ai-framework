@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The caption batch's shapes: what an entry may say, and what the envelope may claim about them.
 
 Two rules here are the reason this file exists rather than only a service test. **An observation must

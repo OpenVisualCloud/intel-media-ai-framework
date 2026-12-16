@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Apply sql/schema.sql the way every deployment does: through sql/apply_schema.sh, run inside the
 database container with that image's own bash, psql and sha256sum, so the fixtures exercise the same
 apply path the Compose stack uses rather than a Python copy of it.

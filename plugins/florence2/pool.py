@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How the Florence-2 server splits the CPUs it may use among its worker processes (standard library only).
 
 One generation keeps only a few cores busy: many threads barely speed up a single image.

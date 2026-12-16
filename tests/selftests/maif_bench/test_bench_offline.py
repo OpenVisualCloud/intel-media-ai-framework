@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """open_run and the benchmark scenarios offline: the refusals (lock held, not a host view, shared cgroups), the
 run folder (manifest, records, readings), and the scenarios run through pytester on the fakes."""
 

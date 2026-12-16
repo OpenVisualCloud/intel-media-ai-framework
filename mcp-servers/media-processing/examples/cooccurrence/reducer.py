@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The pure decision: two object classes seen in one analysed frame, debounced.
 
 This is the part a profile actually owns, and it is written the way a reducer should be written

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How one reindex run carries a tenant's re-embedding across as many calls as it takes.
 
 The run row holds the cursor and the running totals between calls, so a continuation reuses it and

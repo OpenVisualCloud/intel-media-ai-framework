@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """StackConfig: installer defaults, the installer's .env files, and MAIF_* overrides."""
 
 from __future__ import annotations

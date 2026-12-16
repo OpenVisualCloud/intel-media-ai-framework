@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """An optional line per upstream call, for measuring where a job's time goes.
 
 Off by default. With CURATION_CALL_LOG=1 each attempt at an upstream tool call writes one JSON

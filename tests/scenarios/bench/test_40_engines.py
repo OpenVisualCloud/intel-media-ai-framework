@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The speech, embedding and reranking engines: audio seconds per second over the product's 30 s audio pieces
 of the clip, and the median request time of 20 embeddings and 20 reranks."""
 

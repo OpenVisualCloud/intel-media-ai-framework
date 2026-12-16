@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Search traces are kept until an operator purges the ones older than SEARCH_TRACE_RETENTION_DAYS.
 With no period configured nothing is purged. The purge covers every tenant, deletes in committed
 batches, and leaves read audits, indexing records and deletion records as history.

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Curate a video in this run's tenant, then search it, read its evidence, and delete it."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The per-frame appearance work `track_objects` does on decoded pixels: torso colour and camera motion.
 
 Every case is synthetic and needs nothing but OpenCV.

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The shape every media operation shares: its failure vocabulary and its replay protocol.
 
 Three things live here, and each was previously a per-service copy that had to be corrected

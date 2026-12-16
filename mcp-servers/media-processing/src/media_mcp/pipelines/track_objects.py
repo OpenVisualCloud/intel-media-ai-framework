@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `track_objects` service: people followed through one bounded range of one authorized video.
 
 The order of side effects is the one every artifact-producing tool follows, and each step here

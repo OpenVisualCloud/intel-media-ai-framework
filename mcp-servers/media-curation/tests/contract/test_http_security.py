@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The HTTP surface's disclosure guards: the Host/Origin check against DNS rebinding, a health answer that
 does not repeat the database driver's text, and masked tool error details. No database is needed."""
 

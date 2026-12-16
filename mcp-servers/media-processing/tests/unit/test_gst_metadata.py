@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The shared inference-metadata parser, against a payload the runtime actually produced.
 
 **This file exists because the parser had no test against recorded output at all.** Folding three

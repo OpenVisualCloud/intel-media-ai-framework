@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The two immediate metadata reads: `probe_video` and `probe_audio`.
 
 Both are the same operation on the same instrument — one `GstPbutils` discovery of one verified

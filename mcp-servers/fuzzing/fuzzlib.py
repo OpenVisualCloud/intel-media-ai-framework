@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared helpers for the Atheris harnesses in `mcp-servers/<server>/tests/fuzz/`.
 
 A harness defines `test_one_input(data: bytes)` and calls `fuzzlib.main(test_one_input, ...)`.

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`probe_audio` against real audio-only media in the pinned container.
 
 The claim here is the one no fake can make: that `GstPbutils.Discoverer` reads a standalone audio

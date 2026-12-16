@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """pytest support for a server's ``tests/fuzz/``: options, the run folder, the host lock and the report.
 
 A server's ``tests/fuzz/conftest.py`` imports everything from here, and its ``test_fuzz.py`` calls the

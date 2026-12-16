@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Tracking by detection: the per-frame association `track_objects` runs over a detector's boxes.
 
 A port of the proof of concept's T2 tracker, with T2's parameters, which is

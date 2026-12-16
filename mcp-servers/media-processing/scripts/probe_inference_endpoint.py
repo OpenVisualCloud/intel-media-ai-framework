@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Report what an OpenAI-compatible inference gateway actually serves.
 
 **Run this against your gateway instead of waiting for a meeting.** Connecting a gateway needs a base

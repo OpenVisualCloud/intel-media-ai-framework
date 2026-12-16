@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { DesignerIntegration, PipelineRegistryPlaceholder } from "../types/pipeline";
 
 /** Editable development baseline. Only mock providers may import this file. */

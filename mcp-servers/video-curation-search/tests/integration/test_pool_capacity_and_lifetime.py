@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The invariant that makes this server survive load: no code path holds a pooled connection across a
 model-gateway call, and no code path takes a second connection while holding one.
 

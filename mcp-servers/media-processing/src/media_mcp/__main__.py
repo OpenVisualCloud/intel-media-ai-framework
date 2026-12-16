@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the media MCP server, over the transport the configuration selects.
 
     MEDIA_MCP_TRANSPORT=stdio python -m media_mcp   # a local interactive client

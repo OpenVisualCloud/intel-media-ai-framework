@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The approved prompts a hosted-model tool may send, and nothing else.
 
 **No tool accepts raw prompt text.** A caller names an alias; this module resolves it to the exact

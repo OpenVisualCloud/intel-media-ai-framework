@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Guards against the dense leg's under-return against a real HNSW index: pgvector's default
 hnsw.ef_search (40) bounds how many candidates the ANN scan considers *before* any WHERE predicate
 is applied, so a post-scan filter (here, allowed_classifications - fusion_chunk.classification has

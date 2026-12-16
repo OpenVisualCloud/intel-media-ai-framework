@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { ExternalLink } from "lucide-react";
 import { getIntegrationUrl } from "../config/runtimeConfig";
 import type { IntegrationUrlKey } from "../types/integration";

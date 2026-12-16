@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every place that states a deployment default agrees: bge-m3 at 1024, and public plus internal
 as the classifications a caller sees when it names none.
 

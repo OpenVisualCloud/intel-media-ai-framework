@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every advertised tool, argument and result field must describe itself.
 
 The schemas in search/contracts.py are the only text a calling model receives before it picks a tool

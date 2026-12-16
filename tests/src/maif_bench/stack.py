@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The measured set (#14 stack.py and cases/engines.py discovery): every running, non-one-shot container of the
 contracts' compose projects, its cgroup and host pid, its role and /metrics URL, its effective cpuset and
 narrowed threads, and the engines' models; a restart helper. #20's ``Stack`` is used for MCP and Langflow only.

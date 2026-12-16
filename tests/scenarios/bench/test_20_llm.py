@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The LLM engine: time to first token on 8k-token prompts (prefill) and time per output token (decode)."""
 
 from __future__ import annotations

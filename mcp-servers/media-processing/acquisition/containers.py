@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The two container phases: the export that fetches, and the describe that measures.
 
 Everything that decides what `docker run` is handed lives here — the argv a recipe names, the proxy

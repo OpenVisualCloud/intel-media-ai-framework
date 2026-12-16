@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`detect_objects` runs every image of one call through one detection graph.
 
 The per-image graph loaded and compiled the network for every image: measured on 8 cores of the

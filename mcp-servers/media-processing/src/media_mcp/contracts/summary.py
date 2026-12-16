@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Typed contracts for the curation-time evidence-bound summary.
 
 They cover evidence selection, summary-capability orchestration, structural citation validation,

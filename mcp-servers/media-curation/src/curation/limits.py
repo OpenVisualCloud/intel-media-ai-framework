@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The bounds of the two servers this one calls, restated so the runtime imports neither, and the
 floors curation puts on a plan itself.
 

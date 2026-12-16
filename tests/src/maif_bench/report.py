@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """report.md of a run folder and the comparison of two, from the folders only (#14 report.py).
 
 The drawing part is pure (values in, SVG text out): F1 draws the curation calls in lanes per stage; F2 draws one

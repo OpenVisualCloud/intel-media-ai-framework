@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What is addressable in the served workspace: the inventory half of the source contract.
 
 `workspace.py` resolves and verifies one source a caller named. This names them, with the digest each

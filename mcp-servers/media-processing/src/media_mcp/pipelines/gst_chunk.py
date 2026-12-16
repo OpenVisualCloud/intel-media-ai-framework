@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The GStreamer adapter for `chunk_video`: one source, many independently playable MP4s.
 
 One graph, and it **decodes nothing** — the parser hands compressed access units straight to

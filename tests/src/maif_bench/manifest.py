@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """manifest.json: what was measured, recorded and never refused (it replaces #14's identity accounts I1-I5).
 
 Start edge: the deployed checkout's commit and dirty state, every measured container (image, argv, allowlisted

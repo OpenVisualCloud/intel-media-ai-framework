@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """quality.py: the think rule, the answer rules, the caption checklist, WER, coverage and probes, on v1's gold
 data and small hand-built records."""
 

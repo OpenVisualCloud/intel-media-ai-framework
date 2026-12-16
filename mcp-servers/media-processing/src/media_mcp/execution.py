@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Execution identity and workspace context for one call, independent of any transport.
 
 Every service, store and resolver needs the verified caller and the workspace its work is confined

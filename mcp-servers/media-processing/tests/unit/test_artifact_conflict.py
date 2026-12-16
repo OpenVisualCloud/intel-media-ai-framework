@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Different bytes under a published artifact name: refused, and reported as what it is.
 
 The refusal itself is right, and `test_artifact_store.py` holds it. This file is about how the refusal

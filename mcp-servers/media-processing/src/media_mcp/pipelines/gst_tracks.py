@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The DL Streamer adapter for `track_objects`: pose and re-ID over one range, measured per frame.
 
 One graph, run through the shared skeleton in `gst_graph.py`:

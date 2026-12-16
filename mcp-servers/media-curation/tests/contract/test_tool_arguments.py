@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What the server lets through its tool boundary: arguments in, error text out.
 
 A stand-in store records every call, so a refused argument is shown not to have reached it.

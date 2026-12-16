@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """get_index_state is the gate in front of deriving anything with the media-processing tools, so what
 it publishes has to be unambiguous and has to stay small: an asset of 600 moments answers essentially
 one question, and answering it with 600 rows of bookkeeping buried the answer in the payload.

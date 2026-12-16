@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A decoded timestamp that does not advance, refused alike by every tool that decodes video frames.
 
 The input is `tests/media/h264-bframes-4s.mp4` with one 4-byte field changed in the test: the P-frame

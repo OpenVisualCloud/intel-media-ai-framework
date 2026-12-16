@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Waiting for curation jobs, winding them down, and retrying refused-for-load calls.
 
 Every deadline is scaled for slow hosts by ``MAIF_TIMEOUT_SCALE``.

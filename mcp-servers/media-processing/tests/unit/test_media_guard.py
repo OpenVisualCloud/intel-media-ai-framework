@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Footage, frames and audio stay out of Git unless they are a described test fixture.
 
 Demo and evaluation footage shows real people who never agreed to be in this repository, and its

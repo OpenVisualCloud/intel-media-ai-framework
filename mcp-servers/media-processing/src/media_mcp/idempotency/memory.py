@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The in-memory idempotency store, and how long it remembers a terminal result.
 
 **Only a terminal record is ever evicted.** A running record is the one concurrent callers wait on,

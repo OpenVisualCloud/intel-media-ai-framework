@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The tool surface a server advertises, and the walk that turns one schema into readable rows.
 
 **Read from a live server, never from a checked-in copy.** The SDK derives each input schema from its

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Hard deletion of one asset's index rows within one tenant, or of every row a tenant's index holds,
 recorded in deletion_record.
 

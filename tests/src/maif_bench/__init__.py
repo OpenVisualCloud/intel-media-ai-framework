@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """maif_bench: measured blocks on an installed Media AI Framework stack, built on maif_tests.
 
 It never imports pytest, so the same calls work from a script or a notebook. The benchmarks themselves are the

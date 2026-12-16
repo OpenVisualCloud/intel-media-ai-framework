@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What the three read tools advertise about each moment and each asset.
 
 A search result carries two scores, the one retrieval ordered the pool by and the reranker's, with the

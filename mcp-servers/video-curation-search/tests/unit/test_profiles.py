@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which models a tenant's index is built with, and the order the selection takes its locks in.
 
 The SQL itself is exercised against real Postgres in tests/integration/test_model_selection.py; these

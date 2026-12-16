@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """sql/schema.sql is a clean baseline for an empty database, applied through sql/apply_schema.sh.
 
 The script applies the file and records its checksum in one transaction, skips a database whose

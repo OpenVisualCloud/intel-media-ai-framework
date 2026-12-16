@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Both selection modes drop unneeded frames before conversion and encoding; what they keep must not change.
 
 The filter on `scale`'s sink pad exists for speed only: at 1 fps from a 24 fps source interval mode skips

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The Florence-2 server's /metrics, in Prometheus text format, under vLLM's names where they mean the same.
 
 One scraper can then read every engine. Hand-written (no prometheus_client) so the image keeps its dependencies.

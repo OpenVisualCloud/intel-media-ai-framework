@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 from collections.abc import Callable, Mapping
 from enum import StrEnum
 from typing import Annotated, Literal

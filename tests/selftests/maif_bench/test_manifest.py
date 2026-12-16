@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """maif_bench.manifest offline: the recorded argv is the container's real one with secret flag values masked, and
 the facts the design lists are there."""
 

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # pylint: disable=duplicate-code  # the profile mirrors the AnalysisProfile protocol it implements, field for field
 """The `example-cooccurrence` analysis profile, as the generic tool consumes it.
 

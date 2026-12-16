@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every number of the report, computed from a run folder alone (#14 metrics.py and results.py definitions).
 
 ``load(run_dir)`` reads the folder and re-runs checks.validate on every block (so a rule fix re-applies to old

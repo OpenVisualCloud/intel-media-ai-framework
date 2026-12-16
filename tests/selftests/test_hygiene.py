@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """No host-specific string is committed under tests/: no user slices, home paths, or this machine's
 hostname/login, and no 64-hex hashes outside lock files.
 """

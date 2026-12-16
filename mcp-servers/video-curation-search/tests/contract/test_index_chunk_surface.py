@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """index_chunk advertises a typed bundle schema while still judging each bundle on its own.
 
 A caller can validate a bundle against the advertised schema before sending it, so the schema has to

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `run_frame_ocr` contract: text read from caller-named regions at caller-named instants.
 
 A request names instants of one video and, at each, up to `MAX_REGIONS_PER_INSTANT` normalized boxes

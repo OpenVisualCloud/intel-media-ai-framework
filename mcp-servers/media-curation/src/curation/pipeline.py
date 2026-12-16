@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """One curation job: derive a video's frames and speech through media-processing and index them
 through search, without any result passing through the calling model.
 

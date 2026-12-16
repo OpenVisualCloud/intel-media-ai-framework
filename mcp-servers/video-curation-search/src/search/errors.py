@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Errors a tool raises on purpose, whose message is written for the caller.
 
 The server masks every other exception's text (``mask_error_details=True``): a database, gateway or

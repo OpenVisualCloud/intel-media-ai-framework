@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The speed estimate behind every hosted call's deadline, and the deadline rule itself."""
 
 import json

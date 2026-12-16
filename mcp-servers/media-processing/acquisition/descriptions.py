@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What one network says about itself, and the program that asks it.
 
 Beside the docker machinery rather than inside it: the describe container is the only thing that runs

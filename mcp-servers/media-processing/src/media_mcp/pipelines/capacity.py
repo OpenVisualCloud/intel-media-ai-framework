@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The admission gate every media operation passes before it starts a native pipeline.
 
 It refuses rather than queues: a call that finds every slot taken gets `CAPACITY_EXCEEDED`, which is

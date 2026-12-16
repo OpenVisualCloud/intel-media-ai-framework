@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Detection shapes, shared by every tool that reports what a model saw in an image.
 
 These models were `extract_visual_entities`' alone until `detect_objects` was admitted. They live here

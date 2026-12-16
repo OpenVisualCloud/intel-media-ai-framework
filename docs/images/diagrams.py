@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Generate all documentation SVG diagrams in docs/images/.
 
 Outputs (next to this script):

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The tracking port: what `track_objects` hands its analyzer, and what the analyzer returns.
 
 The analyzer decodes one bounded range and returns, per analysed frame, the people the detector found

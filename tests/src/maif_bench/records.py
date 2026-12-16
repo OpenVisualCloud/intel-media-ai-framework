@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a run folder stores: block records, readings, perf totals and metrics, and their JSON form.
 
 A record holds raw facts only. Every delta, check and formula is a pure function over them (checks.py,

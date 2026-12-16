@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Embedding vectors for tests, sized from config.EMBEDDING_DIM so no test carries a literal width.
 
 Imported as a plain module (pytest puts this directory on sys.path, since it has no __init__.py).

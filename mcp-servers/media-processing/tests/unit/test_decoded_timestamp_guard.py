@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which decoded timestamps break a range for `track_objects` and `detect_video_events`.
 
 The guard watches frames ahead of the stage that would hide a break, records the first one, and lets

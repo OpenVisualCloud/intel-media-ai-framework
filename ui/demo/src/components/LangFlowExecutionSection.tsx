@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState } from "react";
 import { formatMs } from "../api/traces";
 import type { ExecutionReport, ExecutionSpan } from "../types/demo";

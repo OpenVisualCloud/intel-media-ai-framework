@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The GStreamer adapter for `extract_audio`: one stream, resampled to the transcription format.
 
 The graph, the properties, and the sample-counting probe live here. The build, start, bus, and

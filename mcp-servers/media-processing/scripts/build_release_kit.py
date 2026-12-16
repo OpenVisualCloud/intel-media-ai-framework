@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Assemble everything another team needs to call these tools, and nothing else.
 
     python scripts/build_release_kit.py --image ghcr.io/<org>/media-processing-mcp-server:0.1.0

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """retrieve_evidence answers "what is at this address in the index" for two kinds of address, and the
 schema cannot express "exactly one of chunk_id or from_ns/to_ns" - the handler does, so these tests
 pin that down, plus the asymmetry the merge accepted: single-moment mode resolves a moment's

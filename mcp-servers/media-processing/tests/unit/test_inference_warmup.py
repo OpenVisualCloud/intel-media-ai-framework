@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The startup measurement that gives each hosted model's first real call a measured deadline."""
 
 import json

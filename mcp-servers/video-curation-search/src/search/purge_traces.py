@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Operator-run purge of search traces older than SEARCH_TRACE_RETENTION_DAYS, across every tenant.
 
     python -m search.purge_traces [--dry-run]

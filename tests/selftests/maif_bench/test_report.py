@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """report.py and ``python -m maif_bench``: report.md of a stored folder (head, absences, blocks, tables, F1/F2,
 gap table), compare's manifest diff, Δ% and flags, and the exit codes."""
 

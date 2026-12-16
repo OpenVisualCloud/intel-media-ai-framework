@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """fuse.fuse_chunk rejects an empty/negative time span in Python (tests/unit/test_fuse.py), but
 that only guards the one write path that goes through fuse.py first. The CHECK constraint on
 fusion_chunk.time_span is the backstop for any insert that reaches the table directly.

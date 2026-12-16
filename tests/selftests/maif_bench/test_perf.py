@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """perf.py: the totals parser (both layouts, no time column), IMC instance scaling, the mode decision, and a block's
 two sessions against the fake perf (ping, enable, disable, SIGINT totals, a lost session)."""
 

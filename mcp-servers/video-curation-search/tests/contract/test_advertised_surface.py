@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What this server advertises, as opposed to how each tool describes itself (test_advertised_descriptions.py).
 
 Nine tools, and which nine is a design decision rather than an accident of what was easy to expose:

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """checks.py on readings of a synthetic host: W1 (foreign host load, the harness tree, daemon cgroups counted
 once), W2 (engine requests the bench did not send), the restart check, and the call-log rules of curate."""
 

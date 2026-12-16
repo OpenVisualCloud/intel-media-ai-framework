@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Calls to the two MCP servers, always answered with a result envelope rather than an exception.
 
 media-processing reports every failure as an envelope with status error or cancelled and a

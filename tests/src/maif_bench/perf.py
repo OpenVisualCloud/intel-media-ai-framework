@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """perf in counting mode, one pair of sessions per block (#14 perf.py without interval rows).
 
 ``perf stat -a -D -1 -x , -o <file> --control fifo:ctl,ack``: core (per stack cgroup: cycles, instructions,

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Generate `h264-drawn-digits-2f.mp4`: two frames of drawn digits and words, for `run_frame_ocr`.
 
 Run inside the pinned DL Streamer image, which carries OpenCV and the GStreamer encoder; the manifest

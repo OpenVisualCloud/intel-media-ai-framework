@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The Streamable HTTP transport, over a real socket and a real subprocess.
 
 Two claims live here, and separating them is the point of the file:

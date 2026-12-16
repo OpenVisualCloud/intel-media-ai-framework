@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Query internals: dense vector search or hybrid (dense+sparse) search over fusion_chunk,
 dispatched by strategy, then cross-encoder reranked. Result dicts alias fusion_chunk's
 source_id/chunk_key back to content_id/chunk_id for wire compatibility. Nothing here falls back to

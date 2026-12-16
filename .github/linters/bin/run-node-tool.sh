@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Runs one of the hooks' Node.js tools (pinned by .github/linters/node/package-lock.json) on the tools
 # environment's Node.js. Arguments after the tool name are passed to it unchanged.
 #

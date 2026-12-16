@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """One HTTP client for the OpenAI-compatible endpoint that serves the bigger models.
 
 **This is the only module in the repository allowed to know a provider's payload shape.** A service, a

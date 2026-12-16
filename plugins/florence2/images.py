@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The image a chat request carries: a base64 `data:` URL only, size-capped before it is decoded.
 
 Standard library only, so it is tested without the server's dependencies. The server never fetches a URL:

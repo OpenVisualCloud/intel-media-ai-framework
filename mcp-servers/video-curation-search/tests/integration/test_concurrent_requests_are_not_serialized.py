@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A slow database call must not stall an unrelated, concurrent tool call on this single-worker
 event loop. Before the async connection pool, every SQL call was synchronous psycopg run directly
 inside an `async def` tool handler with no `await` point of its own - so a coroutine doing a slow

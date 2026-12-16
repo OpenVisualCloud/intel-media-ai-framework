@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Resolve moments to their evidence, in two modes backing the one retrieve_evidence tool.
 
 resolve_moment (one chunk_key): fusion_chunk joined with source_asset for source-level identity, plus

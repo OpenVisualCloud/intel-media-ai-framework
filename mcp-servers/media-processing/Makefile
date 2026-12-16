@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 .PHONY: check-all check-sign-off prepare-python-wheels-container check-recipes probe-inference check-python-lock check-python-manifests check-python-dependencies export-python-manifests prepare-python-wheels package test-python-package test-python-image prepare-models verify-models describe-model image export-schemas lint-python test-one check-fast test-protocol test-integration test-fault test-fuzz serve-http serve-example-http export-frames release-kit
 
 TEST ?=

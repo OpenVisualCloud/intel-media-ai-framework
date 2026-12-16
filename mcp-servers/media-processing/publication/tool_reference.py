@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Render the tool reference block that `docs/using/tool-api.md` carries.
 
 Build-time code beside `registry.py`, and the same split: the registry assembles a published

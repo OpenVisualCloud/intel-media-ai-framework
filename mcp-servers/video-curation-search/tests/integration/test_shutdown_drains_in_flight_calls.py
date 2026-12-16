@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A call in flight when the server is told to stop finishes and is answered, against the real
 application under real uvicorn and a real Postgres.
 

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Stage a video, find it in the workspace listing, and probe it against its manifest."""
 
 from __future__ import annotations

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The image a request may carry: data: URLs only, size-capped before decoding.
 
 Standard library only (the server's own dependencies are not needed):

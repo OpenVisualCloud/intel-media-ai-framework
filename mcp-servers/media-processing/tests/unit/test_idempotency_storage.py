@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How much a retained result costs to keep, and that keeping it compactly changes no replay.
 
 Measured on 2026-10-13 in the `media-processing-mcp:intel` image on 6 s segments: a live

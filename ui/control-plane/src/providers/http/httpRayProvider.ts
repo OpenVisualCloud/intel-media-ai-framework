@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { RayService } from "../../services/serviceContracts";
 import type { RayClusterSummary } from "../../types/ray";
 import { runtimeConfig } from "../../config/runtimeConfig";

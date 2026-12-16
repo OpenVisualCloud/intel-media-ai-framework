@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Intel Media AI Framework one-stop installer: toolkit (LiteLLM + vLLM + Postgres) -> Florence-2 -> MCP servers -> Langflow, pgAdmin -> control plane -> demo UI.
 # Re-runnable: every step checks before acting. Guide: docs/installation.md. --uninstall removes it all again.
 set -euo pipefail

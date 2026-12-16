@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """report.py's pure drawing: the F1 timeline and F2 answer split as SVG text, and the table writer."""
 
 from __future__ import annotations

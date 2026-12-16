@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Runs queued jobs in the background of the server process.
 
 A job runs while its lease is renewed. Stopping the server abandons running jobs without finishing

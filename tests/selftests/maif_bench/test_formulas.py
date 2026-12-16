@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """formulas.py on hand-built records and readings: #14's definitions (stage and turn splits, LLM latencies by
 request shape, the vLLM cross-check, cores while working, DRAM, bytes per unit, the cross-socket rule, memory,
 NUMA share), absent never 0, the folder round trip, and a formula for every case the scenarios measure."""

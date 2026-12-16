@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Which models build and rank a tenant's vectors.
 
 A tenant's embedding model decides the vector namespace every moment it indexes is written to and

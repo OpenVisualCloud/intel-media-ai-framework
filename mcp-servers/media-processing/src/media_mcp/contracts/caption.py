@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What a model said about a frame, and the batch envelope `caption_image` returns it in.
 
 **This is the one result shape in the repository that reaches `partial`.** Every other tool is

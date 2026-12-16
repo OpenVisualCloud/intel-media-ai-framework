@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Build the 12-column jersey-digits IR from PaddlePaddle's published PP-OCRv5_mobile_rec ONNX.
 
 Runs only inside the pinned image, with `--network none`, through its own OpenVINO and Python standard

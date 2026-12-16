@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Target 2: file resolution and path confinement for `workspace://` URIs and relative paths.
 
 One temporary workspace is built per process. The input's first byte picks a template (a known name

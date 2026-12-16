@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { isRecord, isToolInvocation, numberOf, stringOf, walkPayload } from "./payload";
 import type { SearchResult } from "../types/demo";
 

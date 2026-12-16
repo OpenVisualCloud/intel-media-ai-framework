@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The `detect_video_events` service: one profile-defined analysis over one authorized source.
 
 The tool is generic; the profile decides what an event is. Two orderings are contractual rather than

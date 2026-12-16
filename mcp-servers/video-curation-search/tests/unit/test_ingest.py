@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Direct tests of ingest.py's persistence functions against a FakeConnection - one level below
 search_server.index_chunk's handler tests, which fake ingest_chunk itself and so never exercise the
 SQL parameters this module actually builds.

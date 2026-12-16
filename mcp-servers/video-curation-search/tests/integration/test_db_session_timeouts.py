@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every pooled connection carries a statement and a lock timeout set by Postgres itself. A tool
 budget ends the caller's wait but not the server's work, so a query that runs away or a write stuck
 behind another transaction's row lock would otherwise keep its connection after the request is gone.

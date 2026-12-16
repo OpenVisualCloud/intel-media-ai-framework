@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What one environment variable turns on, and what a disagreeing cache does to startup.
 
 `MEDIA_MCP_MODEL_CACHE_ROOT` alone installs every committed profile whose bytes are present, so the

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Checks on the documentation this server ships: the README, `docs/using/`, and the READMEs of the
 chart and the test media.
 

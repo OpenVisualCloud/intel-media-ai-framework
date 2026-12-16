@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How to acquire one profile: the recipe contract, the selection language, and `required_by`.
 
 A recipe is read only by this package and never at run time. `Dockerfile`'s `COPY models/` does put

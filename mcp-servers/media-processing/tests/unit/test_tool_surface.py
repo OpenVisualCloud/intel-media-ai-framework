@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Flattening one advertised schema into the rows a reader sees.
 
 The generated tool block in `docs/using/tool-api.md` is only as truthful as this walk. Every

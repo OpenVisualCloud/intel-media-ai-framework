@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Curation of the 90 s clip until fully searchable: the job's time, the first moment searchable and the split by
 stage (from the curation call log), the stack's CPU work per second of video, and the index's moments (WER and
 coverage). The asset is kept for search and ask."""

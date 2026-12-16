@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Media-processing tool outputs built from that server's own contract models, and index_chunk
 bundles assembled from them.
 

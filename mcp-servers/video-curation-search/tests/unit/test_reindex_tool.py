@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """reindex reports on work measured in embedding calls, so its numbers are the only way a caller knows
 whether to call again. The report is checked for the values it forwards, not only for being present,
 because a mapping that drops a field degrades silently into zeros.

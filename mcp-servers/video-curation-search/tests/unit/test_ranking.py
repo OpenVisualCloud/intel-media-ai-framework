@@ -1,3 +1,7 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+# pylint: disable=too-many-lines  # one module of the ranking cases, from fusion to the top_n cut
+
 """How search orders what it returns: fuse the two retrieval legs, rerank a pool wider than the
 caller asked for, then cut it to top_n.
 

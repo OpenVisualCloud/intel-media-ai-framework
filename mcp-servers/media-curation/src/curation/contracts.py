@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Argument types and result models of the curation tools."""
 
 from typing import Annotated, Any, Literal

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Apply schema.sql to an empty database and record its checksum, or confirm an earlier apply.
 #
 #   apply_schema.sh <schema.sql> [psql connection arguments...]

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every field a caller can see must say what it is.
 
 The advertised schema is not one audience's copy of the documentation — it is the only description a

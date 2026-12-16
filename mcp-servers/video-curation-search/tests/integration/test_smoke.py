@@ -1,3 +1,7 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+
 async def test_source_asset_roundtrip(conn):
     """Smoke test: insert and retrieve a source_asset row."""
     await conn.execute(

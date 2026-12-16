@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """A transcript segment cites the audio artifact it was transcribed from (evidence.artifact_id), and
 the moment written for it references that artifact's row. A segment bundle must therefore carry the
 very audio artifact its segment cites; one citing a different artifact, or a frame carrying a whole

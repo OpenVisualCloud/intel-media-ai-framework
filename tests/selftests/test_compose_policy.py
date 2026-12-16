@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The Compose policy (.github/linters/policies) reports what it is meant to.
 
 The trivy hook proves the repository's Compose files pass the policy; these cases prove each rule still fires, so

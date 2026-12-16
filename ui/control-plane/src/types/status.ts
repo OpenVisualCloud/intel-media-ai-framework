@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 export type ServiceStatus = "ready" | "degraded" | "unavailable" | "not-configured" | "unknown" | "external";
 
 export const SERVICE_STATUS_VALUES: ServiceStatus[] = [

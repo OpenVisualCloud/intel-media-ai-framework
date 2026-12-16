@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # shellcheck shell=bash
 # Read-only runtime helpers shared by ./check.sh (.github/linters/lib/tools.sh) and the pre-commit / editor
 # wrappers in .github/linters/bin/. Source it, do not execute it.

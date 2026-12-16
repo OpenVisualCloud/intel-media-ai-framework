@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """text_observation.chunk_id must cascade on delete. Setting it to NULL would silently reinterpret a
 chunk-scoped observation as source-scoped (chunk_id IS NULL already carries that distinct meaning
 - see the partial unique index on text_observation) the moment its chunk was deleted. Deleting the

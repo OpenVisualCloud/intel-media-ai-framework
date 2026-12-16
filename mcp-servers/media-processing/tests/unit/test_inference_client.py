@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The inference client, exercised against a faked HTTP transport.
 
 **The transport is what is faked, never the client.** The client's whole job is request construction,

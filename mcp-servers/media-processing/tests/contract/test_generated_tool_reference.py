@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The generated block in `docs/using/tool-api.md` must match what the server advertises.
 
 A checked-in generated document is only trustworthy if something re-derives it. Without this, the

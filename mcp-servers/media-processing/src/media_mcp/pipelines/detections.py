@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The image-detection port: what a detector is handed, and what it returns.
 
 `detect_objects` analyses a **published artifact** rather than a video source, so this port carries no

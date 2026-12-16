@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ModelService } from "../../services/serviceContracts";
 import type { GatewaySummary, McpSummary, ModelCapability, ModelSummary } from "../../types/model";
 import { getClusterSnapshot } from "./clusterSnapshot";

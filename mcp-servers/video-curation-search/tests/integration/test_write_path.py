@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What index_chunk records for each moment and for each call, against the real schema.
 
 Every bundle is built from the upstream media-processing models and written through the real

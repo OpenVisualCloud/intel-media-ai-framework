@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Explode one fuse.py descriptor into the normalized schema (source_asset/artifact/fusion_chunk/
 text_observation/detection/video_event) and embed it in a single call/transaction.
 

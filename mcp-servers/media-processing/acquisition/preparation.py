@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """One recipe, from acquisition to admission: the phase order, and what publication is.
 
 This is the only module that both reads a candidate and installs one, which is why the refusal is

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """How long the in-memory idempotency store keeps a record, and which records it may drop.
 
 A live session makes a fresh key per segment, so a store that never forgets grows for as long as the

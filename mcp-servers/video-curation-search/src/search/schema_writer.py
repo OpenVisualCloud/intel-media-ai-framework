@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Low-level persistence for the normalized schema (sql/schema.sql): one function per table, each
 a plain upsert/insert/delete taking an open connection (no commit - the caller controls the
 transaction boundary).

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The curation MCP server: one call curates a video into the search index as a background job.
 
 The calling agent starts a job and follows it by id. The job calls media-processing to derive the

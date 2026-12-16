@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Tests for check-sign-off.sh, run by `make check-sign-off` before the gate itself, so the gate tests itself.
 #
 # Each case builds a throwaway repository, runs the check over a range in it, and asserts the exit

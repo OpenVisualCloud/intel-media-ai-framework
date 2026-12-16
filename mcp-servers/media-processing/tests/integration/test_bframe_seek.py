@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every seeking video tool on a B-frame source, at an instant a key-unit seek would land after.
 
 `tests/media/h264-bframes-4s.mp4` presents each frame one composition offset (66.7 ms) after it decodes,

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """`detect_objects` against real CPU inference, in the pinned container.
 
 The chain this proves is the whole point of the tool: `sample_frames` publishes a frame, the artifact

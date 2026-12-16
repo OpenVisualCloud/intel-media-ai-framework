@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # Runs a trivy filesystem scan of the whole repository with .github/linters/trivy.yaml and .trivyignore.
 # Extra arguments are passed to `trivy fs`.
 #

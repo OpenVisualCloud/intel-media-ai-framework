@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What an export produced, measured on the host, and what it means against the committed document.
 
 Measure, fingerprint, compare, propose. Nothing here publishes or installs anything: a candidate that

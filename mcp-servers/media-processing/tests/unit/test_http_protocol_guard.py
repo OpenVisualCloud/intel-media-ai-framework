@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The HTTP transport's own decisions, provable without a socket.
 
 Everything the pinned SDK already does is pinned over a real socket in

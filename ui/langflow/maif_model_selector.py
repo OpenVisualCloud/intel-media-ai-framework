@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # MAIF Model Selector: sits between a stock MCP Tools node (Tool Mode) and the Agent.
 # Each dropdown pre-fills one model argument on the tools that take it (from model_list.yaml) and hides
 # that argument from the LLM. "Agent decides" leaves the tool untouched, so the prompt can still choose.

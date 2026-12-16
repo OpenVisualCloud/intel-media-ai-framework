@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Call one media tool from a process of its own and print its structured result as JSON.
 
 usage: python fresh_process_tool.py WORKSPACE_ROOT TOOL ARGUMENTS_JSON

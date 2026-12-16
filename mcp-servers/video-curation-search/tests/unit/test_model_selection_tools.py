@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The arguments that choose models, and the two tools that change a tenant's index as a whole.
 
 Each handler is driven with its storage and gateway steps replaced, so what is under test is what it

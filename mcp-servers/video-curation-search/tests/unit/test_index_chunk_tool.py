@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """index_chunk takes many moments per call, and its central promise is that one bad moment costs only
 that moment. A raised exception anywhere in the loop would discard the whole call - which for an agent
 that has just run captioning, detection and ASR over an asset means throwing away the most expensive

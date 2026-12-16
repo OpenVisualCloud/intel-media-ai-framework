@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 # The CPUs each vLLM engine is bound to (VLLM_CPU_OMP_THREADS_BIND), derived from the host's CPU topology.
 #
 # The reasoning LLM gets the physical cores (the first thread of each core) of one NUMA node: vLLM places an

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The host, from sysfs and procfs (#14 host.py): topology, IMC PMUs and events, CPU and kernel facts, and the
 checks that the harness sees the host it measures (cgroup v2, the containers' pids in this /proc).
 

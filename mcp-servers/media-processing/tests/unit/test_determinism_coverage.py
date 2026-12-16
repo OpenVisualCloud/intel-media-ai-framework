@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Every tool that promises byte-identical artifacts has a case in the cross-process determinism test.
 
 The store names artifacts from the request, so for these tools a repeat request works only if every

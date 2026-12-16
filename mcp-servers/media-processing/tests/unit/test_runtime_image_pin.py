@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The pinned base image is one string, and every site that names it agrees.
 
 The digest reaches the runtime through hand-edited copies in three unrelated kinds of file: the

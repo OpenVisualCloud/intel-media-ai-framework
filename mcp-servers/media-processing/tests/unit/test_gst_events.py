@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What each of `detect_video_events`' two graphs decides about a frame, and about ending.
 
 Both graphs stop before the source does, and each names its own terminal outcome, so these are the

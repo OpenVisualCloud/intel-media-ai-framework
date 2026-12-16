@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import { runtimeConfig } from "../../config/runtimeConfig";
 import type { ServiceStatus } from "../../types/status";
 import { MCP_SERVERS, type ComponentId } from "./clusterCatalog";

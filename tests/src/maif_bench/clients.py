@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The bench's clients (#14 cases/engines.py, clients.py, cases/curate.py and cases/ask.py): streamed completions,
 nonce prompts and images, caption, ASR, embed and rerank requests, MCP calls that raise on a tool error, the
 call log, the index's moments, Langflow runs and spans, and #14's strict ``answer_text``.

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Targets 4 and 5: the arguments of the seven MCP tools, and the size limits on them (threat model AV15).
 
 Input: byte 0 selects the tool (modulo 7), byte 1 holds fault-injection flags (embedding gateway

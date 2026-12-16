@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """Turning a normalized detection box into `videocrop` insets.
 
 Extracted from the adapter so the unit layer can prove it: the conversion is a pure decision, and it

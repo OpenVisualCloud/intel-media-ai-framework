@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """What delete_content removes, keeps and records, against the real schema.
 
 Every asset is built from the upstream media-processing models and indexed through the real

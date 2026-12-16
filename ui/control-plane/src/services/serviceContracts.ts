@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: Apache-2.0
+
 import type { IntegrationCardModel, ServiceReadiness } from "../types/integration";
 import type { GatewaySummary, McpSummary, ModelSummary } from "../types/model";
 import type { DesignerIntegration, PipelineRegistryPlaceholder } from "../types/pipeline";

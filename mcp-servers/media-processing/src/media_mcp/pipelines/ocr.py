@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
 """The frame-OCR port: what a recogniser is handed, what it returns, and the decisions made before it.
 
 `run_frame_ocr` reads caller-named regions at caller-named instants. Everything decided before a
