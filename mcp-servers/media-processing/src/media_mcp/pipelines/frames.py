@@ -60,9 +60,7 @@ def frame_selection(
     selector reached with an interval it must not use has no honest answer to give.
     """
     if (mode == "interval") != (interval_ns is not None):
-        raise ValueError(
-            f"mode {mode!r} cannot be selected with interval_ns={interval_ns!r}"
-        )
+        raise ValueError(f"mode {mode!r} cannot be selected with interval_ns={interval_ns!r}")
     if interval_ns is None:
         return FrameSelection(
             mode=mode,
@@ -120,7 +118,7 @@ class FrameSampling:
 
 
 class FrameSampler(Protocol):
-    async def sample(
+    async def sample(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the whole sampling request, one value each
         self,
         source_path: Path,
         output_paths: tuple[Path, ...],

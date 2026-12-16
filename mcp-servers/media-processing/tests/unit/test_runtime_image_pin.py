@@ -14,7 +14,6 @@ import json
 import re
 from pathlib import Path
 
-
 REPOSITORY_ROOT = Path(__file__).parents[2]
 DOCKERFILE = REPOSITORY_ROOT / "deploy" / "Dockerfile"
 #: Profile documents are package data, so they live beside the code that reads them rather than in a
@@ -70,14 +69,10 @@ def _module_level_runtime_image(path: Path) -> str | None:
     for statement in module.body:
         if not isinstance(statement, ast.Assign):
             continue
-        names = {
-            target.id for target in statement.targets if isinstance(target, ast.Name)
-        }
+        names = {target.id for target in statement.targets if isinstance(target, ast.Name)}
         if "RUNTIME_IMAGE" not in names:
             continue
-        if isinstance(statement.value, ast.Constant) and isinstance(
-            statement.value.value, str
-        ):
+        if isinstance(statement.value, ast.Constant) and isinstance(statement.value.value, str):
             return statement.value.value
         raise AssertionError(f"{path}: RUNTIME_IMAGE is not a string literal")
     return None
@@ -106,17 +101,14 @@ def _compatibility_image_sites() -> dict[str, str]:
 def test_the_pinned_base_image_is_a_digest_reference() -> None:
     base_image = _dockerfile_base_image()
 
-    assert DIGEST_REFERENCE.match(base_image), (
-        f"the Dockerfile must pin a digest, not {base_image!r}"
-    )
+    assert DIGEST_REFERENCE.match(base_image), f"the Dockerfile must pin a digest, not {base_image!r}"
 
 
 def test_every_pipeline_that_reports_an_image_was_found_by_the_scan() -> None:
     found = set(_runtime_image_sites())
 
     assert PIPELINES_THAT_REPORT_THE_IMAGE <= found, (
-        "a pipeline stopped declaring RUNTIME_IMAGE: "
-        f"{sorted(PIPELINES_THAT_REPORT_THE_IMAGE - found)}"
+        f"a pipeline stopped declaring RUNTIME_IMAGE: {sorted(PIPELINES_THAT_REPORT_THE_IMAGE - found)}"
     )
 
 
@@ -136,10 +128,7 @@ def test_the_floor_names_every_profile_document_on_disk() -> None:
     a row here, and one already was. Pinning the floor to the directory makes that a loud failure in the
     change that admits the profile, which is the only moment anyone is looking.
     """
-    on_disk = {
-        str(path.relative_to(REPOSITORY_ROOT))
-        for path in MODEL_PROFILE_ROOT.glob("*.json")
-    }
+    on_disk = {str(path.relative_to(REPOSITORY_ROOT)) for path in MODEL_PROFILE_ROOT.glob("*.json")}
 
     assert set(PROFILES_THAT_PIN_THE_IMAGE) == on_disk, (
         "add the admitted profile to PROFILES_THAT_PIN_THE_IMAGE, or remove the retired one: "
@@ -149,14 +138,9 @@ def test_the_floor_names_every_profile_document_on_disk() -> None:
 
 def test_every_model_profile_pins_the_image_it_was_verified_against() -> None:
     sites = _compatibility_image_sites()
-    profiles = {
-        str(path.relative_to(REPOSITORY_ROOT))
-        for path in MODEL_PROFILE_ROOT.glob("*.json")
-    }
+    profiles = {str(path.relative_to(REPOSITORY_ROOT)) for path in MODEL_PROFILE_ROOT.glob("*.json")}
 
-    assert set(sites) == profiles, (
-        f"model profile without a compatibility.image: {sorted(profiles - set(sites))}"
-    )
+    assert set(sites) == profiles, f"model profile without a compatibility.image: {sorted(profiles - set(sites))}"
 
 
 def test_the_dockerfile_every_runtime_image_and_every_profile_name_one_image() -> None:
@@ -165,10 +149,6 @@ def test_the_dockerfile_every_runtime_image_and_every_profile_name_one_image() -
     sites.update(_runtime_image_sites())
     sites.update(_compatibility_image_sites())
 
-    disagreeing = {
-        location: pinned for location, pinned in sites.items() if pinned != base_image
-    }
+    disagreeing = {location: pinned for location, pinned in sites.items() if pinned != base_image}
 
-    assert disagreeing == {}, (
-        f"these sites do not name the Dockerfile's {base_image}: {disagreeing}"
-    )
+    assert disagreeing == {}, f"these sites do not name the Dockerfile's {base_image}: {disagreeing}"

@@ -6,6 +6,7 @@ person's keypoints and vector, which stay outside Git.
 """
 
 import json
+from typing import Any
 
 import numpy as np
 import pytest
@@ -14,7 +15,7 @@ from media_mcp.pipelines.gst_metadata import parse_frames
 from media_mcp.pipelines.track_metadata import people
 
 
-def _region(**changes) -> dict[str, object]:
+def _region(**changes) -> dict[str, Any]:
     keypoints = {
         "confidence": [0.5 + 0.02 * index for index in range(17)],
         "data": [value for index in range(17) for value in (0.05 * index, 1.1 - 0.05 * index)],
@@ -57,9 +58,7 @@ def _region(**changes) -> dict[str, object]:
 
 
 def _message(*regions: dict[str, object]) -> str:
-    return json.dumps(
-        {"objects": list(regions), "resolution": {"width": 1920, "height": 1080}, "timestamp": 0}
-    )
+    return json.dumps({"objects": list(regions), "resolution": {"width": 1920, "height": 1080}, "timestamp": 0})
 
 
 def test_keypoints_are_moved_from_box_fractions_into_frame_pixels() -> None:

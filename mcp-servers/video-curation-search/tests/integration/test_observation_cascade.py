@@ -40,9 +40,7 @@ async def test_deleting_a_chunk_cascades_to_its_observations_but_not_source_scop
     await conn.execute("DELETE FROM fusion_chunk WHERE chunk_id = %s", (chunk_pk,))
     await conn.commit()
 
-    cursor = await conn.execute(
-        "SELECT modality, chunk_id FROM text_observation WHERE source_id = %s", (source_id,)
-    )
+    cursor = await conn.execute("SELECT modality, chunk_id FROM text_observation WHERE source_id = %s", (source_id,))
     remaining = await cursor.fetchall()
 
     assert remaining == [("summary", None)]

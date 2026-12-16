@@ -20,6 +20,13 @@ Every abnormal run is followed in the same process by a healthy led seek that mu
 at 3 s, and no pipeline may be left alive in any state but `NULL`.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
+
 import gc
 import json
 from dataclasses import dataclass
@@ -68,11 +75,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick
-        for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 @pytest.fixture
@@ -102,9 +105,7 @@ def _source() -> dict[str, str]:
 
 
 def _resolver(profile_id: str) -> ModelProfileResolver:
-    return ModelProfileResolver(
-        manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE
-    )
+    return ModelProfileResolver(manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE)
 
 
 async def _sample_at_3_s(tmp_path: Path, prefix: str, lifecycle: list[str]):
@@ -200,7 +201,8 @@ async def test_clip_video_refuses_a_late_landing_survey_and_the_next_led_clip_op
     assert set(_live_pipeline_states()) <= {"null"}
 
 
-@dataclass(frozen=True)
+# Not frozen: `AnalysisProfile` declares writable attributes, which a frozen dataclass cannot satisfy.
+@dataclass
 class _DetectorProfile:
     """An analysis profile over the committed detector whose reducer reports nothing.
 
@@ -228,10 +230,12 @@ class _DetectorProfile:
 
 async def _detector_profile() -> _DetectorProfile:
     resolved = await _resolver("coco-detection-v1").resolve("coco-detection-v1", profile_version=1)
+    threshold = resolved.manifest.inference.threshold
+    assert threshold is not None
     return _DetectorProfile(
         network_path=resolved.network_path,
         model_proc_path=resolved.model_proc_path,
-        threshold=resolved.manifest.inference.threshold,
+        threshold=threshold,
         labels=tuple(resolved.manifest.fingerprint.labels),
     )
 

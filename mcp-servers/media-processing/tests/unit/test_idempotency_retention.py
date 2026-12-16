@@ -16,8 +16,8 @@ import pytest
 from anyio import Event, create_task_group
 
 from media_mcp.idempotency.memory import (
-    InMemoryIdempotencyRepository,
     IdempotencyScope,
+    InMemoryIdempotencyRepository,
 )
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.operation import (
@@ -159,9 +159,7 @@ async def test_a_running_record_is_never_evicted_even_past_its_ttl() -> None:
     outcomes: list[_Outcome] = []
 
     async def run_long() -> None:
-        outcomes.append(
-            await _run(repository, "long", executions, started=started, release=release)
-        )
+        outcomes.append(await _run(repository, "long", executions, started=started, release=release))
 
     async with create_task_group() as group:
         group.start_soon(run_long)
@@ -176,7 +174,7 @@ async def test_a_running_record_is_never_evicted_even_past_its_ttl() -> None:
         group.start_soon(join_the_running_call)
         release.set()
 
-    owner, joined = outcomes
+    owner, joined = outcomes  # pylint: disable=unbalanced-tuple-unpacking  # both tasks appended one outcome
     assert joined == owner, "a caller arriving late must share the running execution"
     assert executions.count(owner.operation_id) == 1
     assert len(executions) == 3, "the long call ran once and each other key ran once"
@@ -235,6 +233,4 @@ def test_retention_refuses_a_bound_that_is_not_finite_and_positive(
     retention_seconds: float, max_terminal_records: int
 ) -> None:
     with pytest.raises(ValueError):
-        InMemoryIdempotencyRepository(
-            retention_seconds=retention_seconds, max_terminal_records=max_terminal_records
-        )
+        InMemoryIdempotencyRepository(retention_seconds=retention_seconds, max_terminal_records=max_terminal_records)

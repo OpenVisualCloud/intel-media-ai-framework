@@ -1,9 +1,14 @@
+# pylint: disable=too-many-lines  # one table of the profile contract's cases, kept in one module
+
 import hashlib
-from io import BytesIO
 import json
 import os
-from pathlib import Path
 import stat
+from http.client import HTTPMessage
+from io import BytesIO
+from pathlib import Path
+from typing import Any, cast
+from urllib.request import HTTPRedirectHandler, Request
 
 import pytest
 from pydantic import ValidationError
@@ -64,9 +69,7 @@ def test_safe_model_path_rejects_escaping_symlink(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("kind", ["directory", "fifo"])
-def test_safe_model_path_rejects_non_regular_file(
-    tmp_path: Path, kind: str
-) -> None:
+def test_safe_model_path_rejects_non_regular_file(tmp_path: Path, kind: str) -> None:
     cache_root = tmp_path / "cache"
     cache_root.mkdir()
     candidate = cache_root / kind
@@ -87,9 +90,7 @@ def test_safe_model_path_rejects_non_regular_file(
     "kind",
     ["regular_file", "contained_symlink", "escaping_symlink", "directory", "fifo", "missing"],
 )
-def test_contained_regular_file_policy_covers_every_case(
-    tmp_path: Path, kind: str
-) -> None:
+def test_contained_regular_file_policy_covers_every_case(tmp_path: Path, kind: str) -> None:
     root = tmp_path / "root"
     root.mkdir()
     target = root / "target.bin"
@@ -126,13 +127,13 @@ MODEL_PROC_PROFILE = "text-detection-v1"
 MODEL_PROC_PATH = "model-proc/horizontal-text-detection-0001.json"
 
 
-def _document(**overrides: object) -> dict[str, object]:
+def _document(**overrides: object) -> dict[str, Any]:
     """A minimal valid profile document, as JSON rather than as constructed models.
 
     A document is committed JSON, so validating from a mapping is what the runtime actually does;
     building the models directly would skip the discriminator the `input` field exists for.
     """
-    document: dict[str, object] = {
+    document: dict[str, Any] = {
         "profile_id": "example-detection-v1",
         "profile_version": 1,
         "role": "object_detection",
@@ -212,9 +213,7 @@ def test_a_dynamic_input_shape_is_accepted_when_no_model_proc_declares_a_resize(
 
 
 def test_a_static_input_shape_keeps_its_model_proc() -> None:
-    profile = ModelProfile.model_validate(
-        _document(model_proc={"path": MODEL_PROC_PATH, "sha256": "4" * 64})
-    )
+    profile = ModelProfile.model_validate(_document(model_proc={"path": MODEL_PROC_PATH, "sha256": "4" * 64}))
 
     assert profile.input.kind == "static"
     assert profile.input.width == 640
@@ -291,9 +290,7 @@ def test_weights_that_do_not_share_the_networks_stem_are_refused() -> None:
     files = _document()["files"]
     assert isinstance(files, list)
     with pytest.raises(ValidationError, match="stem"):
-        ModelProfile.model_validate(
-            _document(files=[files[0], files[1] | {"path": "example/other.bin"}])
-        )
+        ModelProfile.model_validate(_document(files=[files[0], files[1] | {"path": "example/other.bin"}]))
 
 
 @pytest.mark.parametrize("field", ["batch_size", "inference_interval"])
@@ -301,7 +298,7 @@ def test_a_batch_setting_the_runtime_would_ignore_is_refused(field: str) -> None
     # Both are real `gvadetect` properties that nothing here passes to the element and nothing
     # reports, so a document recording anything but 1 would read as a decision the runtime honours.
     # Widening either means wiring it up and asserting it in the lineage, in the same change.
-    inference = dict(_document()["inference"])  # type: ignore[arg-type]
+    inference = dict(_document()["inference"])
     with pytest.raises(ValidationError):
         ModelProfile.model_validate(_document(inference=inference | {field: 4}))
 
@@ -325,30 +322,24 @@ def test_a_threshold_is_recorded_exactly_where_the_inference_element_reads_one(
     A re-ID or recognition document recording one would read as a filtering decision the runtime
     honours, which is the defect the batch settings above are constrained against.
     """
-    inference = dict(_document()["inference"])  # type: ignore[arg-type]
+    inference = dict(_document()["inference"])
     with pytest.raises(ValidationError, match="threshold"):
-        ModelProfile.model_validate(
-            _document(role=role, inference=inference | {"threshold": threshold})
-        )
+        ModelProfile.model_validate(_document(role=role, inference=inference | {"threshold": threshold}))
 
 
-@pytest.mark.parametrize(
-    "role", ["object_detection", "text_detection", "pose_estimation", "person_reidentification"]
-)
+@pytest.mark.parametrize("role", ["object_detection", "text_detection", "pose_estimation", "person_reidentification"])
 def test_a_precision_hint_is_refused_for_a_role_whose_adapter_does_not_apply_one(role: str) -> None:
     """A hint nothing passes to the element would compile in bf16 under a document saying f32.
 
     Only the recogniser's adapter applies one today. The detection, event and tracking adapters gain
     it in a later change, which widens this set in the same commit.
     """
-    inference = dict(_document()["inference"])  # type: ignore[arg-type]
+    inference = dict(_document()["inference"])
     if role == "person_reidentification":
         inference["threshold"] = None
 
     with pytest.raises(ValidationError, match="precision_hint"):
-        ModelProfile.model_validate(
-            _document(role=role, inference=inference | {"precision_hint": "f32"})
-        )
+        ModelProfile.model_validate(_document(role=role, inference=inference | {"precision_hint": "f32"}))
 
 
 @pytest.mark.parametrize("hint", ["f32", "bf16"])
@@ -359,7 +350,7 @@ def test_a_profile_may_pin_the_runtime_inference_precision(hint: str) -> None:
     .916 in f32), so the precision the runtime computes in is a behaviour-controlling value the
     profile has to be able to record.
     """
-    inference = dict(_document()["inference"])  # type: ignore[arg-type]
+    inference = dict(_document()["inference"])
 
     profile = ModelProfile.model_validate(
         _document(
@@ -375,7 +366,7 @@ def test_a_profile_may_pin_the_runtime_inference_precision(hint: str) -> None:
 def test_an_inference_precision_outside_the_closed_set_is_refused(hint: str) -> None:
     # `FP32` is the IR precision's spelling, not OpenVINO's hint value: accepting it would hand the
     # element a key it refuses only when the first request compiles the model.
-    inference = dict(_document()["inference"])  # type: ignore[arg-type]
+    inference = dict(_document()["inference"])
 
     with pytest.raises(ValidationError, match="precision_hint"):
         ModelProfile.model_validate(_document(inference=inference | {"precision_hint": hint}))
@@ -419,7 +410,7 @@ _CACHED_FILE_NAMES = {
 }
 
 
-def _cached_document(cache_root: Path, contents: dict[str, bytes]) -> dict[str, object]:
+def _cached_document(cache_root: Path, contents: dict[str, bytes]) -> dict[str, Any]:
     """A document recording exactly `contents`, with those bytes written into the cache."""
     files = []
     for role, payload in contents.items():
@@ -490,9 +481,7 @@ def _install(cache_root: Path, profile: ModelProfile, *, size_bytes: int | None 
 
 
 def _committed(profile_id: str) -> ModelProfile:
-    return ModelProfile.model_validate_json(
-        (profiles_directory() / f"{profile_id}.json").read_text(encoding="utf-8")
-    )
+    return ModelProfile.model_validate_json((profiles_directory() / f"{profile_id}.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.anyio
@@ -516,11 +505,12 @@ async def test_resolution_succeeds_when_the_cache_root_is_not_the_documents_gran
         file_spec["sha256"] = hashlib.sha256(b"").hexdigest()
     document.write_text(json.dumps(relaxed), encoding="utf-8")
 
-    resolved = await ModelProfileResolver(
-        manifest_path=document, cache_root=cache_root
-    ).resolve(MODEL_PROC_PROFILE, profile_version=1)
+    resolved = await ModelProfileResolver(manifest_path=document, cache_root=cache_root).resolve(
+        MODEL_PROC_PROFILE, profile_version=1
+    )
 
     assert resolved.model_proc_path == profiles_directory() / MODEL_PROC_PATH
+    assert profile.model_proc is not None
     assert resolved.model_proc_sha256 == profile.model_proc.sha256
     assert resolved.network_path.parent == cache_root / Path(profile.files[0].path).parent
 
@@ -545,9 +535,9 @@ async def test_a_model_proc_whose_recorded_hash_moved_is_an_unavailable_profile(
     document.write_text(json.dumps(tampered), encoding="utf-8")
 
     with pytest.raises(ModelProfileError):
-        await ModelProfileResolver(
-            manifest_path=document, cache_root=cache_root
-        ).resolve(MODEL_PROC_PROFILE, profile_version=1)
+        await ModelProfileResolver(manifest_path=document, cache_root=cache_root).resolve(
+            MODEL_PROC_PROFILE, profile_version=1
+        )
 
 
 def test_every_committed_profile_document_validates_and_its_references_resolve() -> None:
@@ -569,12 +559,8 @@ def test_every_committed_profile_document_validates_and_its_references_resolve()
         assert profile.profile_id == path.stem
         if profile.model_proc is None:
             continue
-        vendored = paths.contained_regular_file(
-            profiles_directory(), profile.model_proc.path, kind="model"
-        )
-        assert (
-            hashlib.sha256(vendored.read_bytes()).hexdigest() == profile.model_proc.sha256
-        )
+        vendored = paths.contained_regular_file(profiles_directory(), profile.model_proc.path, kind="model")
+        assert hashlib.sha256(vendored.read_bytes()).hexdigest() == profile.model_proc.sha256
 
 
 def test_committed_profile_documents_live_only_in_the_package() -> None:
@@ -606,9 +592,7 @@ async def test_discovery_admits_present_bytes_without_hashing_them(tmp_path: Pat
 
     installed = InstalledProfiles.discover(cache_root)
 
-    assert [profile.profile_id for profile in installed.for_role("object_detection")] == [
-        DETECTION_PROFILE
-    ]
+    assert [profile.profile_id for profile in installed.for_role("object_detection")] == [DETECTION_PROFILE]
     assert installed.for_role("text_detection") == []
     resolvers = installed.resolvers_for_role("object_detection")
     assert list(resolvers) == [(DETECTION_PROFILE, 1)]
@@ -635,7 +619,7 @@ def test_discovery_refuses_a_cached_file_whose_size_disagrees_with_the_document(
 # a change to the canonicalization fails these tests instead of moving with them.
 
 
-def _operator_digest(document: dict[str, object]) -> str:
+def _operator_digest(document: dict[str, Any]) -> str:
     content = {key: value for key, value in document.items() if key != "profile_id"}
     canonical = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -647,7 +631,7 @@ def _operator_content(
     *,
     model_proc: bytes | None = None,
     **overrides: object,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """An operator document's content, with its bytes written into the cache and the operator root."""
     files = []
     for role, payload in (("network", b"<net/>"), ("weights", b"weights")):
@@ -683,7 +667,7 @@ def _operator_content(
 
 def _write_operator_document(
     operator_root: Path,
-    content: dict[str, object],
+    content: dict[str, Any],
     *,
     name: str = "tiny",
     profile_id: str | None = None,
@@ -766,9 +750,7 @@ def test_a_renamed_operator_document_is_refused_naming_the_id_its_content_digest
         "operator.tiny-123456789abc",
     ],
 )
-def test_an_operator_document_without_a_derived_operator_identifier_is_refused(
-    tmp_path: Path, profile_id: str
-) -> None:
+def test_an_operator_document_without_a_derived_operator_identifier_is_refused(tmp_path: Path, profile_id: str) -> None:
     """No prefix, a committed identifier, or a malformed one: none can be an operator profile."""
     cache_root, operator_root = _roots(tmp_path)
     _write_operator_document(operator_root, _operator_content(cache_root), profile_id=profile_id)
@@ -794,9 +776,7 @@ def test_an_operator_document_claiming_a_committed_pin_is_refused(tmp_path: Path
 def test_a_speech_document_in_the_operator_root_is_refused(tmp_path: Path) -> None:
     """Operator documents are image model profiles only; a local speech model is not swappable yet."""
     cache_root, operator_root = _roots(tmp_path)
-    _write_operator_document(
-        operator_root, _operator_content(cache_root, role="speech_recognition")
-    )
+    _write_operator_document(operator_root, _operator_content(cache_root, role="speech_recognition"))
 
     with pytest.raises(ModelProfileError, match="not a valid image model profile"):
         InstalledProfiles.discover(cache_root, operator_root=operator_root)
@@ -873,9 +853,7 @@ def test_an_operator_sidecar_under_another_name_is_refused(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("threshold", [float("nan"), float("inf"), 5.0, -0.1])
-def test_an_operator_threshold_outside_zero_to_one_is_refused(
-    tmp_path: Path, threshold: float
-) -> None:
+def test_an_operator_threshold_outside_zero_to_one_is_refused(tmp_path: Path, threshold: float) -> None:
     cache_root, operator_root = _roots(tmp_path)
     content = _operator_content(cache_root)
     content["inference"] = {**content["inference"], "threshold": threshold}
@@ -885,9 +863,7 @@ def test_an_operator_threshold_outside_zero_to_one_is_refused(
         InstalledProfiles.discover(cache_root, operator_root=operator_root)
 
 
-@pytest.mark.parametrize(
-    "claim", [{"pin": "operator_supplied"}, {"profile_id": "operator.tiny-0123456789abcdef"}]
-)
+@pytest.mark.parametrize("claim", [{"pin": "operator_supplied"}, {"profile_id": "operator.tiny-0123456789abcdef"}])
 def test_a_committed_document_claiming_the_operator_tier_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claim: dict[str, str]
 ) -> None:
@@ -944,6 +920,7 @@ async def test_an_operator_model_proc_resolves_under_the_operator_root(tmp_path:
     assert resolved.model_proc_path == operator_root / "model-proc" / f"{digest}.json"
     assert resolved.model_proc_sha256 == digest
     # Hashed per call, like every other recorded file.
+    assert resolved.model_proc_path is not None
     resolved.model_proc_path.write_bytes(payload.replace(b"2.2.0", b"2.2.1"))
     with pytest.raises(ModelProfileError):
         await resolver.resolve(profile_id, profile_version=1)
@@ -970,9 +947,7 @@ def test_an_operator_document_symlinked_out_of_the_root_is_refused(tmp_path: Pat
 
 
 @pytest.mark.parametrize("damage", ["absent", "partial", "wrong_size"])
-def test_missing_operator_bytes_stop_discovery_naming_the_document_and_the_paths(
-    tmp_path: Path, damage: str
-) -> None:
+def test_missing_operator_bytes_stop_discovery_naming_the_document_and_the_paths(tmp_path: Path, damage: str) -> None:
     """Unlike a committed profile, absent bytes are an error: the operator wrote this document to serve it.
 
     The message names the document and each path, and never `prepare-models`, which cannot supply
@@ -1025,12 +1000,8 @@ def test_the_fingerprint_digest_ignores_key_order_and_moves_with_a_changed_value
     # The durable pin: it must not move when a mapping is built in a different order, and it must
     # move when the network's declared post-processing does.
     port = ModelPortDescription(name="images", partial_shape="[1,3,640,640]", element_type="f32")
-    ordered = ModelDescription(
-        model_info={"labels": "cat dog", "model_type": "YOLO"}, inputs=[port], outputs=[port]
-    )
-    reordered = ModelDescription(
-        model_info={"model_type": "YOLO", "labels": "cat dog"}, inputs=[port], outputs=[port]
-    )
+    ordered = ModelDescription(model_info={"labels": "cat dog", "model_type": "YOLO"}, inputs=[port], outputs=[port])
+    reordered = ModelDescription(model_info={"model_type": "YOLO", "labels": "cat dog"}, inputs=[port], outputs=[port])
     changed = ModelDescription(
         model_info={"labels": "cat dog", "model_type": "yolo_v11"}, inputs=[port], outputs=[port]
     )
@@ -1070,9 +1041,7 @@ def test_the_fingerprint_digest_of_one_described_network_is_a_fixed_literal() ->
 
 
 @pytest.mark.parametrize("kind", ["directory", "fifo"])
-def test_prepare_models_destination_rejects_non_regular_file(
-    tmp_path: Path, kind: str
-) -> None:
+def test_prepare_models_destination_rejects_non_regular_file(tmp_path: Path, kind: str) -> None:
     # The acquisition script applies the same three-part path policy as the resolver, so a
     # directory or a special file already occupying an approved destination is rejected rather
     # than treated as a missing download target.
@@ -1179,25 +1148,21 @@ def test_the_direct_allowlist_is_exactly_the_measured_origins() -> None:
 
 def test_a_redirect_to_an_unlisted_host_is_refused_before_it_is_followed() -> None:
     """Every hop is checked, not only the last: an unlisted host is never contacted at all."""
-    from urllib.request import Request
-
     handler = direct.AllowlistedRedirects()
     request = Request("https://huggingface.co/OpenVINO/model/resolve/0/model.bin")
-    headers: dict[str, str] = {}
+    headers = HTTPMessage()
 
     followed = handler.redirect_request(
-        request, None, 302, "Found", headers, "https://us.aws.cdn.hf.co/xet-bridge-us/object"
+        request, BytesIO(), 302, "Found", headers, "https://us.aws.cdn.hf.co/xet-bridge-us/object"
     )
     assert followed is not None
     assert followed.full_url == "https://us.aws.cdn.hf.co/xet-bridge-us/object"
     for refused in ("https://cdn.example.invalid/object", "http://us.aws.cdn.hf.co/object"):
         with pytest.raises(RuntimeError, match="unapproved model redirect"):
-            handler.redirect_request(request, None, 302, "Found", headers, refused)
+            handler.redirect_request(request, BytesIO(), 302, "Found", headers, refused)
 
 
-def test_a_final_url_on_an_unlisted_host_is_still_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_final_url_on_an_unlisted_host_is_still_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The response's own URL is re-checked too, whatever opener produced it, and nothing is named."""
     content = b"model bytes"
     manifest = tmp_path / "profile.json"
@@ -1233,14 +1198,11 @@ def test_a_final_url_on_an_unlisted_host_is_still_refused(
 
 def test_acquisition_opens_through_the_allowlisting_redirect_handler_only() -> None:
     """A second, plain redirect handler in the opener would follow a hop this one refused."""
-    from urllib.request import HTTPRedirectHandler
-
     redirect_handlers = [
-        handler for handler in direct._OPENER.handlers if isinstance(handler, HTTPRedirectHandler)
+        handler for handler in cast(Any, direct._OPENER).handlers if isinstance(handler, HTTPRedirectHandler)
     ]
 
     assert [type(handler) for handler in redirect_handlers] == [direct.AllowlistedRedirects]
-
 
 
 def test_a_derivation_input_whose_final_url_is_unlisted_is_refused(

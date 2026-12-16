@@ -6,14 +6,14 @@ import anyio
 import pytest
 from mcp.client import Client
 
-from media_mcp.configuration import ConfigurationError, ServerConfiguration
 from media_mcp.composition import build_server, tracking_dependencies
+from media_mcp.configuration import ConfigurationError, ServerConfiguration
 from media_mcp.mcp.server import PROTOCOL_VERSION
 from media_mcp.pipelines.gst_tracks import GstTrackingAnalyzer
 from media_mcp.pipelines.models import (
     InstalledProfiles,
-    ModelProfileResolver,
     ModelProfile,
+    ModelProfileResolver,
     profiles_directory,
 )
 
@@ -35,17 +35,13 @@ def _installed(tmp_path: Path, *names: str) -> tuple[InstalledProfiles, dict[str
 def _configuration(tmp_path: Path, **environment: str) -> ServerConfiguration:
     workspace = tmp_path / "workspace"
     workspace.mkdir(exist_ok=True)
-    return ServerConfiguration.from_environment(
-        {"MEDIA_MCP_WORKSPACE_ROOT": str(workspace), **environment}
-    )
+    return ServerConfiguration.from_environment({"MEDIA_MCP_WORKSPACE_ROOT": str(workspace), **environment})
 
 
 def test_a_pose_and_a_reid_profile_wire_track_objects_with_the_deployment_settings(
     tmp_path: Path,
 ) -> None:
-    installed, resolvers = _installed(
-        tmp_path, "person-pose-v1", "person-reid-v1", "coco-detection-v1"
-    )
+    installed, resolvers = _installed(tmp_path, "person-pose-v1", "person-reid-v1", "coco-detection-v1")
     configuration = _configuration(
         tmp_path,
         MEDIA_MCP_INFERENCE_THREADS="pose_estimation:8,person_reidentification:4",
@@ -60,16 +56,14 @@ def test_a_pose_and_a_reid_profile_wire_track_objects_with_the_deployment_settin
     assert dict(wired.detection_profiles) == {("person-pose-v1", 1): resolvers["person-pose-v1"]}
     assert dict(wired.reid_profiles) == {("person-reid-v1", 1): resolvers["person-reid-v1"]}
     assert isinstance(wired.analyzer, GstTrackingAnalyzer)
-    assert wired.analyzer.inference_threads.for_role("pose_estimation") == 8
-    assert wired.analyzer.inference_threads.for_role("person_reidentification") == 4
+    assert wired.analyzer.inference_threads.for_role("pose_estimation") == 8  # pylint: disable=no-member  # narrowed by the isinstance above
+    assert wired.analyzer.inference_threads.for_role("person_reidentification") == 4  # pylint: disable=no-member  # narrowed by the isinstance above
     assert wired.feature_interval == 2
     assert wired.reid_override is override
 
 
 @pytest.mark.parametrize("present", [(), ("person-pose-v1",), ("person-reid-v1",)])
-def test_without_both_roles_installed_there_is_no_track_objects(
-    tmp_path: Path, present: tuple[str, ...]
-) -> None:
+def test_without_both_roles_installed_there_is_no_track_objects(tmp_path: Path, present: tuple[str, ...]) -> None:
     installed, _ = _installed(tmp_path, *present)
 
     assert tracking_dependencies(installed, _configuration(tmp_path)) is None

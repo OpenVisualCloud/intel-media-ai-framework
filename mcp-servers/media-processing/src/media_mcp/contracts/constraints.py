@@ -18,6 +18,4 @@ MAXIMUM_ACCESS_URL_TTL_SECONDS = 3600
 # Workspace artifact URIs, as an allowlist. The `ArtifactRef` field validator remains the authority
 # on normalization, but a pattern is what reaches the published document — and this is the one
 # constraint in the published kernel where a schema-only reader's mistake is a path escape.
-WORKSPACE_ARTIFACT_URI_PATTERN = (
-    r"^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$"
-)
+WORKSPACE_ARTIFACT_URI_PATTERN = r"^workspace://artifacts(/[A-Za-z0-9][A-Za-z0-9._-]*)+$"

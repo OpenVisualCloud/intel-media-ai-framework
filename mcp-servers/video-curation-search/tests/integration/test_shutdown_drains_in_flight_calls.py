@@ -53,8 +53,12 @@ async def server(pg_container):
     env.pop("PGVECTOR_PASSWORD", None)
     process = subprocess.Popen(
         [sys.executable, str(_SERVER_SCRIPT), str(port)],
-        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
+    assert process.stdout is not None and process.stderr is not None
     url = f"http://127.0.0.1:{port}"
     try:
         async with httpx.AsyncClient(trust_env=False) as client:
@@ -78,20 +82,26 @@ async def server(pg_container):
 
 
 async def test_a_search_in_flight_at_sigterm_is_answered_and_traced_before_the_server_exits(
-    server, conn,
+    server,
+    conn,
 ):
     process, url = server
     tenant, job_id = "shutdown-drain", "shutdown-drain-job"
     call = {
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
         "params": {"name": "search", "arguments": {"query": "a red car", "tenant": tenant, "job_id": job_id}},
     }
 
     async with httpx.AsyncClient(trust_env=False, timeout=_EXIT_TIMEOUT_S) as client:
-        in_flight = asyncio.create_task(client.post(
-            f"{url}/mcp", json=call,
-            headers={"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"},
-        ))
+        in_flight = asyncio.create_task(
+            client.post(
+                f"{url}/mcp",
+                json=call,
+                headers={"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"},
+            )
+        )
         marker = await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), _STARTUP_TIMEOUT_S)
         assert marker.strip() == EMBEDDING_STARTED
         process.send_signal(signal.SIGTERM)
@@ -108,6 +118,7 @@ async def test_a_search_in_flight_at_sigterm_is_answered_and_traced_before_the_s
     assert returncode in (0, -signal.SIGTERM)
     assert "ASGI callable returned without completing response" not in server_log
     cursor = await conn.execute(
-        "SELECT count(*) FROM search_trace WHERE tenant = %s AND job_id = %s", (tenant, job_id),
+        "SELECT count(*) FROM search_trace WHERE tenant = %s AND job_id = %s",
+        (tenant, job_id),
     )
     assert await cursor.fetchone() == (1,)

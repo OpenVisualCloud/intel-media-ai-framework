@@ -11,14 +11,14 @@ from pydantic import ValidationError
 
 from media_mcp.contracts.artifact import ArtifactRef
 from media_mcp.contracts.caption import (
+    MAX_CAPTION_IMAGES_PER_REQUEST,
+    MAX_DESCRIPTION_CHARACTERS,
     CaptionImageData,
     CaptionImageResult,
     FrameObservation,
-    MAX_CAPTION_IMAGES_PER_REQUEST,
-    json_escaped_text_bytes,
-    MAX_DESCRIPTION_CHARACTERS,
-    require_within_caption_text_budget,
     VisualExecutionLineage,
+    json_escaped_text_bytes,
+    require_within_caption_text_budget,
 )
 from media_mcp.contracts.common import ExecutionMetrics, StructuredError
 from media_mcp.contracts.frames import FrameEvidence
@@ -269,9 +269,7 @@ def test_the_counts_summarize_the_entries_rather_than_being_asserted() -> None:
     # Data is the usable subset, so it is never present with nothing usable in it: no successes at all
     # is an error envelope carrying no data.
     with pytest.raises(ValidationError):
-        CaptionImageData(
-            image_count=1, succeeded_count=0, failed_count=1, observations=[_failed()]
-        )
+        CaptionImageData(image_count=1, succeeded_count=0, failed_count=1, observations=[_failed()])
 
 
 def test_a_partial_result_carries_both_halves_and_agrees_with_its_entries() -> None:
@@ -291,8 +289,7 @@ def test_a_partial_result_carries_both_halves_and_agrees_with_its_entries() -> N
         # `partial` with an error but nothing failed: the shared rule is satisfied and the claim is
         # still false, which is why this tool checks the two against each other.
         CaptionImageResult.model_validate(
-            _result(_described()).model_dump()
-            | {"status": "partial", "error": partial.error.model_dump()}
+            _result(_described()).model_dump() | {"status": "partial", "error": partial.error.model_dump()}
         )
     # And the shared envelope rule still holds: partial without an error is not partial.
     with pytest.raises(ValidationError):
@@ -330,9 +327,7 @@ def _longest_admitted_fill(character: str) -> str:
     while low < high:
         candidate = (low + high + 1) // 2
         try:
-            require_within_caption_text_budget(
-                [character * candidate] * MAX_CAPTION_IMAGES_PER_REQUEST
-            )
+            require_within_caption_text_budget([character * candidate] * MAX_CAPTION_IMAGES_PER_REQUEST)
         except ValueError:
             high = candidate - 1
         else:
@@ -371,9 +366,9 @@ def test_the_budget_charges_a_description_what_the_serializer_actually_emits(
     helper and the serializer are shared.
     """
     baseline, filled = "a", character * 1_000
-    measured = len(
-        _result(_described(description=filled)).model_dump_json().encode("utf-8")
-    ) - len(_result(_described(description=baseline)).model_dump_json().encode("utf-8"))
+    measured = len(_result(_described(description=filled)).model_dump_json().encode("utf-8")) - len(
+        _result(_described(description=baseline)).model_dump_json().encode("utf-8")
+    )
     charged = json_escaped_text_bytes(filled) - json_escaped_text_bytes(baseline)
 
     assert measured == charged, (

@@ -17,10 +17,11 @@ Neither operation owns an idempotency key or an artifact, so nothing about them 
 the deadline themselves.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from secrets import token_urlsafe
 from time import monotonic_ns
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar, cast
 
 from anyio import current_time, fail_after
 
@@ -122,29 +123,19 @@ class _MetadataProbeService(Generic[RequestT, ResultT]):
             started_ns=monotonic_ns(),
         )
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return self._error_result(
-                attempt, None, OperationFailure.source_unavailable()
-            )
+            return self._error_result(attempt, None, OperationFailure.source_unavailable())
 
         resolved_for_error: ResolvedSource | None = None
         try:
             with fail_after(request.execution.timeout_seconds) as deadline_scope:
                 async with self._capacity.admit():
-                    async with self._source_resolver.lease(
-                        self._execution_context, request.source
-                    ) as resolved:
+                    async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                         resolved_for_error = resolved
-                        return await self._probe_resolved(
-                            request, attempt, resolved, deadline_scope.deadline
-                        )
+                        return await self._probe_resolved(request, attempt, resolved, deadline_scope.deadline)
         except CapacityExceeded:
-            return self._error_result(
-                attempt, None, OperationFailure.capacity_exceeded()
-            )
+            return self._error_result(attempt, None, OperationFailure.capacity_exceeded())
         except SourcePolicyError as error:
-            return self._error_result(
-                attempt, None, OperationFailure.source_policy(error.code, str(error))
-            )
+            return self._error_result(attempt, None, OperationFailure.source_policy(error.code, str(error)))
         except TimeoutError:
             return self._error_result(
                 attempt,
@@ -164,15 +155,11 @@ class _MetadataProbeService(Generic[RequestT, ResultT]):
             remaining_seconds = deadline - current_time()
             if remaining_seconds <= 0:
                 raise TimeoutError
-            discovered = await self._discoverer.discover(
-                resolved.path, remaining_seconds
-            )
+            discovered = await self._discoverer.discover(resolved.path, remaining_seconds)
             data = self._data(discovered)
         except MediaDiscoveryError as error:
-            return self._error_result(
-                attempt, source, OperationFailure.media_stage(error)
-            )
-        return self.result_type(
+            return self._error_result(attempt, source, OperationFailure.media_stage(error))
+        return self._new_result(
             status="ok",
             operation_id=attempt.operation_id,
             source=source,
@@ -181,10 +168,13 @@ class _MetadataProbeService(Generic[RequestT, ResultT]):
             metrics=attempt.metrics(),
         )
 
+    def _new_result(self, **fields: Any) -> ResultT:
+        # `ResultT` is bounded by the base model, which declares no envelope fields; each concrete
+        # result type does, so the call is typed as the keyword constructor it is at runtime.
+        return cast(Callable[..., ResultT], self.result_type)(**fields)
+
     @staticmethod
-    def _source_identity(
-        request: RequestT, resolved: ResolvedSource
-    ) -> SourceIdentity:
+    def _source_identity(request: RequestT, resolved: ResolvedSource) -> SourceIdentity:
         return SourceIdentity(
             uri=request.source.uri,
             source_id=resolved.source_id,
@@ -193,9 +183,7 @@ class _MetadataProbeService(Generic[RequestT, ResultT]):
         )
 
     @classmethod
-    def _optional_source_identity(
-        cls, request: RequestT, resolved: ResolvedSource | None
-    ) -> SourceIdentity | None:
+    def _optional_source_identity(cls, request: RequestT, resolved: ResolvedSource | None) -> SourceIdentity | None:
         if resolved is None:
             return None
         return cls._source_identity(request, resolved)
@@ -206,7 +194,7 @@ class _MetadataProbeService(Generic[RequestT, ResultT]):
         source: SourceIdentity | None,
         failure: OperationFailure,
     ) -> ResultT:
-        return self.result_type(
+        return self._new_result(
             status="error",
             operation_id=attempt.operation_id,
             source=source,
@@ -241,9 +229,7 @@ class ProbeVideoService(_MetadataProbeService[ProbeVideoRequest, ProbeVideoResul
                     frame_rate_numerator=stream.frame_rate_numerator,
                     frame_rate_denominator=stream.frame_rate_denominator,
                     pixel_aspect_ratio_numerator=stream.pixel_aspect_ratio_numerator,
-                    pixel_aspect_ratio_denominator=(
-                        stream.pixel_aspect_ratio_denominator
-                    ),
+                    pixel_aspect_ratio_denominator=(stream.pixel_aspect_ratio_denominator),
                     variable_frame_rate=stream.variable_frame_rate,
                 )
                 for stream in discovered.video_streams

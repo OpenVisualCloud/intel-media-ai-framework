@@ -21,10 +21,9 @@ from media_mcp.contracts.common import (
     ResultContractModel,
     SourceClassification,
     StatusField,
-    validate_result_state,
     WarningsField,
+    validate_result_state,
 )
-
 
 EvidenceModality = Literal["speech", "visual"]
 

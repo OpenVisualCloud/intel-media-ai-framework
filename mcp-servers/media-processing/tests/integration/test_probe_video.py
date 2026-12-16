@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
@@ -12,12 +13,8 @@ from media_mcp.pipelines.gst_discover import GstPbutilsMediaDiscoverer
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
 FIXTURE = Path(__file__).parents[1] / "media" / "h264-aac-2s.mp4"
-VIDEO_ONLY_FIXTURE = (
-    Path(__file__).parents[1] / "media" / "h264-video-only-2s.mp4"
-)
-AUDIO_ONLY_FIXTURE = (
-    Path(__file__).parents[1] / "media" / "aac-audio-only-2s.mp4"
-)
+VIDEO_ONLY_FIXTURE = Path(__file__).parents[1] / "media" / "h264-video-only-2s.mp4"
+AUDIO_ONLY_FIXTURE = Path(__file__).parents[1] / "media" / "aac-audio-only-2s.mp4"
 VFR_FIXTURE = Path(__file__).parents[1] / "media" / "h264-vfr-2s.mp4"
 
 
@@ -59,6 +56,7 @@ async def test_probe_video_reports_known_mp4_streams(tmp_path) -> None:
     assert result.data is not None
     assert result.data.container is not None
     assert "video/quicktime" in result.data.container
+    assert result.data.duration_ns is not None
     assert 1_950_000_000 <= result.data.duration_ns <= 2_100_000_000
     assert result.data.seekable is True
     assert len(result.data.video_streams) == 1
@@ -94,10 +92,12 @@ async def test_probe_video_discovers_verified_bytes_when_workspace_path_is_repla
     replacement_path = input_root / "replacement.bin"
     replacement_path.write_bytes(b"not the verified media bytes")
 
+    verified_path = source_path
+
     class ReplacingDiscoverer:
-        async def discover(self, path: Path, timeout_seconds: int):
-            replacement_path.replace(source_path)
-            return await GstPbutilsMediaDiscoverer().discover(path, timeout_seconds)
+        async def discover(self, source_path: Path, timeout_seconds: float):
+            replacement_path.replace(verified_path)
+            return await GstPbutilsMediaDiscoverer().discover(source_path, timeout_seconds)
 
     context = LocalExecutionContextProvider().provision(
         VerifiedIdentity(principal_id="developer", tenant_id="local"),

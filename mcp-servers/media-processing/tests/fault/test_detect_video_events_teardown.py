@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """Where a failed `detect_video_events` call's pipeline is finally released, and what that costs the loop.
 
 **The hazard this file pins was measured here before it was fixed.** Releasing a request-owned inference
@@ -19,17 +20,22 @@ Each abnormal run is followed by a healthy one in the same process, because nati
 operation boundaries.
 """
 
-from dataclasses import dataclass
-from hashlib import sha256
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import json
-from pathlib import Path
-from shutil import copyfile
 import struct
 import threading
 import time
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from shutil import copyfile
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.contracts.events import DetectVideoEventsRequest
@@ -84,14 +90,14 @@ class _DetectorProfile:
 
 
 async def _profile() -> _DetectorProfile:
-    resolver = ModelProfileResolver(
-        manifest_path=profiles_directory() / f"{DETECTOR_ID}.json", cache_root=MODEL_CACHE
-    )
+    resolver = ModelProfileResolver(manifest_path=profiles_directory() / f"{DETECTOR_ID}.json", cache_root=MODEL_CACHE)
     resolved = await resolver.resolve(DETECTOR_ID, profile_version=1)
+    threshold = resolved.manifest.inference.threshold
+    assert threshold is not None
     return _DetectorProfile(
         network_path=resolved.network_path,
         model_proc_path=resolved.model_proc_path,
-        threshold=resolved.manifest.inference.threshold,
+        threshold=threshold,
         labels=tuple(resolved.manifest.fingerprint.labels),
     )
 
@@ -212,9 +218,7 @@ def _service(context, profile, analyzer) -> DetectVideoEventsService:
     )
 
 
-def _request(
-    context, key: str, name: str = FIXTURE.name, payload: bytes | None = None
-) -> DetectVideoEventsRequest:
+def _request(context, key: str, name: str = FIXTURE.name, payload: bytes | None = None) -> DetectVideoEventsRequest:
     payload = FIXTURE.read_bytes() if payload is None else payload
     return DetectVideoEventsRequest.model_validate(
         {
@@ -264,6 +268,7 @@ def _repeated_pts() -> bytes:
 async def _detect_watching_the_loop(service, request, finalizations):
     """Run one call with a loop-lag sampler beside it; the finalizations seen when it returned."""
     lag = _LoopLag()
+    result = finalized_at_return = None
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(lag.run)
         try:
@@ -271,6 +276,8 @@ async def _detect_watching_the_loop(service, request, finalizations):
         finally:
             finalized_at_return = list(finalizations.threads)
             lag.stop()
+    assert result is not None
+    assert finalized_at_return is not None
     return result, finalized_at_return, lag.worst_seconds
 
 
@@ -294,9 +301,7 @@ async def _healthy_call_in_the_same_process(context, profile, finalizations, wor
     finalizations.threads.clear()
     service = _service(context, profile, GstVideoEventAnalyzer(lifecycle.append))
 
-    result, finalized, worst_lag = await _detect_watching_the_loop(
-        service, _request(context, "healthy"), finalizations
-    )
+    result, finalized, worst_lag = await _detect_watching_the_loop(service, _request(context, "healthy"), finalizations)
 
     assert result.status == "ok", result.error
     assert result.metrics.bus_outcome == "eos"
@@ -306,9 +311,7 @@ async def _healthy_call_in_the_same_process(context, profile, finalizations, wor
     _assert_no_staged_artifacts(workspace_root)
 
 
-async def test_a_deadline_releases_the_analysis_pipeline_before_the_call_returns(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_deadline_releases_the_analysis_pipeline_before_the_call_returns(tmp_path, monkeypatch) -> None:
     context, workspace_root = _workspace(tmp_path)
     profile = await _profile()
     finalizations = _Finalizations()
@@ -339,9 +342,7 @@ async def test_a_deadline_releases_the_analysis_pipeline_before_the_call_returns
     await _healthy_call_in_the_same_process(context, profile, finalizations, workspace_root)
 
 
-async def test_a_cancel_mid_analysis_releases_the_pipeline_before_the_cancel_unwinds(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_cancel_mid_analysis_releases_the_pipeline_before_the_cancel_unwinds(tmp_path, monkeypatch) -> None:
     context, workspace_root = _workspace(tmp_path)
     profile = await _profile()
     finalizations = _Finalizations()
@@ -374,7 +375,7 @@ async def test_a_cancel_mid_analysis_releases_the_pipeline_before_the_cancel_unw
         sampler.start_soon(lag.run)
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(cancelled_call, scope)
-            await anyio.to_thread.run_sync(clock.entered.wait, 30)
+            await to_thread.run_sync(clock.entered.wait, 30)
             assert clock.entered.is_set(), "the analysis never reached its pump"
             scope.cancel()
             clock.release.set()

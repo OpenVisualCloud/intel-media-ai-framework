@@ -5,19 +5,18 @@ redirect, a recorded size and hash per file, an atomic rename — and giving tha
 would be a regression wherever a model is published as ready-made IR at a stable URL.
 """
 
-from email.message import Message
 import json
 import os
-from pathlib import Path
 import shutil
+from http.client import HTTPMessage, HTTPResponse
+from pathlib import Path
 from typing import IO
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from acquisition.verification import sha256_file, verify
 from media_mcp.assets.admission import create_published_directory
 from media_mcp.paths import PUBLISHED_FILE_MODE, contained_destination, contained_regular_file
-
-from acquisition.verification import sha256_file, verify
 
 #: Every origin a `direct` profile or a derivation's input may be fetched from, and every host a
 #: redirect may lead to.
@@ -46,13 +45,13 @@ class AllowlistedRedirects(HTTPRedirectHandler):
     request made to an intermediate hop on the way there, and this does.
     """
 
-    def redirect_request(
+    def redirect_request(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the base handler's signature
         self,
         req: Request,
-        fp: IO[bytes] | None,
+        fp: IO[bytes],
         code: int,
         msg: str,
-        headers: Message,
+        headers: HTTPMessage,
         newurl: str,
     ) -> Request | None:
         _require_allowlisted(newurl, refusal="unapproved model redirect")
@@ -62,7 +61,7 @@ class AllowlistedRedirects(HTTPRedirectHandler):
 _OPENER = build_opener(AllowlistedRedirects)
 
 
-def urlopen(url: str, timeout: float) -> IO[bytes]:
+def urlopen(url: str, timeout: float) -> HTTPResponse:
     """Open `url` through an opener that refuses an unlisted redirect hop before it is followed."""
     return _OPENER.open(url, timeout=timeout)
 
@@ -86,9 +85,7 @@ def acquire(output_root: Path, manifest_path: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     model_proc_spec = manifest.get("model_proc")
     if model_proc_spec is not None:
-        model_proc = contained_regular_file(
-            manifest_path.parent, model_proc_spec["path"], kind="model"
-        )
+        model_proc = contained_regular_file(manifest_path.parent, model_proc_spec["path"], kind="model")
         if sha256_file(model_proc) != model_proc_spec["sha256"]:
             raise RuntimeError(f"checksum verification failed for {model_proc}")
 

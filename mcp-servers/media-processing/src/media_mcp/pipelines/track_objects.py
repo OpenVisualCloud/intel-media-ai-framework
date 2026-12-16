@@ -17,24 +17,25 @@ event loop, and they own no native state, so they are bounded by the same deadli
 second one.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import Literal, cast
 
 from anyio import CancelScope, current_time, fail_after, to_thread
 
 from media_mcp.assets.admission import AssetAdmissionError
-from media_mcp.contracts.common import ExecutionRef, SourceIdentity
+from media_mcp.contracts.common import ExecutionRef, PipelineFinalState, SourceIdentity
 from media_mcp.contracts.tracks import (
     RESPONSE_CEILING_BYTES,
+    TrackingLineage,
+    TrackingModelLineage,
     TrackObjectsMetrics,
     TrackObjectsRequest,
     TrackObjectsResult,
-    TrackingLineage,
-    TrackingModelLineage,
 )
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
@@ -71,6 +72,10 @@ from media_mcp.sources.workspace import (
 )
 
 TOOL_CONTRACT = "track_objects@0.1.0"
+#: What the metrics contract admits. The graph runner reports the value as a plain `str`; the contract
+#: model validates it when the metrics are built, so the casts below only tell the type checker what
+#: that validation already enforces.
+_BusOutcome = Literal["eos", "range-complete", "error", "cancelled"]
 PIPELINE = "dlstreamer-pose-reid-tracking"
 
 #: Detections shorter than this are not tracked, as the PoC tracker's inputs were not: a person under
@@ -158,9 +163,7 @@ class TrackObjectsService:
         if resolvers is None:
             return error_result(
                 token_urlsafe(18),
-                OperationFailure.inference_stage(
-                    TrackingProfileUnsupported("A tracking profile is not installed.")
-                ),
+                OperationFailure.inference_stage(TrackingProfileUnsupported("A tracking profile is not installed.")),
             )
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
@@ -180,9 +183,7 @@ class TrackObjectsService:
 
     def _resolvers(self, request: TrackObjectsRequest) -> _Resolvers | None:
         options = request.options
-        detector = self._detection_profiles.get(
-            (options.detection_profile_id, options.detection_profile_version)
-        )
+        detector = self._detection_profiles.get((options.detection_profile_id, options.detection_profile_version))
         reid = self._reid_profiles.get((options.reid_profile_id, options.reid_profile_version))
         if detector is None or reid is None:
             return None
@@ -198,9 +199,7 @@ class TrackObjectsService:
         deadline: CancelScope | None = None
         try:
             with fail_after(request.execution.timeout_seconds) as deadline:
-                async with self._source_resolver.lease(
-                    self._execution_context, request.source
-                ) as resolved:
+                async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                     call.source = _source_identity(request, resolved)
                     profiles = await self._verified_profiles(request, resolvers)
                     call.lineage = _lineage(profiles)
@@ -227,35 +226,27 @@ class TrackObjectsService:
             failure = OperationFailure.inference_stage(error)
         except TimeoutError:
             failure = OperationFailure.deadline_exceeded()
-        return call.outcome(operation_id).failed(failure)
+        return call.outcome(operation_id).failed(
+            failure  # pylint: disable=used-before-assignment  # every except arm assigns it or raises; the try body returns
+        )
 
-    async def _verified_profiles(
-        self, request: TrackObjectsRequest, resolvers: _Resolvers
-    ) -> _Profiles:
+    async def _verified_profiles(self, request: TrackObjectsRequest, resolvers: _Resolvers) -> _Profiles:
         options = request.options
         detector = await resolvers.detector.resolve(
             options.detection_profile_id, profile_version=options.detection_profile_version
         )
-        reid = await resolvers.reid.resolve(
-            options.reid_profile_id, profile_version=options.reid_profile_version
-        )
+        reid = await resolvers.reid.resolve(options.reid_profile_id, profile_version=options.reid_profile_version)
         override = await self._verified_override(reid)
         return _Profiles(detector=detector, reid=reid, override=override)
 
-    async def _verified_override(
-        self, reid: ResolvedModelProfile
-    ) -> VerifiedReidWeights | None:
+    async def _verified_override(self, reid: ResolvedModelProfile) -> VerifiedReidWeights | None:
         """Re-verify the deployment's re-ID override, when it replaces the profile asked for."""
         if self._reid_override is None:
             return None
         try:
-            weights = await to_thread.run_sync(
-                self._reid_override.verify, abandon_on_cancel=False
-            )
+            weights = await to_thread.run_sync(self._reid_override.verify, abandon_on_cancel=False)
         except AssetAdmissionError as error:
-            raise ModelProfileError(
-                "The deployment's re-identification weights are unavailable."
-            ) from error
+            raise ModelProfileError("The deployment's re-identification weights are unavailable.") from error
         manifest = reid.manifest
         if (weights.parent_profile_id, weights.parent_profile_version) != (
             manifest.profile_id,
@@ -284,8 +275,7 @@ class TrackObjectsService:
             detector=_stage(profiles.detector),
             reid=reid,
             camera_motion_exclusions=tuple(
-                (box.x_min, box.y_min, box.x_max, box.y_max)
-                for box in options.camera_motion_exclusions
+                (box.x_min, box.y_min, box.x_max, box.y_max) for box in options.camera_motion_exclusions
             ),
             colour_every=self._feature_interval,
             corners_every=self._feature_interval,
@@ -293,9 +283,7 @@ class TrackObjectsService:
         )
 
     @staticmethod
-    def _assemble(
-        request: TrackObjectsRequest, analysis: TrackingAnalysis, outcome: "_Outcome"
-    ) -> TrackObjectsResult:
+    def _assemble(request: TrackObjectsRequest, analysis: TrackingAnalysis, outcome: "_Outcome") -> TrackObjectsResult:
         """Association and the reply, or the typed refusal; runs on a worker thread."""
         if not analysis.frames:
             return outcome.failed(
@@ -321,8 +309,7 @@ class TrackObjectsService:
             result = outcome.succeeded(data, analysis)
             if len(result.model_dump_json().encode("utf-8")) > RESPONSE_CEILING_BYTES:
                 raise TrackResultUnsupported(
-                    "The tracking result is larger than one response may be. "
-                    "Retry over a shorter source range."
+                    "The tracking result is larger than one response may be. Retry over a shorter source range."
                 )
         except TrackResultUnsupported as error:
             return outcome.failed(_model_stage_refusal(error.code, str(error), analysis))
@@ -377,7 +364,7 @@ class _Outcome:
     lineage: TrackingLineage | None
 
     def succeeded(self, data, analysis: TrackingAnalysis) -> TrackObjectsResult:
-        return TrackObjectsResult(
+        return TrackObjectsResult(  # pyright: ignore[reportCallIssue]  # the default of `warnings` sits in its Annotated Field, which pyright does not read
             status="ok",
             operation_id=self.operation_id,
             source=self.source,
@@ -386,13 +373,13 @@ class _Outcome:
             execution=self.execution,
             metrics=TrackObjectsMetrics(
                 elapsed_ns=monotonic_ns() - self.started_ns,
-                bus_outcome=analysis.bus_outcome,
-                pipeline_final_state=analysis.pipeline_final_state,
+                bus_outcome=cast(_BusOutcome, analysis.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState, analysis.pipeline_final_state),
             ),
         )
 
     def failed(self, failure: OperationFailure) -> TrackObjectsResult:
-        return TrackObjectsResult(
+        return TrackObjectsResult(  # pyright: ignore[reportCallIssue]  # the defaults of `warnings` and `error` sit in their Annotated Fields, which pyright does not read
             status=failure.status,
             operation_id=self.operation_id,
             source=self.source,
@@ -401,8 +388,8 @@ class _Outcome:
             execution=self.execution,
             metrics=TrackObjectsMetrics(
                 elapsed_ns=monotonic_ns() - self.started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(_BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState | None, failure.pipeline_final_state),
             ),
             error=failure.structured_error,
         )
@@ -473,7 +460,5 @@ def _source_identity(request: TrackObjectsRequest, resolved: ResolvedSource) -> 
 
 def _request_hash(request: TrackObjectsRequest) -> str:
     payload = request.model_dump(mode="json", exclude={"idempotency_key"})
-    canonical = json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return sha256(canonical).hexdigest()

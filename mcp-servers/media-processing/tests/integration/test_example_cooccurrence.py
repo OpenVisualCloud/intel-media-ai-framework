@@ -23,17 +23,20 @@ What is proven here and what is not, stated plainly because the difference matte
   admit media that carries it, with the provenance that requires.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import json
 from pathlib import Path
 
 import anyio
 import pytest
 
-from media_mcp.pipelines.gst_events import GstVideoEventAnalyzer
-from media_mcp.pipelines.models import profiles_directory
-
 from examples.cooccurrence.profile import MODEL_PROFILE_ID, CooccurrenceProfile
 from examples.cooccurrence.reducer import CooccurrenceRule
+from media_mcp.pipelines.gst_events import GstVideoEventAnalyzer
+from media_mcp.pipelines.models import profiles_directory
 
 pytestmark = pytest.mark.integration
 
@@ -60,9 +63,7 @@ def _recorded_label() -> str:
 
 def _profile(*labels: str) -> CooccurrenceProfile:
     """The example profile over `labels`, built from the mounted cache with its bytes verified."""
-    return CooccurrenceProfile.from_cache(
-        MODEL_CACHE, CooccurrenceRule.over(*labels, min_confidence=0.3)
-    )
+    return CooccurrenceProfile.from_cache(MODEL_CACHE, CooccurrenceRule.over(*labels, min_confidence=0.3))
 
 
 def _analyse(profile: CooccurrenceProfile):
@@ -70,7 +71,8 @@ def _analyse(profile: CooccurrenceProfile):
 
     async def run():
         analyzer = GstVideoEventAnalyzer(lifecycle_observer=observed.append)
-        return await analyzer.analyze(FIXTURE, profile, *RANGE_NS, 120.0)
+        # pyright reads the frozen example profile as read-only against the port's writable attributes.
+        return await analyzer.analyze(FIXTURE, profile, *RANGE_NS, 120.0)  # pyright: ignore[reportArgumentType]
 
     return anyio.run(run), observed
 
@@ -82,9 +84,7 @@ def test_the_profile_binds_a_network_that_carries_its_own_post_processing() -> N
     assert profile.network_path.is_file()
     assert profile.model_proc_path is None
     # From the committed document rather than from this file, so a re-cut profile moves the assertion.
-    committed = json.loads(
-        (profiles_directory() / f"{MODEL_PROFILE_ID}.json").read_text(encoding="utf-8")
-    )
+    committed = json.loads((profiles_directory() / f"{MODEL_PROFILE_ID}.json").read_text(encoding="utf-8"))
     assert profile.threshold == committed["inference"]["threshold"]
     assert committed["model_proc"] is None, (
         "the committed model now declares a model-proc, so this example no longer covers the "
@@ -119,9 +119,7 @@ def test_the_range_is_analysed_at_the_profiles_rate_not_the_sources() -> None:
     analysis, _ = _analyse(_profile(_recorded_label(), "person"))
 
     assert len(analysis.frames) == 5
-    assert [frame.source_pts_ns for frame in analysis.frames] == [
-        index * 200_000_000 for index in range(5)
-    ]
+    assert [frame.source_pts_ns for frame in analysis.frames] == [index * 200_000_000 for index in range(5)]
 
 
 def test_the_declared_label_is_the_only_one_that_reaches_the_reducer() -> None:

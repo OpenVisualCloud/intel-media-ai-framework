@@ -24,6 +24,10 @@ generous enough not to time a machine, and bounded so that a wait which failed t
 bus at all would report `DEADLINE_EXCEEDED` here instead of hanging.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 from pathlib import Path
 
 import pytest
@@ -181,9 +185,7 @@ async def test_state_wait_reports_the_missing_requested_audio_stream(tmp_path) -
     ("mode", "kept_bytes", "expected_code", "expected_retryable"),
     [
         pytest.param("interval", HEADER_ONLY_BYTES, "MEDIA_CORRUPT", False, id="interval-header-only"),
-        pytest.param(
-            "interval", NOTHING_READABLE_BYTES, "MEDIA_CORRUPT", False, id="interval-nothing-readable"
-        ),
+        pytest.param("interval", NOTHING_READABLE_BYTES, "MEDIA_CORRUPT", False, id="interval-nothing-readable"),
         # **A recorded decision, not a discovered equivalence.** With the parser and its capsfilter
         # in front of the decoder, a source whose header survives and whose media data is gone stops
         # posting an error and simply stalls: nothing reaches the parser, so nothing negotiates, so
@@ -193,12 +195,8 @@ async def test_state_wait_reports_the_missing_requested_audio_stream(tmp_path) -
         # gate refuses every truncation, and an mdat mutation that passes it finishes in under a
         # second. Interval mode is the one a caller reaches, and it is pinned above at the stable
         # code. Pinned here so a later graph change cannot move it silently.
-        pytest.param(
-            "keyframe", HEADER_ONLY_BYTES, "DEADLINE_EXCEEDED", True, id="keyframe-header-only"
-        ),
-        pytest.param(
-            "keyframe", NOTHING_READABLE_BYTES, "MEDIA_CORRUPT", False, id="keyframe-nothing-readable"
-        ),
+        pytest.param("keyframe", HEADER_ONLY_BYTES, "DEADLINE_EXCEEDED", True, id="keyframe-header-only"),
+        pytest.param("keyframe", NOTHING_READABLE_BYTES, "MEDIA_CORRUPT", False, id="keyframe-nothing-readable"),
     ],
 )
 async def test_state_wait_reports_damaged_media_before_the_running_state(

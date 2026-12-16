@@ -19,10 +19,10 @@ from media_mcp.pipelines.ocr_canvas import (
     CANVAS_FILL,
     CanvasInputError,
     CanvasOrigin,
-    grey_canvas,
-    paint_canvas,
     SyntheticPtsMiss,
     SyntheticPtsTable,
+    grey_canvas,
+    paint_canvas,
 )
 
 INPUT_WIDTH, INPUT_HEIGHT = 320, 48
@@ -30,8 +30,16 @@ INPUT_WIDTH, INPUT_HEIGHT = 320, 48
 #: Which of the seven segments — top, upper right, lower right, bottom, lower left, upper left, middle —
 #: each digit lights.
 SEGMENTS = {
-    "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg",
-    "5": "acdfg", "6": "acdefg", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+    "0": "abcdef",
+    "1": "bc",
+    "2": "abdeg",
+    "3": "abcdg",
+    "4": "bcfg",
+    "5": "acdfg",
+    "6": "acdefg",
+    "7": "abc",
+    "8": "abcdefg",
+    "9": "abcdfg",
 }
 
 
@@ -43,10 +51,13 @@ def _drawn_number(text: str, height: int = 30, background: int = 230) -> np.ndar
         left, right = index * (glyph_width + stroke), index * (glyph_width + stroke) + glyph_width
         middle = height // 2
         boxes = {
-            "a": (0, stroke, left, right), "d": (height - stroke, height, left, right),
+            "a": (0, stroke, left, right),
+            "d": (height - stroke, height, left, right),
             "g": (middle - stroke // 2, middle + stroke - stroke // 2, left, right),
-            "f": (0, middle, left, left + stroke), "b": (0, middle, right - stroke, right),
-            "e": (middle, height, left, left + stroke), "c": (middle, height, right - stroke, right),
+            "f": (0, middle, left, left + stroke),
+            "b": (0, middle, right - stroke, right),
+            "e": (middle, height, left, left + stroke),
+            "c": (middle, height, right - stroke, right),
         }
         for segment in SEGMENTS[digit]:
             top, bottom, x0, x1 = boxes[segment]
@@ -123,17 +134,19 @@ def test_a_single_channel_crop_keeps_one_channel() -> None:
     ],
     ids=["empty-crop", "float-pixels", "extra-axis", "zero-width-input"],
 )
-def test_a_crop_the_canvas_cannot_place_is_refused(
-    crop: np.ndarray, width: int, height: int, message: str
-) -> None:
+def test_a_crop_the_canvas_cannot_place_is_refused(crop: np.ndarray, width: int, height: int, message: str) -> None:
     with pytest.raises(CanvasInputError, match=message):
         grey_canvas(crop, input_width=width, input_height=height)
 
 
 @pytest.mark.parametrize(
     "crop",
-    [_drawn_number("23"), _drawn_number("1", height=60), np.full((48, 320, 3), 90, dtype=np.uint8),
-     _drawn_number("4")[:, :, 0]],
+    [
+        _drawn_number("23"),
+        _drawn_number("1", height=60),
+        np.full((48, 320, 3), 90, dtype=np.uint8),
+        _drawn_number("4")[:, :, 0],
+    ],
     ids=["narrow", "wide", "at-aspect", "one-channel"],
 )
 def test_a_canvas_painted_onto_grey_is_the_canvas_built_alone(crop: np.ndarray) -> None:

@@ -20,9 +20,9 @@ def test_no_piece_length_is_the_whole_range_as_one_piece() -> None:
     A default piece length here would refuse every source longer than one piece while every
     committed fixture stayed green, which is the trap this shape exists to keep closed.
     """
-    assert audio_piece_spans(
-        start_ns=0, end_ns=900 * _SECOND, piece_duration_ns=None, overlap_ns=0
-    ) == ((0, 900 * _SECOND),)
+    assert audio_piece_spans(start_ns=0, end_ns=900 * _SECOND, piece_duration_ns=None, overlap_ns=0) == (
+        (0, 900 * _SECOND),
+    )
     assert audio_piece_spans(
         start_ns=90 * _SECOND,
         end_ns=300 * _SECOND,
@@ -33,9 +33,7 @@ def test_no_piece_length_is_the_whole_range_as_one_piece() -> None:
 
 def test_every_piece_advances_by_one_stride_and_repeats_exactly_the_overlap() -> None:
     """The recommended 6 s and 3 s geometry over a range that divides by the stride evenly."""
-    spans = audio_piece_spans(
-        start_ns=0, end_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND
-    )
+    spans = audio_piece_spans(start_ns=0, end_ns=15 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
 
     assert spans == (
         (0, 6 * _SECOND),
@@ -44,9 +42,7 @@ def test_every_piece_advances_by_one_stride_and_repeats_exactly_the_overlap() ->
         (9 * _SECOND, 15 * _SECOND),
     )
     assert [end - start for start, end in spans[:-1]] == [6 * _SECOND] * 3
-    assert [
-        earlier[1] - later[0] for earlier, later in zip(spans, spans[1:])
-    ] == [3 * _SECOND] * 3
+    assert [earlier[1] - later[0] for earlier, later in zip(spans, spans[1:])] == [3 * _SECOND] * 3
 
 
 def test_the_layout_starts_at_the_requested_range_and_its_last_piece_is_the_short_one() -> None:
@@ -77,9 +73,7 @@ def test_a_tail_that_folds_back_inside_its_predecessor_is_dropped_rather_than_pu
     Here the range ends 2 s after the third piece opens, so a fourth piece would start at 9 s and
     stop at 11 s, entirely inside the 6 s to 12 s piece it repeats.
     """
-    spans = audio_piece_spans(
-        start_ns=0, end_ns=11 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND
-    )
+    spans = audio_piece_spans(start_ns=0, end_ns=11 * _SECOND, piece_duration_ns=6 * _SECOND, overlap_ns=3 * _SECOND)
 
     assert spans == (
         (0, 6 * _SECOND),

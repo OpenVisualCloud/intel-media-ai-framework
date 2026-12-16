@@ -4,18 +4,18 @@ from pydantic import Field, model_validator
 
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.source import SourceRef
 
@@ -140,8 +140,7 @@ class ExtractAudioOptions(ContractModel):
         if self.piece_duration_ns is None:
             if self.overlap_ns is not None:
                 raise ValueError(
-                    "overlap_ns requires piece_duration_ns: without a piece length there are no "
-                    "pieces to overlap"
+                    "overlap_ns requires piece_duration_ns: without a piece length there are no pieces to overlap"
                 )
             return self
         if self.overlap_ns is None:
@@ -180,9 +179,7 @@ class ExtractAudioExecution(ContractModel):
 
 class ExtractAudioRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: ExtractAudioOptions = Field(default_factory=ExtractAudioOptions)
     execution: ExtractAudioExecution = Field(default_factory=ExtractAudioExecution)
@@ -205,9 +202,7 @@ class ExtractAudioData(ContractModel):
         default=16000,
         description="Always 16000. The rate speech models expect, so no caller has to resample.",
     )
-    channels: Literal[1] = Field(
-        default=1, description="Always 1. Multi-channel input is downmixed to mono."
-    )
+    channels: Literal[1] = Field(default=1, description="Always 1. Multi-channel input is downmixed to mono.")
     sample_format: Literal["S16LE"] = Field(
         default="S16LE",
         description="Always S16LE: signed 16-bit samples, little-endian, uncompressed.",
@@ -264,10 +259,7 @@ class ExtractAudioData(ContractModel):
         Each rule is repeated here rather than trusted from the request, because the result is what a
         caller reads and a service could otherwise publish a geometry no request could have asked for.
         """
-        if (
-            self.requested_piece_duration_ns is not None
-            and self.piece_duration_ns > self.requested_piece_duration_ns
-        ):
+        if self.requested_piece_duration_ns is not None and self.piece_duration_ns > self.requested_piece_duration_ns:
             raise ValueError("piece_duration_ns cannot exceed the length that was requested")
         if self.piece_duration_ns % NS_PER_AUDIO_SAMPLE:
             raise ValueError("piece_duration_ns must be a whole number of samples at 16 kHz")
@@ -285,9 +277,7 @@ class AudioPipelineLineage(ContractModel):
 
     image: str = Field(description="The container image the pipeline ran in.")
     gstreamer: str = Field(description="The GStreamer version inside that image.")
-    elements: list[str] = Field(
-        description="The pipeline elements, in order. Diagnostic — no caller may supply these."
-    )
+    elements: list[str] = Field(description="The pipeline elements, in order. Diagnostic — no caller may supply these.")
 
 
 class ExtractAudioMetrics(ExecutionMetrics):
@@ -360,14 +350,10 @@ class ExtractAudioResult(ResultContractModel):
         for earlier, later in zip(pieces, pieces[1:]):
             measured = earlier.source_range.end_ns - later.source_range.start_ns
             if measured != overlap:
-                raise ValueError(
-                    "every adjacent pair of pieces must overlap by exactly overlap_ns"
-                )
+                raise ValueError("every adjacent pair of pieces must overlap by exactly overlap_ns")
             span = earlier.source_range.end_ns - earlier.source_range.start_ns
             if span != duration:
-                raise ValueError(
-                    "every piece but the last must cover exactly piece_duration_ns"
-                )
+                raise ValueError("every piece but the last must cover exactly piece_duration_ns")
         final = pieces[-1].source_range
         if final.end_ns - final.start_ns > duration:
             raise ValueError("the last piece cannot cover more than piece_duration_ns")
@@ -377,9 +363,6 @@ class ExtractAudioResult(ResultContractModel):
             # so `actual_source_range` would name an end the set does not actually reach.
             raise ValueError("the last piece must end after the piece before it")
         covered = self.data.actual_source_range
-        if (
-            pieces[0].source_range.start_ns != covered.start_ns
-            or final.end_ns != covered.end_ns
-        ):
+        if pieces[0].source_range.start_ns != covered.start_ns or final.end_ns != covered.end_ns:
             raise ValueError("actual_source_range must span exactly the published pieces")
         return self

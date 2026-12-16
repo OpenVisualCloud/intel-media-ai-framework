@@ -61,9 +61,7 @@ class HoldingAnalyzer:
     running: anyio.Event = field(default_factory=anyio.Event)
     release: anyio.Event = field(default_factory=anyio.Event)
 
-    async def analyze(
-        self, source_path, profile, start_ns, end_ns, timeout_seconds
-    ) -> EventAnalysis:
+    async def analyze(self, source_path, profile, start_ns, end_ns, timeout_seconds) -> EventAnalysis:
         self.calls += 1
         if self.hold_after:
             if self.calls == self.hold_after:
@@ -87,9 +85,7 @@ def _server(tmp_path: Path, analyzer: HoldingAnalyzer, **environment: str):
     context = provision_context(configuration)
     server = build_server(
         configuration,
-        EventAnalysisDependencies(
-            profiles={(PROFILE_ID, PROFILE_VERSION): StubProfile()}, analyzer=analyzer
-        ),
+        EventAnalysisDependencies(profiles={(PROFILE_ID, PROFILE_VERSION): StubProfile()}, analyzer=analyzer),
         execution_context=context,
     )
     return server, context.workspace_handle.workspace_id
@@ -129,6 +125,7 @@ def test_the_configured_capacity_is_the_admitted_concurrency(
         # The whole scenario is bounded, not only the wait for the admitted calls: a gate one slot too
         # wide admits the extra call, which then holds on the analyzer that is released only after it
         # returns. Bounding the wait alone left that case hanging instead of failing.
+        refused = None
         with anyio.fail_after(10):
             async with Client(server, mode=PROTOCOL_VERSION) as client:
                 async with anyio.create_task_group() as group:
@@ -141,6 +138,7 @@ def test_the_configured_capacity_is_the_admitted_concurrency(
                     await analyzer.running.wait()
                     refused = await _call(client, _payload(workspace_id, "one-too-many"))
                     analyzer.release.set()
+        assert refused is not None
         return refused
 
     refused = anyio.run(scenario)
@@ -159,10 +157,7 @@ def test_the_configured_record_bound_decides_what_replays(tmp_path: Path) -> Non
 
     async def scenario() -> list[DetectVideoEventsResult]:
         async with Client(server, mode=PROTOCOL_VERSION) as client:
-            return [
-                await _call(client, _payload(workspace_id, key))
-                for key in ("first", "second", "second", "first")
-            ]
+            return [await _call(client, _payload(workspace_id, key)) for key in ("first", "second", "second", "first")]
 
     first, second, second_again, first_again = anyio.run(scenario)
 
@@ -181,9 +176,7 @@ def test_the_configured_retention_period_decides_what_replays(tmp_path: Path) ->
     retained record does replay.
     """
     analyzer = HoldingAnalyzer()
-    server, workspace_id = _server(
-        tmp_path, analyzer, MEDIA_MCP_IDEMPOTENCY_RETENTION_SECONDS="0.000000001"
-    )
+    server, workspace_id = _server(tmp_path, analyzer, MEDIA_MCP_IDEMPOTENCY_RETENTION_SECONDS="0.000000001")
 
     async def scenario() -> list[DetectVideoEventsResult]:
         async with Client(server, mode=PROTOCOL_VERSION) as client:

@@ -7,6 +7,13 @@ behind. Besides the controller's own reports — bus outcome, final state, lifec
 reads the live state of every pipeline object still in the process, which the controller cannot author.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
+
 import gc
 from hashlib import sha256
 from pathlib import Path
@@ -15,6 +22,7 @@ from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.contracts.ocr import RunFrameOcrRequest
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
@@ -50,9 +58,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 class RecognitionStartupGate:
@@ -161,9 +167,7 @@ def _request(context, workspace_root: Path, key: str, *, at_ns: int = 0, name: s
 async def _healthy_run(context, workspace_root: Path, key: str) -> list[str]:
     """A healthy read in the same process, returning its lifecycle: the assertion on the run before."""
     lifecycle: list[str] = []
-    result = await _service(context, GstFrameRecogniser(lifecycle.append)).read(
-        _request(context, workspace_root, key)
-    )
+    result = await _service(context, GstFrameRecogniser(lifecycle.append)).read(_request(context, workspace_root, key))
     assert result.status == "ok", result.error
     assert result.data is not None
     (read,) = result.data.instants[0].regions
@@ -205,7 +209,7 @@ async def test_cancelling_during_model_load_reaches_null_and_the_next_run_succee
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(run)
         await scope_ready.wait()
-        await anyio.to_thread.run_sync(gate.entered.wait, 60)
+        await to_thread.run_sync(gate.entered.wait, 60)
         assert gate.entered.is_set(), "the recogniser never reached its startup"
         assert cancel_scope is not None
         cancel_scope.cancel()
@@ -290,9 +294,7 @@ async def test_a_recogniser_failure_mid_run_is_the_profiles_reaches_null_and_the
 
     context, workspace_root = _provision(tmp_path)
     whole_mosaic = gst_ocr._mosaic
-    monkeypatch.setattr(
-        gst_ocr, "_mosaic", lambda *args: whole_mosaic(*args)[: whole_mosaic(*args).shape[0] // 2]
-    )
+    monkeypatch.setattr(gst_ocr, "_mosaic", lambda *args: whole_mosaic(*args)[: whole_mosaic(*args).shape[0] // 2])
     lifecycle: list[str] = []
     recogniser = OutcomeRecordingRecogniser(GstFrameRecogniser(lifecycle.append))
 

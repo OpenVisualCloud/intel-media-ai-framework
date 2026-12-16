@@ -13,7 +13,7 @@ decision directly.
 """
 
 import os
-import subprocess
+import subprocess  # nosec B404 - runs docker info with a fixed argv list, no shell
 import sys
 
 #: The escape hatch for an environment whose daemon mode cannot be read: an explicit `--user` value
@@ -54,9 +54,7 @@ def daemon_is_rootless() -> bool | None:
     return ROOTLESS_SECURITY_OPTION in completed.stdout.split()
 
 
-def container_identity_argument(
-    *, rootless: bool | None, override: str | None, uid: int, gid: int
-) -> str:
+def container_identity_argument(*, rootless: bool | None, override: str | None, uid: int, gid: int) -> str:
     """The `--user` value for a daemon in that mode — the whole decision, and no I/O.
 
     **The mapping inverts with the daemon's mode, and that is the durable fact here.** Our images run

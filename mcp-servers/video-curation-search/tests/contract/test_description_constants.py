@@ -9,7 +9,8 @@ import asyncio
 
 from fastmcp import Client
 
-from search import contracts, retrieve, search as search_module, search_server
+from search import contracts, retrieve, search_server
+from search import search as search_module
 
 
 def _description(name: str) -> str:
@@ -17,13 +18,17 @@ def _description(name: str) -> str:
         async with Client(search_server.mcp) as client:
             return {tool.name: tool for tool in await client.list_tools()}
 
-    return " ".join(asyncio.run(collect())[name].description.split())
+    description = asyncio.run(collect())[name].description
+    assert description is not None
+    return " ".join(description.split())
 
 
 def test_search_quotes_its_real_rerank_pool():
     description = _description("search")
     factor, floor, ceiling = (
-        search_module._RERANK_POOL_FACTOR, search_module._RERANK_POOL_MIN, search_module._RERANK_POOL_MAX,
+        search_module._RERANK_POOL_FACTOR,
+        search_module._RERANK_POOL_MIN,
+        search_module._RERANK_POOL_MAX,
     )
     floor_top_n = floor // factor
 

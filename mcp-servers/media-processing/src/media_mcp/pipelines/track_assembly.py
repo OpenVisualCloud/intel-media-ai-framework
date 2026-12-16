@@ -37,16 +37,16 @@ from media_mcp.contracts.tracks import (
     MAX_TRACK_FRAMES,
     MAX_TRACK_SAMPLES,
     MAX_TRACKLETS,
+    TORSO_KEYPOINTS,
     CameraMotion,
     KeypointSample,
     QuantizedVector,
-    TORSO_KEYPOINTS,
     TorsoPoints,
-    TrackObjectsData,
-    TrackSamples,
     Tracklet,
     TrackletAppearance,
     TrackletColour,
+    TrackObjectsData,
+    TrackSamples,
 )
 from media_mcp.pipelines.appearance import TorsoColour, quantize, summarise_colour
 from media_mcp.pipelines.tracker import FrameDetections, Tracker
@@ -146,9 +146,7 @@ def _refuse_unreportable(
 ) -> None:
     """Every count bound the contract derives from the response ceiling, checked before building."""
     every = [sample for samples in tracks.values() for sample in samples]
-    keypoints = sum(
-        _in_ranges(frames[sample.frame].source_pts_ns, pose.keypoint_ranges) for sample in every
-    )
+    keypoints = sum(_in_ranges(frames[sample.frame].source_pts_ns, pose.keypoint_ranges) for sample in every)
     torso = sum(pose.torso_at(sample.frame) for sample in every)
     exceeded = [
         name
@@ -168,9 +166,7 @@ def _refuse_unreportable(
         )
 
 
-def _actual_range(
-    frames: Sequence[AnalysedFrame], requested: SourceTimeRange
-) -> SourceTimeRange:
+def _actual_range(frames: Sequence[AnalysedFrame], requested: SourceTimeRange) -> SourceTimeRange:
     """First analysed instant to min(requested end, last instant plus its own duration)."""
     last = frames[-1]
     duration = last.duration_ns if last.duration_ns else 1
@@ -217,7 +213,7 @@ class _Frame:
     def torso(self, pts_ns: list[int], samples: Sequence[_Sample]) -> TorsoPoints:
         points = np.array(
             [sample.detection.keypoints[list(TORSO_KEYPOINTS)] for sample in samples], np.float64
-        ).reshape(len(samples), len(TORSO_KEYPOINTS), 3)
+        ).reshape((len(samples), len(TORSO_KEYPOINTS), 3))
         return TorsoPoints(
             source_pts_ns=pts_ns,
             x=[[_grid(v) for v in row] for row in points[:, :, 0] / self.width],
@@ -289,7 +285,7 @@ def _appearance(samples: list[_Sample]) -> TrackletAppearance:
 def _vector(embeddings: np.ndarray) -> QuantizedVector:
     mean = embeddings.mean(axis=0)
     length = float(np.linalg.norm(mean))
-    if not length > 0:
+    if not length > 0:  # pylint: disable=unnecessary-negation  # NaN must be refused too, and `length <= 0` would admit it
         raise ValueError("a tracklet's re-ID vectors average to no direction")
     scale, values = quantize(mean / length)
     return QuantizedVector(scale=scale, values=values)

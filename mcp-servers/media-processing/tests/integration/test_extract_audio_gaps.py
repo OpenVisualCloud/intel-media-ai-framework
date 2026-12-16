@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """A gap in the audio timestamps must never make `extract_audio` return less audio and call it a success.
 
 Found on YouTube downloads merged by yt-dlp. WebM's whole-millisecond timestamps leave the first Opus

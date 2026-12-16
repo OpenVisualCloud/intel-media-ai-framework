@@ -28,7 +28,6 @@ from media_mcp.pipelines.events import (
     VideoEventAnalysisCancelled,
     VideoEventAnalysisError,
 )
-from media_mcp.pipelines.gst_metadata import parse_frames
 from media_mcp.pipelines.gst_graph import (
     READ_THE_BUS,
     Consumption,
@@ -39,6 +38,7 @@ from media_mcp.pipelines.gst_graph import (
     SeekRequest,
     completed_with,
 )
+from media_mcp.pipelines.gst_metadata import parse_frames
 from media_mcp.pipelines.gst_support import (
     DecodedTimestampGuard,
     InferenceThreads,
@@ -79,9 +79,7 @@ _ANALYSIS_GRAPH = GraphSpec(
     ),
     demux_media_prefix="video/",
     demux_downstream="parser",
-    decoded=DecodedBranch(
-        decoder="decoder", media_prefix="video/x-raw", downstream="convert"
-    ),
+    decoded=DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="convert"),
     # A seek's lead is gated ahead of the detector rather than the converter: `videorate` fills the
     # frames it is not shown with copies of the one it was, and each copy would still be inferred.
     seek_gate="detect",
@@ -113,9 +111,7 @@ _CAPTURE_GRAPH = GraphSpec(
     ),
     demux_media_prefix="video/",
     demux_downstream="parser",
-    decoded=DecodedBranch(
-        decoder="decoder", media_prefix="video/x-raw", downstream="convert"
-    ),
+    decoded=DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="convert"),
 )
 DIAGNOSTICS = StateWaitDiagnostics(
     error_type=VideoEventAnalysisError,
@@ -190,9 +186,7 @@ class _EventFrameOperation:
     #: The pull is what waits, so the runner reads the bus without blocking.
     waits_for_output = True
 
-    def __init__(
-        self, source_path: Path, profile: AnalysisProfile, seek_to_ns: int
-    ) -> None:
+    def __init__(self, source_path: Path, profile: AnalysisProfile, seek_to_ns: int) -> None:
         self._source_path = source_path
         self._profile = profile
         self._seek_to_ns = seek_to_ns
@@ -204,21 +198,18 @@ class _EventFrameOperation:
         elements["caps"].set_property(
             "caps",
             gst.Caps.from_string(
-                f"video/x-raw,width={self._profile.analysis_width},"
-                f"height={self._profile.analysis_height}"
+                f"video/x-raw,width={self._profile.analysis_width},height={self._profile.analysis_height}"
             ),
         )
         elements["sink"].set_property("sync", False)
         elements["sink"].set_property("max-buffers", 8)
         elements["sink"].set_property("drop", False)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         self._gst = gst
         self._sink = elements["sink"]
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Snap to an access point before the requested time and decode forward.
 
         The runner aims the seek a lead earlier than asked and gates the lead
@@ -309,15 +300,11 @@ class _EventFrameAnalysis(_EventFrameOperation):
         elements["metadata"].set_property("format", "json")
         elements["metadata"].set_property("add-empty-results", True)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
         super().attach(gst, elements, lifecycle)
         # Ahead of the rate converter, which would drop a repeated timestamp and fill the slot
         # left empty with a copy of its neighbour.
-        track_timestamp_guard(
-            gst, elements["convert"].get_static_pad("sink"), lifecycle, self._timestamps
-        )
+        track_timestamp_guard(gst, elements["convert"].get_static_pad("sink"), lifecycle, self._timestamps)
 
     def consume(self, slice_ns: int) -> Consumption:
         pulled = self._pull_pts_ns(slice_ns)
@@ -336,9 +323,7 @@ class _EventFrameAnalysis(_EventFrameOperation):
             self.frames.append(
                 ObservedFrame(
                     source_pts_ns=pts_ns,
-                    observations=_parse_observations(
-                        self._video_frame(buffer).messages(), self._labels
-                    ),
+                    observations=_parse_observations(self._video_frame(buffer).messages(), self._labels),
                 )
             )
         return READ_THE_BUS
@@ -359,9 +344,7 @@ class _EventFrameAnalysis(_EventFrameOperation):
 class _EventFrameCapture(_EventFrameOperation):
     """Encodes the first decoded frame at or after one event's own timestamp."""
 
-    def __init__(
-        self, source_path: Path, profile: AnalysisProfile, source_pts_ns: int
-    ) -> None:
+    def __init__(self, source_path: Path, profile: AnalysisProfile, source_pts_ns: int) -> None:
         super().__init__(source_path, profile, source_pts_ns)
         self._source_pts_ns = source_pts_ns
         self.encoded = b""
@@ -381,9 +364,7 @@ class _EventFrameCapture(_EventFrameOperation):
 
     def end_of_stream(self) -> None:
         """The source ran out before the event's own timestamp, so there is no frame to encode."""
-        raise VideoEventAnalysisError(
-            "FRAME_NOT_FOUND", "No frame was decoded at the event's timestamp."
-        )
+        raise VideoEventAnalysisError("FRAME_NOT_FOUND", "No frame was decoded at the event's timestamp.")
 
     @staticmethod
     def _encoded_bytes(gst: Any, buffer: Any) -> bytes:
@@ -414,12 +395,8 @@ class GstVideoEventAnalyzer:
         # discarded and read back as a source in which nothing happened. The vocabulary belongs to
         # whoever owns the reducer, so it is read from the profile per call and `AnalysisProfile`
         # makes it mandatory.
-        self._analysis_runner = GraphRunner(
-            _ANALYSIS_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
-        self._capture_runner = GraphRunner(
-            _CAPTURE_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
+        self._analysis_runner = GraphRunner(_ANALYSIS_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
+        self._capture_runner = GraphRunner(_CAPTURE_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
 
     @property
     def inference_threads(self) -> InferenceThreads:
@@ -462,7 +439,7 @@ class GstVideoEventAnalyzer:
             interruptions=interruptions,
         )
 
-    def _analyze_sync(
+    def _analyze_sync(  # pylint: disable=too-many-arguments,too-many-positional-arguments  # the source, the window, the budget and the cancellations, each one value
         self,
         source_path: Path,
         profile: AnalysisProfile,
@@ -472,12 +449,13 @@ class GstVideoEventAnalyzer:
         interruptions: list[VideoEventAnalysisCancelled],
     ) -> EventAnalysis:
         initialize_gst()
+        # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
         import gi
 
         gi.require_version("Gst", "1.0")
         gi.require_version("GstApp", "1.0")
-        from gi.repository import Gst
         import gstgva
+        from gi.repository import Gst
 
         analysis = _EventFrameAnalysis(
             source_path,
@@ -508,6 +486,7 @@ class GstVideoEventAnalyzer:
         interruptions: list[VideoEventAnalysisCancelled],
     ) -> bytes:
         initialize_gst()
+        # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
         import gi
 
         gi.require_version("Gst", "1.0")

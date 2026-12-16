@@ -62,7 +62,8 @@ async def test_an_in_memory_client_does_not_open_or_close_the_pool(events):
 
 
 async def test_the_pool_is_open_before_the_mcp_server_starts_and_closed_after_it_stops(
-    events, mcp_lifespan,
+    events,
+    mcp_lifespan,
 ):
     await _serve()
 
@@ -78,10 +79,14 @@ async def test_the_pool_is_closed_when_serving_fails(events, mcp_lifespan):
 
 
 async def test_an_application_whose_pool_cannot_open_does_not_start_serving(
-    monkeypatch, events, mcp_lifespan,
+    monkeypatch,
+    events,
+    mcp_lifespan,
 ):
     monkeypatch.setattr(
-        search_server.db, "pool", _RecordingPool(events, open_error=RuntimeError("pool unavailable")),
+        search_server.db,
+        "pool",
+        _RecordingPool(events, open_error=RuntimeError("pool unavailable")),
     )
 
     with pytest.raises(RuntimeError, match="pool unavailable"):
@@ -93,5 +98,7 @@ async def test_an_application_whose_pool_cannot_open_does_not_start_serving(
 async def test_the_application_serves_the_mcp_endpoint_while_its_lifespan_is_open(events):
     async with search_server.app.router.lifespan_context(search_server.app):
         assert events == ["pool opened"]
-        assert [route.path for route in search_server.app.routes if route.path == "/mcp"] == ["/mcp"]
+        assert [path for route in search_server.app.routes if (path := getattr(route, "path", None)) == "/mcp"] == [
+            "/mcp"
+        ]
     assert events == ["pool opened", "pool closed"]

@@ -8,7 +8,6 @@ type or a missing field in front of a consuming team.
 
 from publication.tool_surface import NO_DEFAULT, flatten
 
-
 # Modelled on `sample_frames`: a request object whose interesting fields are one level down, and a
 # `data` payload whose interesting fields are two, inside an array of objects.
 SCHEMA = {

@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # the profile mirrors the AnalysisProfile protocol it implements, field for field
 """The `example-cooccurrence` analysis profile, as the generic tool consumes it.
 
 `detect_video_events` knows nothing about co-occurrence; this is where a verified model and the frozen
@@ -25,9 +26,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import anyio
 
+from examples.cooccurrence.reducer import CooccurrenceRule, reduce_cooccurrences
 from media_mcp.pipelines.events import DetectedEvent, ObservedFrame
 from media_mcp.pipelines.models import (
     OPERATOR_PREFIX,
@@ -35,8 +38,6 @@ from media_mcp.pipelines.models import (
     ModelProfileError,
     ResolvedModelProfile,
 )
-
-from examples.cooccurrence.reducer import CooccurrenceRule, reduce_cooccurrences
 
 PROFILE_ID = "example-cooccurrence"
 PROFILE_VERSION = 1
@@ -126,19 +127,13 @@ class CooccurrenceProfile:
                 f"{_installation_hint(detector_id, cache_root)}"
             )
         try:
-            resolved = anyio.run(
-                lambda: resolver.resolve(detector_id, profile_version=detector_version)
-            )
+            resolved = anyio.run(lambda: resolver.resolve(detector_id, profile_version=detector_version))
         except ModelProfileError as error:
-            raise CooccurrenceProfileError(
-                f"{detector_id} did not verify against its document: {error}"
-            ) from error
+            raise CooccurrenceProfileError(f"{detector_id} did not verify against its document: {error}") from error
         return cls.from_resolved(resolved, rule)
 
     @classmethod
-    def from_resolved(
-        cls, resolved: ResolvedModelProfile, rule: CooccurrenceRule
-    ) -> "CooccurrenceProfile":
+    def from_resolved(cls, resolved: ResolvedModelProfile, rule: CooccurrenceRule) -> "CooccurrenceProfile":
         """Bind an already-verified model to `rule`, or refuse the pair.
 
         Separate from `from_cache` because it is the whole decision and none of the I/O, so every rule
@@ -165,7 +160,7 @@ class CooccurrenceProfile:
             analysis_height=ANALYSIS_HEIGHT,
             # The model's own floor, from its committed document, rather than a number chosen here.
             # The rule applies its own on top, so this stays the model's statement about itself.
-            threshold=resolved.manifest.inference.threshold,
+            threshold=cast(float, resolved.manifest.inference.threshold),  # a detector's document always records one
             labels=labels,
             network_path=resolved.network_path,
             model_proc_path=resolved.model_proc_path,

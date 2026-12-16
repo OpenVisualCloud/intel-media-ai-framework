@@ -29,6 +29,7 @@ an input, and the request names any regions to exclude.
 
 from dataclasses import dataclass
 from math import inf
+from typing import cast
 
 import numpy as np
 
@@ -87,7 +88,7 @@ def assign_minimum_cost(cost: np.ndarray) -> tuple[list[int], list[int]]:
     if rows == 0 or cols == 0:
         return [], []
     transposed = cols < rows
-    matrix = (cost.T if transposed else cost).tolist()
+    matrix = cast(list[list[float]], (cost.T if transposed else cost).tolist())
     col4row = _solve(matrix)
     if not transposed:
         return list(range(len(col4row))), col4row
@@ -103,9 +104,7 @@ def _solve(cost: list[list[float]]) -> list[int]:
     col4row = [-1] * rows
     row4col = [-1] * cols
     for current in range(rows):
-        path, shortest, rows_seen, cols_seen, sink, min_val = _augmenting_path(
-            cost, u, v, row4col, current
-        )
+        path, shortest, rows_seen, cols_seen, sink, min_val = _augmenting_path(cost, u, v, row4col, current)
         u[current] += min_val
         for row in range(rows):
             if rows_seen[row] and row != current:
@@ -184,6 +183,7 @@ class _KalmanFilter:
     """Constant velocity on (centre x, centre y, width, height), noise scaled by height (SORT's)."""
 
     def __init__(self, state: np.ndarray) -> None:
+        # pylint: disable=invalid-name  # the filter's textbook matrix names, x, P, F and H
         self.x = np.r_[state, np.zeros(4)]
         height = state[3]
         self.P = np.diag(np.r_[[2 * 0.05 * height] * 4, [10 * 0.00625 * height] * 4] ** 2)
@@ -261,9 +261,7 @@ class Tracker:
         self._tracks: list[_Track] = []
         self._next_id = 1
 
-    def step(
-        self, frame: int, detections: FrameDetections, camera_affine: np.ndarray | None
-    ) -> list[tuple[int, int]]:
+    def step(self, frame: int, detections: FrameDetections, camera_affine: np.ndarray | None) -> list[tuple[int, int]]:
         """Associate one frame, returning (track identifier, detection index) for every kept box.
 
         `frame` is the analysed frame's index, counting from 0 with no gaps, and `camera_affine` the
@@ -374,9 +372,7 @@ class Tracker:
     def _birth(self, state: _FrameState, index: int) -> int:
         detections = state.detections
         embedding = None if detections.embeddings is None else detections.embeddings[index]
-        track = _Track(
-            self._next_id, state.frame, state.boxes[index], embedding, detections.groups[index]
-        )
+        track = _Track(self._next_id, state.frame, state.boxes[index], embedding, detections.groups[index])
         self._next_id += 1
         self._tracks.append(track)
         return track.id

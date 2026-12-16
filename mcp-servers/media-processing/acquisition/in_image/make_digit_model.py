@@ -9,10 +9,10 @@ inputs were fetched from their allowlisted origin and verified by size and hash.
 3. Gather the softmax output to 12 columns: `[blank, '0'..'9', other = 1 - sum(those 11)]`. The columns
    come from `inference.yml`'s `PostProcess.character_dict`, with the alphabet built as PaddleOCR's
    `CTCLabelDecode` builds it, `[blank] + dict + [space]`; the source output width must equal it.
-4. Name the output tensor `digit_probabilities`, record provenance in `rt_info/derivation` (the source hashes, the gather columns, the alphabet size,
-   the width) and no path, then save FP32 with `compress_to_fp16=False` as
-   `<output>/ppocr5_digits.{xml,bin}`. No `model_info` is written: the input normalisation is the
-   profile's model-proc, PaddleOCR's `(x - 127.5) / 127.5` on BGR.
+4. Name the output tensor `digit_probabilities`, record provenance in `rt_info/derivation` (the source
+   hashes, the gather columns, the alphabet size, the width) and no path, then save FP32 with
+   `compress_to_fp16=False` as `<output>/ppocr5_digits.{xml,bin}`. No `model_info` is written: the input
+   normalisation is the profile's model-proc, PaddleOCR's `(x - 127.5) / 127.5` on BGR.
 
 Prints one JSON summary, including the largest difference between the gathered columns and the
 source's on a fixed random input.
@@ -30,15 +30,15 @@ import hashlib
 import json
 import os
 import sys
+from typing import cast
 
 # The image's numpy is a system package outside the OpenVINO interpreter's default path.
 sys.path.append("/usr/lib/python3/dist-packages")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np  # noqa: E402  (import follows the path bootstrap above)
-import openvino as ov  # noqa: E402
-import openvino.opset13 as ops  # noqa: E402
-
+import openvino as ov  # noqa: E402  # pylint: disable=import-error  # pyright: ignore[reportMissingImports]  # only the image's OpenVINO interpreter has it
+import openvino.opset13 as ops  # noqa: E402  # pylint: disable=import-error  # pyright: ignore[reportMissingImports]  # only the image's OpenVINO interpreter has it
 from paddle_dictionary import character_dict  # noqa: E402
 
 NETWORK_NAME = "ppocr5_digits"
@@ -58,7 +58,7 @@ def _sha256(path: str) -> str:
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser = argparse.ArgumentParser(description=cast(str, __doc__).split("\n", 1)[0])
     parser.add_argument("onnx", help="the publisher's inference.onnx")
     parser.add_argument("dictionary", help="the publisher's inference.yml")
     parser.add_argument("output", help="the directory the IR is written into")
@@ -82,9 +82,7 @@ def main(argv: list[str] | None = None) -> None:
     source.reshape({source_input.get_any_name(): ov.PartialShape([1, 3, INPUT_HEIGHT, width])})
     probabilities = source.get_results()[0].input_value(0)
     if probabilities.get_partial_shape()[-1].get_length() != len(alphabet):
-        raise SystemExit(
-            f"the source emits {probabilities.get_partial_shape()} for an alphabet of {len(alphabet)}"
-        )
+        raise SystemExit(f"the source emits {probabilities.get_partial_shape()} for an alphabet of {len(alphabet)}")
     gathered = ops.gather(
         probabilities,
         ops.constant(np.array(columns, np.int64)),

@@ -34,7 +34,5 @@ def namespace() -> str:
 
 
 # The embedding configuration a stored vector must carry, for tests that insert rows directly.
-CONFIGURATION_COLUMNS = (
-    "embed_dim, embed_query_prefix, embed_document_prefix, embed_max_input_words"
-)
+CONFIGURATION_COLUMNS = "embed_dim, embed_query_prefix, embed_document_prefix, embed_max_input_words"
 CONFIGURATION_VALUES = f"{config.EMBEDDING_DIM}, '', '', 350"

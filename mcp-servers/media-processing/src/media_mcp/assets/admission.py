@@ -1,8 +1,8 @@
+import os
+import shutil
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-import os
 from pathlib import Path, PurePosixPath
-import shutil
 from stat import S_ISREG
 from tempfile import TemporaryDirectory
 from typing import BinaryIO, Iterator
@@ -39,19 +39,13 @@ class ExternalAssetVerifier:
         resolved: list[ResolvedExternalAsset] = []
         for asset in self._assets:
             try:
-                path = self.safe_regular_file(
-                    self._cache_root, asset.contained_path
-                )
+                path = self.safe_regular_file(self._cache_root, asset.contained_path)
                 with self.open_regular_file(path) as source:
                     if os.fstat(source.fileno()).st_size != asset.size_bytes:
-                        raise AssetAdmissionError(
-                            f"size mismatch for {asset.asset_id}"
-                        )
+                        raise AssetAdmissionError(f"size mismatch for {asset.asset_id}")
                     if self.sha256_stream(source) != asset.sha256:
-                        raise AssetAdmissionError(
-                            f"checksum mismatch for {asset.asset_id}"
-                        )
-            except AssetAdmissionError:
+                        raise AssetAdmissionError(f"checksum mismatch for {asset.asset_id}")
+            except AssetAdmissionError:  # pylint: disable=try-except-raise  # a refusal above must pass the OSError and ValueError arms unwrapped
                 raise
             except FileNotFoundError as error:
                 # Separated from the policy refusal below because the remedy is different and the
@@ -59,13 +53,10 @@ class ExternalAssetVerifier:
                 # are not there. An admitted cache is legitimately absent — it is ignored by Git and
                 # never travels — so this is the normal message on a tree that has not imported one.
                 raise AssetAdmissionError(
-                    f"missing asset for {asset.asset_id}: no {asset.contained_path} under"
-                    f" {self._cache_root}"
+                    f"missing asset for {asset.asset_id}: no {asset.contained_path} under {self._cache_root}"
                 ) from error
             except (OSError, ValueError) as error:
-                raise AssetAdmissionError(
-                    f"unsafe asset path for {asset.asset_id}"
-                ) from error
+                raise AssetAdmissionError(f"unsafe asset path for {asset.asset_id}") from error
             resolved.append(
                 ResolvedExternalAsset(
                     asset_id=asset.asset_id,
@@ -130,9 +121,7 @@ class ExternalAssetImporter:
         self._assets = assets
         self._cache_root = cache_root
 
-    def import_sources(
-        self, sources: dict[str, Path]
-    ) -> list[ResolvedExternalAsset]:
+    def import_sources(self, sources: dict[str, Path]) -> list[ResolvedExternalAsset]:
         expected_ids = {asset.asset_id for asset in self._assets}
         if set(sources) != expected_ids:
             raise AssetAdmissionError("sources must contain each admitted asset")
@@ -142,24 +131,14 @@ class ExternalAssetImporter:
             verified_sources: dict[str, BinaryIO] = {}
             for asset in self._assets:
                 try:
-                    source_path = self._regular_source(
-                        sources[asset.asset_id], asset.asset_id
-                    )
-                    source = source_stack.enter_context(
-                        ExternalAssetVerifier.open_regular_file(source_path)
-                    )
+                    source_path = self._regular_source(sources[asset.asset_id], asset.asset_id)
+                    source = source_stack.enter_context(ExternalAssetVerifier.open_regular_file(source_path))
                 except (OSError, ValueError) as error:
-                    raise AssetAdmissionError(
-                        f"unsafe source for {asset.asset_id}"
-                    ) from error
+                    raise AssetAdmissionError(f"unsafe source for {asset.asset_id}") from error
                 if os.fstat(source.fileno()).st_size != asset.size_bytes:
-                    raise AssetAdmissionError(
-                        f"size mismatch for source {asset.asset_id}"
-                    )
+                    raise AssetAdmissionError(f"size mismatch for source {asset.asset_id}")
                 if ExternalAssetVerifier.sha256_stream(source) != asset.sha256:
-                    raise AssetAdmissionError(
-                        f"checksum mismatch for source {asset.asset_id}"
-                    )
+                    raise AssetAdmissionError(f"checksum mismatch for source {asset.asset_id}")
                 source.seek(0)
                 verified_sources[asset.asset_id] = source
 
@@ -167,9 +146,7 @@ class ExternalAssetImporter:
             resolved_root = self._cache_root.resolve(strict=True)
             published_profile = resolved_root / profile_directory
             if published_profile.exists():
-                return ExternalAssetVerifier(
-                    assets=self._assets, cache_root=resolved_root
-                ).verify()
+                return ExternalAssetVerifier(assets=self._assets, cache_root=resolved_root).verify()
 
             with TemporaryDirectory(
                 prefix=f".{profile_directory}.", suffix=".part", dir=resolved_root
@@ -177,24 +154,15 @@ class ExternalAssetImporter:
                 staging_root = Path(staging_directory)
                 try:
                     for asset in self._assets:
-                        resolved_parent = self._contained_parent(
-                            staging_root, asset.contained_path
-                        )
-                        destination = (
-                            resolved_parent
-                            / PurePosixPath(asset.contained_path).name
-                        )
+                        resolved_parent = self._contained_parent(staging_root, asset.contained_path)
+                        destination = resolved_parent / PurePosixPath(asset.contained_path).name
                         with destination.open("xb") as output_file:
-                            shutil.copyfileobj(
-                                verified_sources[asset.asset_id], output_file
-                            )
+                            shutil.copyfileobj(verified_sources[asset.asset_id], output_file)
                             # Set the mode on the open descriptor rather than the path, so no
                             # window exists in which the published name is a different file.
                             os.fchmod(output_file.fileno(), paths.PUBLISHED_FILE_MODE)
 
-                    ExternalAssetVerifier(
-                        assets=self._assets, cache_root=staging_root
-                    ).verify()
+                    ExternalAssetVerifier(assets=self._assets, cache_root=staging_root).verify()
                     (staging_root / profile_directory).replace(published_profile)
                 except (OSError, ValueError) as error:
                     raise AssetAdmissionError("asset profile import failed") from error
@@ -219,9 +187,7 @@ class ExternalAssetImporter:
                 or path.as_posix() != asset.contained_path
                 or len(path.parts) < 2
             ):
-                raise AssetAdmissionError(
-                    f"unsafe destination path for {asset.asset_id}"
-                )
+                raise AssetAdmissionError(f"unsafe destination path for {asset.asset_id}")
             profile_directories.add(path.parts[0])
         if len(profile_directories) != 1:
             raise AssetAdmissionError("assets must share one profile directory")
@@ -247,7 +213,5 @@ class ExternalAssetImporter:
         except OSError as error:
             raise AssetAdmissionError(f"missing source for {asset_id}") from error
         if not S_ISREG(resolved.stat().st_mode):
-            raise AssetAdmissionError(
-                f"source is not a regular file for {asset_id}"
-            )
+            raise AssetAdmissionError(f"source is not a regular file for {asset_id}")
         return resolved

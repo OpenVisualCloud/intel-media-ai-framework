@@ -19,8 +19,8 @@ from media_mcp.contracts.common import (
     OperationIdField,
     ResultContractModel,
     StatusField,
-    validate_result_state,
     WarningsField,
+    validate_result_state,
 )
 
 
@@ -42,8 +42,7 @@ class WorkspaceSource(ContractModel):
 
     uri: str = Field(
         description=(
-            "Pass this as source.uri, unchanged. It is a workspace://inputs/<name> address and never "
-            "a filesystem path."
+            "Pass this as source.uri, unchanged. It is a workspace://inputs/<name> address and never a filesystem path."
         )
     )
     expected_sha256: str = Field(

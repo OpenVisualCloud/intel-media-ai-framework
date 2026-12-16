@@ -8,8 +8,8 @@ The numbers are `extract_audio`'s own output and the format the transcription ro
 against, so this is where a change to either has to be argued.
 """
 
-from io import BytesIO
 import wave
+from io import BytesIO
 
 import pytest
 
@@ -22,11 +22,10 @@ from media_mcp.pipelines.transcribe_audio import (
 )
 
 
-def _wav(
-    *, channels: int = 1, sample_rate: int = 16_000, sample_width: int = 2, frames: int = 16
-) -> bytes:
+def _wav(*, channels: int = 1, sample_rate: int = 16_000, sample_width: int = 2, frames: int = 16) -> bytes:
     buffer = BytesIO()
     with wave.open(buffer, "wb") as opened:
+        # pylint: disable=no-member  # mode "wb" opens a Wave_write, which pylint infers as Wave_read
         opened.setnchannels(channels)
         opened.setsampwidth(sample_width)
         opened.setframerate(sample_rate)
@@ -105,9 +104,7 @@ def test_the_recorded_span_is_the_duration_the_segments_are_bounded_against() ->
     span *is* the audio's own length — which is what lets one number serve as both the offset the
     segments are moved by and the bound they are checked against.
     """
-    assert require_mappable_audio(
-        _artifact(start_ns=38_000_000_000, end_ns=48_000_000_000)
-    ) == 10_000_000_000
+    assert require_mappable_audio(_artifact(start_ns=38_000_000_000, end_ns=48_000_000_000)) == 10_000_000_000
 
 
 def test_a_discontinuous_artifact_is_refused_before_a_model_is_asked_anything() -> None:
@@ -117,8 +114,6 @@ def test_a_discontinuous_artifact_is_refused_before_a_model_is_asked_anything() 
     record turns wasted model time into an immediate answer.
     """
     with pytest.raises(MediaOperationError) as raised:
-        require_mappable_audio(
-            _artifact(start_ns=0, end_ns=10_000_000_000, discontinuity=True)
-        )
+        require_mappable_audio(_artifact(start_ns=0, end_ns=10_000_000_000, discontinuity=True))
 
     assert raised.value.code == "UNSUPPORTED_MEDIA"

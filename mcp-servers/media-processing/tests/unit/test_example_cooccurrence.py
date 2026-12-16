@@ -9,12 +9,13 @@ reducer decides are the last two: that a profile's model facts come from its com
 rather than from literals, and that a label the detector never emits is refused at startup.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 from pathlib import Path
 
 import pytest
-
-from media_mcp.pipelines.events import Observation, ObservedFrame
-from media_mcp.pipelines.models import ModelProfile, ResolvedModelProfile, profiles_directory
 
 from examples.cooccurrence.__main__ import (
     DETECTION_PROFILE,
@@ -30,8 +31,9 @@ from examples.cooccurrence.profile import (
     CooccurrenceProfileError,
 )
 from examples.cooccurrence.reducer import EVENT_TYPE, CooccurrenceRule, reduce_cooccurrences
-
 from media_mcp.configuration import ConfigurationError
+from media_mcp.pipelines.events import Observation, ObservedFrame
+from media_mcp.pipelines.models import ModelProfile, ResolvedModelProfile, profiles_directory
 
 FRAME_INTERVAL_NS = 200_000_000  # 5 fps, the profile's analysis rate
 
@@ -49,9 +51,7 @@ def _seen(label: str, confidence: float) -> Observation:
     return Observation(label=label, confidence=confidence, x=100.0, y=100.0, w=20.0, h=20.0)
 
 
-def _resolved(
-    *, model_proc_path: Path | None = None, profile_id: str | None = None
-) -> ResolvedModelProfile:
+def _resolved(*, model_proc_path: Path | None = None, profile_id: str | None = None) -> ResolvedModelProfile:
     """The committed `coco-detection-v1` document, as an already-verified resolution.
 
     Read from package data rather than hand-built, so the label list and the threshold this test
@@ -109,9 +109,7 @@ def test_the_debounce_collapses_a_pair_that_stays_in_frame() -> None:
     The boundary is asserted from both sides because a `<=` here would drop the event that fires
     exactly one debounce later, and nothing else in the suite would notice.
     """
-    frames = tuple(
-        _frame(index, _seen("person", 0.9), _seen("bicycle", 0.8)) for index in range(11)
-    )
+    frames = tuple(_frame(index, _seen("person", 0.9), _seen("bicycle", 0.8)) for index in range(11))
 
     events = reduce_cooccurrences(frames, _rule(debounce_seconds=2.0))
 
@@ -153,9 +151,7 @@ def test_the_configured_labels_must_name_exactly_two_classes() -> None:
     configuration says, which is worse than refusing to start.
     """
     assert configured_rule({LABELS: "car,truck"}) == CooccurrenceRule.over("car", "truck")
-    assert configured_rule({LABELS: " person , bicycle "}) == CooccurrenceRule.over(
-        "person", "bicycle"
-    )
+    assert configured_rule({LABELS: " person , bicycle "}) == CooccurrenceRule.over("person", "bicycle")
 
     for rejected in ("person", "person,bicycle,car", "person,"):
         with pytest.raises(ConfigurationError):
@@ -205,9 +201,7 @@ def test_the_configured_detector_defaults_to_the_committed_one() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "value", ["coco-detection-v1", "coco-detection-v1@", "@1", "coco-detection-v1@0", "a@b"]
-)
+@pytest.mark.parametrize("value", ["coco-detection-v1", "coco-detection-v1@", "@1", "coco-detection-v1@0", "a@b"])
 def test_a_configured_detector_without_an_identifier_and_a_version_is_refused(value: str) -> None:
     with pytest.raises(ConfigurationError, match=DETECTION_PROFILE):
         configured_detector({DETECTION_PROFILE: value})

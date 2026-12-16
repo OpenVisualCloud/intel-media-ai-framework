@@ -1,3 +1,11 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
+
 import gc
 from hashlib import sha256
 from pathlib import Path
@@ -6,6 +14,7 @@ from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.contracts.audio import ExtractAudioRequest
@@ -29,9 +38,7 @@ FIXTURE = Path(__file__).parents[1] / "media" / "h264-aac-2s.mp4"
 FIXTURE_DURATION_NS = 2_021_333_333
 
 
-def _one_piece(
-    source: Path, output: Path, *, timeout_seconds: float = 10
-) -> AudioPiecePlan:
+def _one_piece(source: Path, output: Path, *, timeout_seconds: float = 10) -> AudioPiecePlan:
     """The plan for a single piece covering the whole source, which seeks not at all.
 
     That is the default request shape and the one every node below uses except the
@@ -66,11 +73,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick
-        for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 def _fail_the_running_pipeline_on_the_bus() -> None:
@@ -97,14 +100,13 @@ def _fail_the_running_pipeline_on_the_bus() -> None:
     running = [
         pipeline
         for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-        and pipeline.current_state == Gst.State.PLAYING
+        if isinstance(pipeline, Gst.Pipeline) and pipeline.current_state == Gst.State.PLAYING
     ]
     assert len(running) == 1
-    assert running[0].get_bus().post(
-        Gst.Message.new_error(
-            running[0], GLib.Error("injected element failure"), "fault injection"
-        )
+    assert (
+        running[0]
+        .get_bus()
+        .post(Gst.Message.new_error(running[0], GLib.Error("injected element failure"), "fault injection"))
     )
 
 
@@ -144,11 +146,9 @@ def _provision_service(tmp_path, extractor, idempotency_key: str):
 
 @pytest.mark.integration
 @pytest.mark.anyio
-async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:
+async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:  # pylint: disable=too-many-statements  # one node walks every abnormal exit in order, each followed by a healthy run
     success_lifecycle: list[str] = []
-    success = await GstAudioExtractor(success_lifecycle.append).extract(
-        _one_piece(FIXTURE, tmp_path / "success.wav")
-    )
+    success = await GstAudioExtractor(success_lifecycle.append).extract(_one_piece(FIXTURE, tmp_path / "success.wav"))
     assert success.bus_outcome == "eos"
     assert success.pipeline_final_state == "NULL"
     assert success_lifecycle == ["PLAYING", "NULL"]
@@ -157,9 +157,7 @@ async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:
     corrupt_path.write_bytes(FIXTURE.read_bytes()[:256])
     corrupt_lifecycle: list[str] = []
     with pytest.raises(AudioExtractionError) as corrupt_error:
-        await GstAudioExtractor(corrupt_lifecycle.append).extract(
-            _one_piece(corrupt_path, tmp_path / "corrupt.wav")
-        )
+        await GstAudioExtractor(corrupt_lifecycle.append).extract(_one_piece(corrupt_path, tmp_path / "corrupt.wav"))
     assert corrupt_error.value.code == "MEDIA_CORRUPT"
     assert corrupt_error.value.pipeline_final_state == "NULL"
     assert corrupt_lifecycle[-1:] == ["NULL"]
@@ -186,9 +184,7 @@ async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:
     assert timeout_error.value.pipeline_final_state == "NULL"
     assert timeout_lifecycle == ["PLAYING", "NULL"]
 
-    after_timeout = await GstAudioExtractor().extract(
-        _one_piece(FIXTURE, tmp_path / "after-timeout.wav")
-    )
+    after_timeout = await GstAudioExtractor().extract(_one_piece(FIXTURE, tmp_path / "after-timeout.wav"))
     assert after_timeout.pipeline_final_state == "NULL"
 
     started = Event()
@@ -204,18 +200,14 @@ async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:
     extractor = GstAudioExtractor(observe_cancellation_lifecycle)
     scope_ready = anyio.Event()
     finished = anyio.Event()
-    cancel_scope: anyio.CancelScope | None = None
+    cancel_scope = anyio.CancelScope()
     cancellation_errors: list[AudioExtractionCancelled] = []
 
     async def run_extraction() -> None:
-        nonlocal cancel_scope
-        with anyio.CancelScope() as scope:
-            cancel_scope = scope
+        with cancel_scope:
             scope_ready.set()
             try:
-                await extractor.extract(
-                    _one_piece(FIXTURE, tmp_path / "cancelled.wav")
-                )
+                await extractor.extract(_one_piece(FIXTURE, tmp_path / "cancelled.wav"))
             except AudioExtractionCancelled as error:
                 cancellation_errors.append(error)
         finished.set()
@@ -229,7 +221,7 @@ async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:
             # missing element, a caps failure, a bus error, a missing binding — would
             # otherwise block this thread forever, and because anyio runs the wait
             # non-cancellably the task group could never unwind.
-            assert await anyio.to_thread.run_sync(started.wait, 30)
+            assert await to_thread.run_sync(started.wait, 30)
             assert cancel_scope is not None
             cancel_scope.cancel()
         finally:
@@ -245,9 +237,7 @@ async def test_extract_audio_releases_pipeline_resources(tmp_path) -> None:
     assert cancellation_errors[0].pipeline_final_state == "NULL"
     assert cancellation_lifecycle == ["PLAYING", "NULL"]
 
-    after_cancellation = await GstAudioExtractor().extract(
-        _one_piece(FIXTURE, tmp_path / "after-cancellation.wav")
-    )
+    after_cancellation = await GstAudioExtractor().extract(_one_piece(FIXTURE, tmp_path / "after-cancellation.wav"))
     assert after_cancellation.pipeline_final_state == "NULL"
 
     # A failure clears its traceback frames on the worker thread (`gst_support.run_native`), so no
@@ -278,9 +268,7 @@ async def test_extract_audio_reports_a_bus_error_after_the_running_state_as_corr
             _fail_the_running_pipeline_on_the_bus()
 
     with pytest.raises(AudioExtractionError) as bus_error:
-        await GstAudioExtractor(observe_lifecycle).extract(
-            _one_piece(FIXTURE, tmp_path / "bus-error.wav")
-        )
+        await GstAudioExtractor(observe_lifecycle).extract(_one_piece(FIXTURE, tmp_path / "bus-error.wav"))
 
     assert bus_error.value.code == "MEDIA_CORRUPT"
     assert bus_error.value.retryable is False
@@ -288,9 +276,7 @@ async def test_extract_audio_reports_a_bus_error_after_the_running_state_as_corr
     assert bus_error.value.pipeline_final_state == "NULL"
     assert lifecycle == ["PLAYING", "NULL"]
 
-    after_bus_error = await GstAudioExtractor().extract(
-        _one_piece(FIXTURE, tmp_path / "after-bus-error.wav")
-    )
+    after_bus_error = await GstAudioExtractor().extract(_one_piece(FIXTURE, tmp_path / "after-bus-error.wav"))
     assert after_bus_error.pieces[0].sample_count > 0
     assert after_bus_error.bus_outcome == "eos"
     assert after_bus_error.pipeline_final_state == "NULL"
@@ -342,9 +328,7 @@ async def test_extract_audio_releases_every_pipeline_when_a_piece_of_a_set_fails
     assert mid_set_error.value.pipeline_final_state == "NULL"
     assert lifecycle == ["PLAYING", "NULL", "PLAYING", "NULL"]
 
-    after_mid_set_error = await GstAudioExtractor().extract(
-        _one_piece(FIXTURE, tmp_path / "after-mid-set-error.wav")
-    )
+    after_mid_set_error = await GstAudioExtractor().extract(_one_piece(FIXTURE, tmp_path / "after-mid-set-error.wav"))
     assert after_mid_set_error.pieces[0].sample_count > 0
     assert after_mid_set_error.pipeline_final_state == "NULL"
 
@@ -426,7 +410,7 @@ async def test_extract_audio_service_replays_real_pipeline_cancellation_diagnost
             await scope_ready.wait()
             # A generous deadline is a deadlock breaker, not a promptness bound — see the
             # cancellation wait in `test_extract_audio_releases_pipeline_resources`.
-            assert await anyio.to_thread.run_sync(started.wait, 30)
+            assert await to_thread.run_sync(started.wait, 30)
             assert cancel_scope is not None
             cancel_scope.cancel()
         finally:

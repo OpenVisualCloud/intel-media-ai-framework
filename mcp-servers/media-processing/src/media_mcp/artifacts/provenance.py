@@ -40,9 +40,7 @@ class ArtifactProvenance(ArtifactOrigin):
     size_bytes: int = Field(gt=0)
 
     @classmethod
-    def measured(
-        cls, origin: ArtifactOrigin, *, sha256: str, size_bytes: int
-    ) -> "ArtifactProvenance":
+    def measured(cls, origin: ArtifactOrigin, *, sha256: str, size_bytes: int) -> "ArtifactProvenance":
         """Combine a tool's declaration with the store's own measurement of the bytes."""
         return cls(
             **origin.model_dump(),

@@ -1,17 +1,13 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 import pytest
 from pydantic import ValidationError
 
-from media_mcp.contracts.clip import ClipVideoResult
+from media_mcp.contracts.clip import ClipVideoRequest, ClipVideoResult
 
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 
 
-def _clip_result_payload(
-    *, status: str, has_data: bool, has_error: bool
-) -> dict[str, object]:
+def _clip_result_payload(*, status: str, has_data: bool, has_error: bool) -> dict[str, object]:
     return {
         "status": status,
         "operation_id": "operation-1",
@@ -96,9 +92,7 @@ def test_clip_result_preserves_requested_actual_ranges_and_lineage() -> None:
     range is the *actual* one, and with the pipeline that produced it named.
     """
 
-    result = ClipVideoResult.model_validate(
-        _clip_result_payload(status="ok", has_data=True, has_error=False)
-    )
+    result = ClipVideoResult.model_validate(_clip_result_payload(status="ok", has_data=True, has_error=False))
 
     assert result.data is not None
     assert result.data.requested_source_range.time_domain == "source"
@@ -207,12 +201,8 @@ def test_clip_data_rejects_a_drift_that_contradicts_its_ranges(
         pytest.param("error", False, True, id="error"),
     ],
 )
-def test_clip_result_accepts_consistent_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
-    result = ClipVideoResult.model_validate(
-        _clip_result_payload(status=status, has_data=has_data, has_error=has_error)
-    )
+def test_clip_result_accepts_consistent_status_states(status: str, has_data: bool, has_error: bool) -> None:
+    result = ClipVideoResult.model_validate(_clip_result_payload(status=status, has_data=has_data, has_error=has_error))
 
     assert result.status == status
 
@@ -227,13 +217,9 @@ def test_clip_result_accepts_consistent_status_states(
         pytest.param("error", True, False, id="error-with-only-data"),
     ],
 )
-def test_clip_result_rejects_contradictory_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
+def test_clip_result_rejects_contradictory_status_states(status: str, has_data: bool, has_error: bool) -> None:
     with pytest.raises(ValidationError):
-        ClipVideoResult.model_validate(
-            _clip_result_payload(status=status, has_data=has_data, has_error=has_error)
-        )
+        ClipVideoResult.model_validate(_clip_result_payload(status=status, has_data=has_data, has_error=has_error))
 
 
 def test_clip_result_json_schema_preserves_strict_public_fields() -> None:
@@ -271,8 +257,6 @@ def test_clip_result_json_schema_preserves_strict_public_fields() -> None:
 def test_a_clip_request_defaults_to_keyframe_alignment() -> None:
     """The cheap, lossless mode is the default; exactness is asked for explicitly."""
 
-    from media_mcp.contracts.clip import ClipVideoRequest
-
     request = ClipVideoRequest.model_validate(
         {
             "workspace_id": "workspace-1",
@@ -281,9 +265,7 @@ def test_a_clip_request_defaults_to_keyframe_alignment() -> None:
                 "uri": "workspace://inputs/clip.mp4",
                 "expected_sha256": "b" * 64,
             },
-            "options": {
-                "source_range": {"start_ns": 500_000_000, "end_ns": 1_500_000_000}
-            },
+            "options": {"source_range": {"start_ns": 500_000_000, "end_ns": 1_500_000_000}},
         }
     )
 

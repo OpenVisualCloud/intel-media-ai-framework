@@ -10,5 +10,4 @@ the refusal rules. This package owns the mechanics of getting there.
 
 from media_mcp.inference.endpoint import InferenceEndpoint
 
-
 __all__ = ["InferenceEndpoint"]

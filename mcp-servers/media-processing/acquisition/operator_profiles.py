@@ -9,19 +9,29 @@ hashes come from the operator's own bytes, and no human of this repository revie
 What the module *can* promise is that the document says exactly what the bytes are. Sizes and hashes are
 measured on the host, the network describes itself through the pinned image's OpenVINO with networking
 off, and the identifier is derived from the document's content by the runtime's own rule, so one
-identifier is pinned to these bytes by a 64-bit content digest. Decisions no measurement supplies — layout, colour order,
-provider and licence — are the operator's, and default to a value that says nobody stated them.
+identifier is pinned to these bytes by a 64-bit content digest. Decisions no measurement supplies —
+layout, colour order, provider and licence — are the operator's, and default to a value that says nobody stated them.
 
 It is built from the recipe-free helpers in `candidates` rather than from `proposed_profile`, because an
 operator model has no recipe and inventing one would claim provenance the document cannot have.
 """
 
-from dataclasses import dataclass
-from hashlib import sha256
 import json
 import os
+from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
+from acquisition.candidates import (
+    NETWORK_SUFFIXES,
+    CandidateFile,
+    candidate_fingerprint,
+    measure,
+    measured_input,
+    single_file,
+)
+from acquisition.catalog import pinned_compatibility
+from acquisition.containers import describe_network
 from media_mcp.assets.admission import ExternalAssetVerifier, create_published_directory
 from media_mcp.configuration import MODEL_CACHE_ROOT, OPERATOR_PROFILE_ROOT
 from media_mcp.paths import PUBLISHED_FILE_MODE, contained_regular_file
@@ -41,17 +51,6 @@ from media_mcp.pipelines.models import (
     threshold_problem,
     validated_operator_profile,
 )
-
-from acquisition.candidates import (
-    NETWORK_SUFFIXES,
-    CandidateFile,
-    candidate_fingerprint,
-    measure,
-    measured_input,
-    single_file,
-)
-from acquisition.catalog import pinned_compatibility
-from acquisition.containers import describe_network
 
 #: What a decision nobody made is recorded as, rather than a plausible-looking guess.
 NOT_STATED = "not stated by the operator"
@@ -81,9 +80,7 @@ class OperatorModel:
     model_proc: Path | None = None
 
 
-def describe_model(
-    model: OperatorModel, *, cache_root: Path, directory: str, output_root: Path
-) -> Path:
+def describe_model(model: OperatorModel, *, cache_root: Path, directory: str, output_root: Path) -> Path:
     """Measure the model in `cache_root/directory`, write its document, and return the document's path.
 
     Refuses before writing anything where the document would install and then fail silently, and
@@ -118,9 +115,7 @@ def describe_model(
     return destination
 
 
-def _refuse_undescribable_decisions(
-    model: OperatorModel, *, cache_root: Path, output_root: Path
-) -> None:
+def _refuse_undescribable_decisions(model: OperatorModel, *, cache_root: Path, output_root: Path) -> None:
     """Refusals that need no measurement, made before the describe container ever starts."""
     if OPERATOR_NAME.fullmatch(model.name) is None:
         raise RuntimeError(f"--name matches {OPERATOR_NAME.pattern}, not {model.name!r}")
@@ -141,9 +136,7 @@ def measured_files(cache_root: Path, directory: str) -> tuple[CandidateFile, ...
     """
     relative = PurePosixPath(directory)
     resolved = _contained_directory(cache_root, relative)
-    network, weights = (
-        single_file(resolved, suffix, f"{cache_root / relative}") for _, suffix in NETWORK_SUFFIXES
-    )
+    network, weights = (single_file(resolved, suffix, f"{cache_root / relative}") for _, suffix in NETWORK_SUFFIXES)
     if network.stem != weights.stem:
         raise RuntimeError(
             f"{network.name} and {weights.name} do not share a stem, and OpenVINO finds the weights "
@@ -230,12 +223,8 @@ def _contained_directory(cache_root: Path, relative: PurePosixPath) -> Path:
     return resolved
 
 
-def _refuse_a_missing_sidecar(
-    fingerprint: ModelFingerprint, files: tuple[CandidateFile, ...]
-) -> None:
-    if fingerprint.model_type in SIDECAR_MODEL_TYPES and all(
-        file_spec.role != "metadata" for file_spec in files
-    ):
+def _refuse_a_missing_sidecar(fingerprint: ModelFingerprint, files: tuple[CandidateFile, ...]) -> None:
+    if fingerprint.model_type in SIDECAR_MODEL_TYPES and all(file_spec.role != "metadata" for file_spec in files):
         raise RuntimeError(
             f"the network declares model_type={fingerprint.model_type}, which DL Streamer translates "
             f"only by reading {SIDECAR_NAME} beside it; put the export's {SIDECAR_NAME} in the same "
@@ -291,9 +280,7 @@ def _publish(destination: Path, payload: bytes) -> bool:
     return True
 
 
-def _report(
-    profile_id: str, destination: Path, written: bool, *, cache_root: Path, output_root: Path
-) -> None:
+def _report(profile_id: str, destination: Path, written: bool, *, cache_root: Path, output_root: Path) -> None:
     print(f"wrote {destination}" if written else f"unchanged: {destination} already holds this document")
     print(f"operator profile {profile_id} version 1")
     print(

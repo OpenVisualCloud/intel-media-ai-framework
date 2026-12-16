@@ -19,7 +19,7 @@ Three choices come from the in-stream port, each from a measurement:
   (`tests/unit/test_track_appearance.py`).
 """
 
-from collections.abc import Sequence
+from collections.abc import Buffer, Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -73,7 +73,7 @@ class I420Planes:
 
 
 def i420_planes(
-    data: object,
+    data: Buffer,
     width: int,
     height: int,
     *,
@@ -95,16 +95,12 @@ def i420_planes(
         if end > raw.size:
             raise ValueError("the buffer is shorter than the planes its video info describes")
         planes.append(
-            np.lib.stride_tricks.as_strided(
-                raw[offset:], shape=(rows, columns), strides=(stride, 1), writeable=False
-            )
+            np.lib.stride_tricks.as_strided(raw[offset:], shape=(rows, columns), strides=(stride, 1), writeable=False)
         )
     return I420Planes(y=planes[0], u=planes[1], v=planes[2], width=width, height=height)
 
 
-def torso_polygon(
-    box: np.ndarray, keypoints: np.ndarray | None, width: int, height: int
-) -> np.ndarray:
+def torso_polygon(box: np.ndarray, keypoints: np.ndarray | None, width: int, height: int) -> np.ndarray:
     """The torso as a convex quad in pixels, clipped to the frame (the PoC's `torso_mask`).
 
     The shoulders and hips, shrunk towards their centre, when all four are confidently seen and span
@@ -172,9 +168,7 @@ class TorsoColour:
     stripe_energy: np.ndarray
 
 
-def torso_colour(
-    planes: I420Planes, box: np.ndarray, keypoints: np.ndarray | None
-) -> TorsoColour | None:
+def torso_colour(planes: I420Planes, box: np.ndarray, keypoints: np.ndarray | None) -> TorsoColour | None:
     """The torso's colour statistics, or None when too few torso pixels exist to measure."""
     polygon = torso_polygon(box, keypoints, planes.width, planes.height)
     x0, y0 = polygon.min(0)
@@ -191,9 +185,7 @@ def torso_colour(
     return _statistics(pixels, mask, count)
 
 
-def crop_bgr(
-    planes: I420Planes, x0: int, y0: int, x1: int, y1: int
-) -> tuple[np.ndarray, int, int] | None:
+def crop_bgr(planes: I420Planes, x0: int, y0: int, x1: int, y1: int) -> tuple[np.ndarray, int, int] | None:
     """BGR pixels of [x0, x1) x [y0, y1), with the corner they start at (the port's `i420_crop_bgr`).
 
     The region grows to an even left edge and width and a height that is a multiple of four, which is
@@ -222,9 +214,7 @@ def crop_bgr(
 def _statistics(pixels: np.ndarray, mask: np.ndarray, count: int) -> TorsoColour:
     """Masked C-level reductions, measured identical to the PoC's gathers and 2.7x faster."""
     hsv = cv2.cvtColor(pixels, cv2.COLOR_BGR2HSV)
-    histogram = cv2.calcHist(
-        [hsv], [0, 1, 2], mask, list(HISTOGRAM_SIZE), list(_HISTOGRAM_RANGES)
-    ).reshape(-1)
+    histogram = cv2.calcHist([hsv], [0, 1, 2], mask, list(HISTOGRAM_SIZE), list(_HISTOGRAM_RANGES)).reshape(-1)
     lab_mean, lab_std = cv2.meanStdDev(cv2.cvtColor(pixels, cv2.COLOR_BGR2LAB), mask=mask)
     grey = cv2.cvtColor(pixels, cv2.COLOR_BGR2GRAY).astype(np.float32)
     horizontal = cv2.mean(np.abs(cv2.Sobel(grey, cv2.CV_32F, 1, 0, ksize=3)), mask=mask)[0]
@@ -294,7 +284,7 @@ class CameraMotionEstimator:
         corners = self._corners
         if self._previous is None or corners is None or len(corners) < _MIN_TRACKED_CORNERS:
             return None, None
-        moved, status, _ = cv2.calcOpticalFlowPyrLK(self._previous, scaled, corners, None)
+        moved, status, _ = cv2.calcOpticalFlowPyrLK(self._previous, scaled, corners, None)  # pyright: ignore[reportCallIssue, reportArgumentType]  # the stub types nextPts as an array, OpenCV takes None to allocate it
         followed = status.ravel() == 1
         if followed.sum() < _MIN_TRACKED_CORNERS:
             return None, None

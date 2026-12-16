@@ -116,9 +116,7 @@ class TrackingAnalysis:
 
 
 class TrackingAnalyzer(Protocol):
-    async def analyze(
-        self, request: TrackingAnalysisRequest, timeout_seconds: float
-    ) -> TrackingAnalysis: ...
+    async def analyze(self, request: TrackingAnalysisRequest, timeout_seconds: float) -> TrackingAnalysis: ...
 
 
 class AnalysisRateGate:

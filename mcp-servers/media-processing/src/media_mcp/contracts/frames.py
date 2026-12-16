@@ -5,18 +5,18 @@ from pydantic import Field, model_validator
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.common import (
     ARTIFACTS_DESCRIPTION,
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.source import SourceRef
 
@@ -91,9 +91,7 @@ class SampleFramesOptions(ContractModel):
         unsupported field failing instead of silently changing nothing.
         """
         if (self.mode == "interval") != (self.interval_ns is not None):
-            raise ValueError(
-                'interval_ns is required when mode is "interval" and refused otherwise'
-            )
+            raise ValueError('interval_ns is required when mode is "interval" and refused otherwise')
         return self
 
 
@@ -120,9 +118,7 @@ class SampleFramesExecution(ContractModel):
 
 class SampleFramesRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: SampleFramesOptions
     execution: SampleFramesExecution = Field(default_factory=SampleFramesExecution)
@@ -142,14 +138,11 @@ class FrameEvidence(ContractModel):
             "the join key when a frame is stored beside audio or a clip from the same video."
         ),
     )
-    artifact_id: str = Field(
-        description="The image being cited, matching the artifact reference on this frame."
-    )
+    artifact_id: str = Field(description="The image being cited, matching the artifact reference on this frame.")
     time_domain: Literal["source"] = Field(
         default="source",
         description=(
-            'Always "source": the timestamp below is the original video\'s, not an offset into any '
-            "produced file."
+            'Always "source": the timestamp below is the original video\'s, not an offset into any produced file.'
         ),
     )
     source_pts_ns: int = Field(
@@ -175,7 +168,7 @@ class SampledFrame(ContractModel):
     target_pts_ns: SourceInstantNanoseconds | None = Field(
         description=(
             "The instant asked for, in nanoseconds — the range start plus a whole number of "
-            'intervals. Kept beside the achieved timestamp rather than replaced by it. **Null in '
+            "intervals. Kept beside the achieved timestamp rather than replaced by it. **Null in "
             '"keyframe" mode**, where selection is by position in the stream and no instant was '
             "ever requested; reporting the achieved timestamp here instead would claim a request "
             "the caller never made."
@@ -217,9 +210,7 @@ class SampledFrame(ContractModel):
             "non-square pixel aspect ratio, so it is a display size rather than a coded one."
         ),
     )
-    height: int = Field(
-        gt=0, le=720, description="Height of the written image in pixels, at most 720."
-    )
+    height: int = Field(gt=0, le=720, description="Height of the written image in pixels, at most 720.")
     artifact: ArtifactRef = Field(
         description="Where the JPEG is. The same reference also appears in the result's artifacts."
     )
@@ -231,9 +222,7 @@ class SampledFrame(ContractModel):
 class SampleFramesData(ContractModel):
     """The sampled frames, and the sampling that produced them."""
 
-    requested_source_range: SourceTimeRange = Field(
-        description="The range you asked to sample, echoed back."
-    )
+    requested_source_range: SourceTimeRange = Field(description="The range you asked to sample, echoed back.")
     actual_source_range: SourceTimeRange = Field(
         description=(
             "The range the returned frames actually span, from the first frame reached to the last. "
@@ -242,14 +231,9 @@ class SampleFramesData(ContractModel):
     )
     mode: FrameSelectionMode = Field(description="Which selection rule was used, echoed back.")
     interval_ns: PositiveNanoseconds | None = Field(
-        description=(
-            'The interval used, echoed back, in nanoseconds. Null in "keyframe" mode, which uses '
-            "none."
-        )
+        description=('The interval used, echoed back, in nanoseconds. Null in "keyframe" mode, which uses none.')
     )
-    max_frames: int = Field(
-        ge=1, le=MAX_SAMPLED_FRAMES, description="The ceiling used, echoed back."
-    )
+    max_frames: int = Field(ge=1, le=MAX_SAMPLED_FRAMES, description="The ceiling used, echoed back.")
     stream_index: int = Field(ge=0, description="The video track sampled.")
     truncated: bool = Field(
         description=(
@@ -274,9 +258,7 @@ class FramePipelineLineage(ContractModel):
 
     image: str = Field(description="The container image the pipeline ran in.")
     gstreamer: str = Field(description="The GStreamer version inside that image.")
-    elements: list[str] = Field(
-        description="The pipeline elements, in order. Diagnostic — no caller may supply these."
-    )
+    elements: list[str] = Field(description="The pipeline elements, in order. Diagnostic — no caller may supply these.")
 
 
 class SampleFramesMetrics(ExecutionMetrics):

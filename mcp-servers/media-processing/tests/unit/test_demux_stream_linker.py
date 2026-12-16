@@ -7,6 +7,10 @@ the two that look identical from the outside: a container that parsed but has no
 requested index, and a container too damaged to expose a matching pad at all.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 from types import SimpleNamespace
 
 from media_mcp.pipelines.gst_support import DemuxStreamLinker

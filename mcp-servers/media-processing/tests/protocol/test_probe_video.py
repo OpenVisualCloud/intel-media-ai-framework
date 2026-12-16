@@ -1,3 +1,8 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import logging
 from hashlib import sha256
 from itertools import product
@@ -123,9 +128,7 @@ async def test_probe_advertised_output_schema_enforces_result_truth_table(
         ("error", False, True),
     }
 
-    for status, has_data, has_error in product(
-        ("ok", "partial", "cancelled", "error"), (False, True), (False, True)
-    ):
+    for status, has_data, has_error in product(("ok", "partial", "cancelled", "error"), (False, True), (False, True)):
         example = payload | {
             "status": status,
             "data": data if has_data else None,
@@ -187,6 +190,8 @@ async def test_probe_contract_with_fake_discoverer(tmp_path) -> None:
     assert response.result_type == "complete"
     assert response.is_error is False
     assert result.status == "ok"
+    assert result.data is not None
+    assert result.source is not None
     assert result.source.source_id == f"sha256:{digest}"
     assert result.data.duration_ns == 2_000_000_000
     assert result.data.has_audio is True
@@ -299,9 +304,7 @@ async def test_probe_discovery_failure_category_names_the_stage_that_failed(
 ) -> None:
     class FailingVideoDiscoverer:
         def __init__(self, code: str, retryable: bool) -> None:
-            self._error = MediaDiscoveryError(
-                code, "The media source failed discovery.", retryable=retryable
-            )
+            self._error = MediaDiscoveryError(code, "The media source failed discovery.", retryable=retryable)
 
         async def discover(self, source_path: Path, timeout_seconds: float):
             raise self._error
@@ -395,6 +398,7 @@ async def test_probe_video_rejects_excess_capacity_and_releases_slot(tmp_path) -
     }
     active: list[ProbeVideoResult] = []
 
+    excess = None
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         async with anyio.create_task_group() as task_group:
 
@@ -408,6 +412,7 @@ async def test_probe_video_rejects_excess_capacity_and_releases_slot(tmp_path) -
             discoverer.release.set()
         follow_up = await client.call_tool("probe_video", payload)
 
+    assert excess is not None
     excess_result = ProbeVideoResult.model_validate(excess.structured_content)
     assert excess.result_type == "complete"
     assert excess.is_error is True
@@ -427,9 +432,7 @@ async def test_probe_video_rejects_excess_capacity_and_releases_slot(tmp_path) -
 
 
 @pytest.mark.anyio
-async def test_probe_success_survives_snapshot_cleanup_failure(
-    tmp_path, monkeypatch, caplog
-) -> None:
+async def test_probe_success_survives_snapshot_cleanup_failure(tmp_path, monkeypatch, caplog) -> None:
     workspace_root = tmp_path / "workspace"
     input_root = workspace_root / "inputs"
     input_root.mkdir(parents=True)
@@ -455,9 +458,7 @@ async def test_probe_success_survives_snapshot_cleanup_failure(
     monkeypatch.setattr(
         workspace_module,
         "rmtree",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            OSError("injected private cleanup failure")
-        ),
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("injected private cleanup failure")),
     )
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:

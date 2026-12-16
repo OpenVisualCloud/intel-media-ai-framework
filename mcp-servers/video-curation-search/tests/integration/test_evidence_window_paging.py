@@ -45,7 +45,13 @@ async def _seed(conn, source_id):
 
 async def _page(conn, source_id, *, limit, offset):
     rows = await retrieve.resolve_range(
-        conn, source_id, 0, 10_000_000_000, _TENANT, limit=limit, offset=offset,
+        conn,
+        source_id,
+        0,
+        10_000_000_000,
+        _TENANT,
+        limit=limit,
+        offset=offset,
         allowed_classifications=["public"],
     )
     return [row["chunk_id"] for row in rows]

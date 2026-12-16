@@ -9,16 +9,23 @@ Real media, real inference metadata, and teardown are not claims this file makes
 integration node of its own today, which is why the pure half is pinned here rather than nowhere.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
+from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
-from media_mcp.pipelines.events import Observation, VideoEventAnalysisError
+from media_mcp.pipelines.events import AnalysisProfile, Observation, VideoEventAnalysisError
 from media_mcp.pipelines.gst_events import (
     _EventFrameAnalysis,
     _EventFrameCapture,
 )
 from media_mcp.pipelines.gst_graph import CONSUME_AGAIN, READ_THE_BUS
+from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
 
 _CLOCK_TIME_NONE = 2**64 - 1
 _ONE_VEHICLE = (
@@ -109,14 +116,17 @@ class _FakeSink:
         return SimpleNamespace(get_buffer=lambda: buffer)
 
 
-_PROFILE = SimpleNamespace(
-    analysis_fps=15,
-    analysis_width=1280,
-    analysis_height=720,
-    threshold=0.5,
-    labels=("vehicle",),
-    network_path="/models/detector.xml",
-    model_proc_path="/models/detector.json",
+_PROFILE = cast(
+    AnalysisProfile,
+    SimpleNamespace(
+        analysis_fps=15,
+        analysis_width=1280,
+        analysis_height=720,
+        threshold=0.5,
+        labels=("vehicle",),
+        network_path="/models/detector.xml",
+        model_proc_path="/models/detector.json",
+    ),
 )
 
 
@@ -124,36 +134,33 @@ def _analysis(
     *buffers: _FakeBuffer,
     start_ns: int = 0,
     end_ns: int = 1_000_000_000,
-    profile=_PROFILE,
+    profile: AnalysisProfile = _PROFILE,
 ):
     operation = _EventFrameAnalysis(
-        source_path="/tmp/source.mp4",
+        source_path=Path("/tmp/source.mp4"),
         profile=profile,
         requested_range_ns=(start_ns, end_ns),
         video_frame=lambda _buffer: SimpleNamespace(messages=lambda: [_ONE_VEHICLE]),
     )
     decoded = SimpleNamespace(get_static_pad=lambda _name: _FakePad())
     operation.attach(
-        _FakeGst, {"sink": _FakeSink(*buffers), "convert": decoded}, lifecycle=_FakeLifecycle()
+        _FakeGst,
+        {"sink": _FakeSink(*buffers), "convert": decoded},
+        lifecycle=cast(GstPipelineLifecycle, _FakeLifecycle()),
     )
     return operation
 
 
-def _configured(profile=_PROFILE) -> dict[str, _RecordingElement]:
+def _configured(profile: AnalysisProfile = _PROFILE) -> dict[str, _RecordingElement]:
     """The element set after `configure`, for the properties a profile decides."""
-    elements = {
-        name: _RecordingElement()
-        for name in ("source", "caps", "sink", "rate_caps", "detect", "metadata")
-    }
+    elements = {name: _RecordingElement() for name in ("source", "caps", "sink", "rate_caps", "detect", "metadata")}
     _analysis(profile=profile).configure(_FakeGst, elements)
     return elements
 
 
 def _capture(*buffers: _FakeBuffer, source_pts_ns: int):
-    operation = _EventFrameCapture(
-        source_path="/tmp/source.mp4", profile=_PROFILE, source_pts_ns=source_pts_ns
-    )
-    operation.attach(_FakeGst, {"sink": _FakeSink(*buffers)}, lifecycle=None)
+    operation = _EventFrameCapture(source_path=Path("/tmp/source.mp4"), profile=_PROFILE, source_pts_ns=source_pts_ns)
+    operation.attach(_FakeGst, {"sink": _FakeSink(*buffers)}, lifecycle=cast(GstPipelineLifecycle, None))
     return operation
 
 
@@ -163,7 +170,7 @@ def _declared_instance_id() -> str:
     The operation is not returned, so it is finalized before the caller builds the next one —
     which is the condition under which an address-derived identity repeats.
     """
-    return _configured()["detect"].properties["model-instance-id"]
+    return cast(str, _configured()["detect"].properties["model-instance-id"])
 
 
 def test_each_request_declares_its_own_inference_instance_id() -> None:
@@ -235,14 +242,16 @@ def test_analysis_guards_the_decoded_frames_ahead_of_the_rate_converter() -> Non
     """One probe, registered, on the converter's sink pad: where decoded frames enter the chain."""
     pad, lifecycle = _FakePad(), _FakeLifecycle()
     operation = _EventFrameAnalysis(
-        source_path="/tmp/source.mp4",
+        source_path=Path("/tmp/source.mp4"),
         profile=_PROFILE,
         requested_range_ns=(0, 1_000_000_000),
         video_frame=lambda _buffer: SimpleNamespace(messages=lambda: []),
     )
     decoded = SimpleNamespace(get_static_pad=lambda _name: pad)
 
-    operation.attach(_FakeGst, {"convert": decoded, "sink": _FakeSink()}, lifecycle=lifecycle)
+    operation.attach(
+        _FakeGst, {"convert": decoded, "sink": _FakeSink()}, lifecycle=cast(GstPipelineLifecycle, lifecycle)
+    )
 
     assert len(pad.probes) == 1
     assert lifecycle.tracked == [(pad, 1)]
@@ -289,6 +298,7 @@ def test_both_graphs_seek_without_a_stop(start_ns: int) -> None:
         if start_ns == 0:
             assert seek is None
             continue
+        assert seek is not None
         assert seek.start_ns == start_ns
         assert seek.stop_ns is None
         assert seek.accurate is False
@@ -297,9 +307,7 @@ def test_both_graphs_seek_without_a_stop(start_ns: int) -> None:
 def test_capture_encodes_the_first_frame_at_or_after_the_event() -> None:
     """The thumbnail is one frame: earlier ones are decoded past, and the run ends on it."""
     wanted = _FakeBuffer(pts=500_000_000, payload=b"jpeg-bytes")
-    operation = _capture(
-        _FakeBuffer(pts=100_000_000), wanted, source_pts_ns=500_000_000
-    )
+    operation = _capture(_FakeBuffer(pts=100_000_000), wanted, source_pts_ns=500_000_000)
 
     assert operation.consume(slice_ns=7) is READ_THE_BUS
     verdict = operation.consume(slice_ns=7)
@@ -348,7 +356,7 @@ def test_analysis_keeps_only_the_labels_the_profile_declares() -> None:
     matching = _analysis(_FakeBuffer(pts=0))
     matching.consume(slice_ns=7)
 
-    other_vocabulary = SimpleNamespace(**{**vars(_PROFILE), "labels": ("ball", "rim")})
+    other_vocabulary = cast(AnalysisProfile, SimpleNamespace(**{**vars(_PROFILE), "labels": ("ball", "rim")}))
     mismatched = _analysis(_FakeBuffer(pts=0), profile=other_vocabulary)
     mismatched.consume(slice_ns=7)
 
@@ -374,7 +382,7 @@ def test_analysis_passes_no_model_proc_where_the_profile_has_none() -> None:
     an explicit model-proc can suppress that metadata rather than add to it. `"None"` would be a
     path the element tries to open, so the assertion is on absence from the recorded properties.
     """
-    embedded = SimpleNamespace(**{**vars(_PROFILE), "model_proc_path": None})
+    embedded = cast(AnalysisProfile, SimpleNamespace(**{**vars(_PROFILE), "model_proc_path": None}))
 
     detector = _configured(embedded)["detect"]
 

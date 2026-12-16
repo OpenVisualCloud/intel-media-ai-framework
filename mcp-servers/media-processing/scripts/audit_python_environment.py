@@ -5,7 +5,9 @@ import importlib.metadata
 import importlib.util
 import sys
 import sysconfig
+from os import PathLike
 from pathlib import Path
+from typing import cast
 
 from packaging.markers import Marker
 from packaging.utils import canonicalize_name
@@ -70,7 +72,7 @@ def audit(requirements_path: Path, *, check_gi: bool) -> None:
         name = distribution.metadata.get("Name")
         if not name or canonicalize_name(name) not in expected:
             continue
-        origin = Path(distribution.locate_file("")).resolve()
+        origin = Path(cast("PathLike[str]", distribution.locate_file(""))).resolve()
         if not origin.is_relative_to(site_packages):
             raise RuntimeError(f"{name} metadata resolves outside the virtual environment")
 
@@ -82,6 +84,7 @@ def audit(requirements_path: Path, *, check_gi: bool) -> None:
         gi_bridge = site_packages / "gi"
         if not gi_bridge.is_symlink():
             raise RuntimeError("GI must be exposed through the virtual environment bridge")
+        # pylint: disable=import-outside-toplevel  # the bindings are needed only for this check
         import gi
 
         gi.require_version("Gst", "1.0")

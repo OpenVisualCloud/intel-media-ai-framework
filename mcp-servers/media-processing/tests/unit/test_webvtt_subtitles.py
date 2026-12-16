@@ -7,6 +7,7 @@ the unit layer rather than through a published file whose bytes a test would hav
 
 import pytest
 
+from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.transcript import (
     TranscriptData,
     TranscriptEvidence,
@@ -25,7 +26,7 @@ def _transcript(*segments: tuple[str, int, int, str]) -> TranscriptData:
                 text=text,
                 evidence=TranscriptEvidence(
                     artifact_id="audio-1",
-                    source_range={"start_ns": start_ns, "end_ns": end_ns},
+                    source_range=SourceTimeRange(start_ns=start_ns, end_ns=end_ns),
                 ),
             )
             for segment_id, start_ns, end_ns, text in segments
@@ -48,9 +49,7 @@ def _transcript(*segments: tuple[str, int, int, str]) -> TranscriptData:
         (44_199_999_999, "00:00:44.199"),
     ],
 )
-def test_a_cue_timestamp_carries_millisecond_precision(
-    nanoseconds: int, expected: str
-) -> None:
+def test_a_cue_timestamp_carries_millisecond_precision(nanoseconds: int, expected: str) -> None:
     """`hh:mm:ss.ttt` is the format's own shape, and the milliseconds are not decoration.
 
     At second precision two segments meeting at 44.2 s would both render as `00:00:44`, closing one
@@ -98,11 +97,7 @@ def test_the_document_carries_one_cue_per_segment_in_source_time() -> None:
 
 def _timings(document: str) -> list[tuple[str, str]]:
     """Every cue's rendered start and end, so a case can assert over the whole document."""
-    return [
-        (line.split(" --> ")[0], line.split(" --> ")[1])
-        for line in document.splitlines()
-        if " --> " in line
-    ]
+    return [(line.split(" --> ")[0], line.split(" --> ")[1]) for line in document.splitlines() if " --> " in line]
 
 
 def test_a_segment_shorter_than_a_millisecond_still_renders_a_displayable_cue() -> None:
@@ -149,9 +144,7 @@ def test_a_short_cue_is_never_extended_over_the_cue_that_follows_it() -> None:
 
 def test_a_cue_already_a_millisecond_long_is_rendered_exactly_as_it_is() -> None:
     """The minimum is a floor on an undisplayable cue, not a nudge applied to every one."""
-    document = webvtt_document(
-        _transcript(("seg_0001", 41_500_000_000, 41_501_000_000, "Rim."))
-    )
+    document = webvtt_document(_transcript(("seg_0001", 41_500_000_000, 41_501_000_000, "Rim.")))
 
     assert _timings(document) == [("00:00:41.500", "00:00:41.501")]
 

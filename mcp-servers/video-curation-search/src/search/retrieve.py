@@ -97,15 +97,24 @@ async def _rows(cur) -> list[dict]:
 
 
 async def resolve_moment(
-    conn, content_id: str, chunk_id: str, tenant: str,
-    *, allowed_classifications: list[str],
+    conn,
+    content_id: str,
+    chunk_id: str,
+    tenant: str,
+    *,
+    allowed_classifications: list[str],
 ) -> dict | None:
     """One moment with its underlying observations resolved."""
     async with conn.cursor() as cur:
-        await cur.execute(_RESOLVE_MOMENT_SQL, {
-            "content_id": content_id, "chunk_id": chunk_id, "tenant": tenant,
-            "allowed_classifications": list(allowed_classifications),
-        })
+        await cur.execute(
+            _RESOLVE_MOMENT_SQL,
+            {
+                "content_id": content_id,
+                "chunk_id": chunk_id,
+                "tenant": tenant,
+                "allowed_classifications": list(allowed_classifications),
+            },
+        )
         rows = await _rows(cur)
     if not rows:
         return None
@@ -115,47 +124,71 @@ async def resolve_moment(
 
     async with conn.cursor() as cur:
         await cur.execute(
-            _CAPTIONS_SQL, {"tenant": tenant, "source_id": content_id, "chunk_pk": chunk_pk},
+            _CAPTIONS_SQL,
+            {"tenant": tenant, "source_id": content_id, "chunk_pk": chunk_pk},
         )
         caption_rows = await cur.fetchall()
     async with conn.cursor() as cur:
         await cur.execute(_DETECTIONS_SQL, {"tenant": tenant, "chunk_pk": chunk_pk})
         detection_rows = await cur.fetchall()
     async with conn.cursor() as cur:
-        await cur.execute(_OVERLAPPING_TRANSCRIPT_SQL, {
-            "source_id": content_id, "chunk_pk": chunk_pk, "tenant": tenant,
-            "allowed_classifications": list(allowed_classifications),
-            "start_ns": time_span.lower, "end_ns": time_span.upper,
-        })
+        await cur.execute(
+            _OVERLAPPING_TRANSCRIPT_SQL,
+            {
+                "source_id": content_id,
+                "chunk_pk": chunk_pk,
+                "tenant": tenant,
+                "allowed_classifications": list(allowed_classifications),
+                "start_ns": time_span.lower,
+                "end_ns": time_span.upper,
+            },
+        )
         transcript_rows = await cur.fetchall()
 
-    result["observations"] = [
-        {
-            "modality": modality, "content": content, "confidence": confidence,
-            "start_ns": obs_range.lower if obs_range is not None else None,
-            "end_ns": obs_range.upper if obs_range is not None else None,
-        }
-        for modality, content, confidence, obs_range in caption_rows
-    ] + [
-        {
-            "modality": "detection", "content": label, "confidence": confidence,
-            "box": box, "crop_uri": crop_uri,
-        }
-        for label, confidence, box, crop_uri in detection_rows
-    ] + [
-        {
-            "modality": "transcript_segment", "content": fused_text,
-            "start_ns": span.lower, "end_ns": span.upper,
-        }
-        for fused_text, span in transcript_rows
-    ]
+    result["observations"] = (
+        [
+            {
+                "modality": modality,
+                "content": content,
+                "confidence": confidence,
+                "start_ns": obs_range.lower if obs_range is not None else None,
+                "end_ns": obs_range.upper if obs_range is not None else None,
+            }
+            for modality, content, confidence, obs_range in caption_rows
+        ]
+        + [
+            {
+                "modality": "detection",
+                "content": label,
+                "confidence": confidence,
+                "box": box,
+                "crop_uri": crop_uri,
+            }
+            for label, confidence, box, crop_uri in detection_rows
+        ]
+        + [
+            {
+                "modality": "transcript_segment",
+                "content": fused_text,
+                "start_ns": span.lower,
+                "end_ns": span.upper,
+            }
+            for fused_text, span in transcript_rows
+        ]
+    )
     return result
 
 
-async def resolve_range(
-    conn, content_id: str, from_ns: int, to_ns: int, tenant: str,
-    *, allowed_classifications: list[str],
-    limit: int = DEFAULT_WINDOW_LIMIT, offset: int = 0,
+async def resolve_range(  # pylint: disable=too-many-arguments  # the window, the tenant scope and the paging, each its own argument
+    conn,
+    content_id: str,
+    from_ns: int,
+    to_ns: int,
+    tenant: str,
+    *,
+    allowed_classifications: list[str],
+    limit: int = DEFAULT_WINDOW_LIMIT,
+    offset: int = 0,
 ) -> list[dict]:
     """One page of the moments overlapping the window, in time order, without their observations.
 
@@ -165,9 +198,16 @@ async def resolve_range(
     if not tenant:
         return []
     async with conn.cursor() as cur:
-        await cur.execute(_RESOLVE_RANGE_SQL, {
-            "content_id": content_id, "tenant": tenant, "start_ns": from_ns, "end_ns": to_ns,
-            "allowed_classifications": list(allowed_classifications),
-            "limit": limit, "offset": offset,
-        })
+        await cur.execute(
+            _RESOLVE_RANGE_SQL,
+            {
+                "content_id": content_id,
+                "tenant": tenant,
+                "start_ns": from_ns,
+                "end_ns": to_ns,
+                "allowed_classifications": list(allowed_classifications),
+                "limit": limit,
+                "offset": offset,
+            },
+        )
         return await _rows(cur)

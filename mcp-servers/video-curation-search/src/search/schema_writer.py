@@ -9,6 +9,9 @@ import hashlib
 import json
 from typing import Any
 
+# Each writer takes one argument per column it writes, so the argument count follows the table, not a design choice.
+# pylint: disable=too-many-arguments,too-many-positional-arguments
+
 _UPSERT_SOURCE_ASSET_SQL = """
 INSERT INTO source_asset (source_id, tenant, uri, sha256, size_bytes, duration_ns, classification)
 VALUES (%(source_id)s, %(tenant)s, %(uri)s, %(sha256)s, %(size_bytes)s, %(duration_ns)s, %(classification)s)
@@ -171,16 +174,27 @@ class ClassificationMismatch(ValueError):
 
 
 async def upsert_source_asset(
-    conn, source_id: str, tenant: str, uri: str | None, sha256: str | None,
-    size_bytes: int | None, classification: str, duration_ns: int | None = None,
+    conn,
+    source_id: str,
+    tenant: str,
+    uri: str | None,
+    sha256: str | None,
+    size_bytes: int | None,
+    classification: str,
+    duration_ns: int | None = None,
 ) -> int | None:
     """Insert the asset, or refresh its metadata when it exists with the same classification, and
     return its duration as now stored. A stored classification is never changed: a differing one
     raises ClassificationMismatch with the row left untouched. The check is part of the upsert
     itself, so two concurrent first writes with different classifications cannot both succeed."""
     params = {
-        "source_id": source_id, "tenant": tenant, "uri": uri, "sha256": sha256,
-        "size_bytes": size_bytes, "duration_ns": duration_ns, "classification": classification,
+        "source_id": source_id,
+        "tenant": tenant,
+        "uri": uri,
+        "sha256": sha256,
+        "size_bytes": size_bytes,
+        "duration_ns": duration_ns,
+        "classification": classification,
     }
     async with conn.cursor() as cur:
         await cur.execute(_UPSERT_SOURCE_ASSET_SQL, params)
@@ -193,54 +207,105 @@ async def upsert_source_asset(
 
 
 async def insert_artifact(
-    conn, tenant: str, artifact_id: str, source_id: str, kind: str, uri: str,
+    conn,
+    tenant: str,
+    artifact_id: str,
+    source_id: str,
+    kind: str,
+    uri: str,
     sha256: str | None = None,
-    source_range: tuple[int, int] | None = None, source_pts_ns: int | None = None,
+    source_range: tuple[int, int] | None = None,
+    source_pts_ns: int | None = None,
 ) -> None:
     start_ns, end_ns = source_range if source_range else (None, None)
     async with conn.cursor() as cur:
-        await cur.execute(_INSERT_ARTIFACT_SQL, {
-            "tenant": tenant, "artifact_id": artifact_id, "source_id": source_id, "kind": kind, "uri": uri,
-            "sha256": sha256, "start_ns": start_ns, "end_ns": end_ns,
-            "source_pts_ns": source_pts_ns,
-        })
+        await cur.execute(
+            _INSERT_ARTIFACT_SQL,
+            {
+                "tenant": tenant,
+                "artifact_id": artifact_id,
+                "source_id": source_id,
+                "kind": kind,
+                "uri": uri,
+                "sha256": sha256,
+                "start_ns": start_ns,
+                "end_ns": end_ns,
+                "source_pts_ns": source_pts_ns,
+            },
+        )
 
 
 async def upsert_fusion_chunk(
-    conn, source_id: str, chunk_key: str, tenant: str, classification: str,
-    source_type: str, start_ns: int, end_ns: int, fused_text: str, embedding: list[float],
-    embedding_configuration: dict, artifact_refs: list[dict], tool_contracts: dict[str, str],
-    language: str | None, discontinuity: bool, job_id: str | None, reproducibility: str,
-    index_version: int, descriptor: dict,
+    conn,
+    source_id: str,
+    chunk_key: str,
+    tenant: str,
+    classification: str,
+    source_type: str,
+    start_ns: int,
+    end_ns: int,
+    fused_text: str,
+    embedding: list[float],
+    embedding_configuration: dict,
+    artifact_refs: list[dict],
+    tool_contracts: dict[str, str],
+    language: str | None,
+    discontinuity: bool,
+    job_id: str | None,
+    reproducibility: str,
+    index_version: int,
+    descriptor: dict,
 ) -> int:
     async with conn.cursor() as cur:
-        await cur.execute(_UPSERT_FUSION_CHUNK_SQL, {
-            "source_id": source_id, "chunk_key": chunk_key, "tenant": tenant,
-            "classification": classification, "source_type": source_type,
-            "start_ns": start_ns, "end_ns": end_ns, "fused_text": fused_text,
-            "embedding": embedding, **embedding_configuration,
-            "artifact_refs": json.dumps(artifact_refs),
-            "tool_contracts": json.dumps(tool_contracts), "language": language,
-            "discontinuity": discontinuity, "job_id": job_id,
-            "reproducibility": reproducibility,
-            "index_version": index_version, "descriptor": json.dumps(descriptor),
-        })
+        await cur.execute(
+            _UPSERT_FUSION_CHUNK_SQL,
+            {
+                "source_id": source_id,
+                "chunk_key": chunk_key,
+                "tenant": tenant,
+                "classification": classification,
+                "source_type": source_type,
+                "start_ns": start_ns,
+                "end_ns": end_ns,
+                "fused_text": fused_text,
+                "embedding": embedding,
+                **embedding_configuration,
+                "artifact_refs": json.dumps(artifact_refs),
+                "tool_contracts": json.dumps(tool_contracts),
+                "language": language,
+                "discontinuity": discontinuity,
+                "job_id": job_id,
+                "reproducibility": reproducibility,
+                "index_version": index_version,
+                "descriptor": json.dumps(descriptor),
+            },
+        )
         return (await cur.fetchone())[0]
 
 
 def bundle_outcome(
-    bundle: int, status: str, reason_code: str | None = None,
-    content_id: str | None = None, chunk_id: str | None = None,
+    bundle: int,
+    status: str,
+    reason_code: str | None = None,
+    content_id: str | None = None,
+    chunk_id: str | None = None,
 ) -> dict:
     """One bundle's outcome as its indexing record lists it."""
     return {
-        "bundle": bundle, "content_id": content_id, "chunk_id": chunk_id,
-        "status": status, "reason_code": reason_code,
+        "bundle": bundle,
+        "content_id": content_id,
+        "chunk_id": chunk_id,
+        "status": status,
+        "reason_code": reason_code,
     }
 
 
 async def create_indexing_record(
-    conn, tenant: str, job_id: str | None, classification: str, bundle_count: int,
+    conn,
+    tenant: str,
+    job_id: str | None,
+    classification: str,
+    bundle_count: int,
     outcomes: list[dict],
 ) -> str:
     """Open one index_chunk call's record, already counting and listing the bundles that were
@@ -249,24 +314,34 @@ async def create_indexing_record(
     for outcome in outcomes:
         reason_codes[outcome["reason_code"]] = reason_codes.get(outcome["reason_code"], 0) + 1
     async with conn.cursor() as cur:
-        await cur.execute(_CREATE_INDEXING_RECORD_SQL, {
-            "tenant": tenant, "job_id": job_id, "classification": classification,
-            "bundle_count": bundle_count,
-            "skipped": sum(outcome["status"] == "skipped" for outcome in outcomes),
-            "failed": sum(outcome["status"] == "failed" for outcome in outcomes),
-            "reason_codes": json.dumps(reason_codes),
-            "outcomes": json.dumps(outcomes),
-        })
+        await cur.execute(
+            _CREATE_INDEXING_RECORD_SQL,
+            {
+                "tenant": tenant,
+                "job_id": job_id,
+                "classification": classification,
+                "bundle_count": bundle_count,
+                "skipped": sum(outcome["status"] == "skipped" for outcome in outcomes),
+                "failed": sum(outcome["status"] == "failed" for outcome in outcomes),
+                "reason_codes": json.dumps(reason_codes),
+                "outcomes": json.dumps(outcomes),
+            },
+        )
         return (await cur.fetchone())[0]
 
 
 async def record_outcome(conn, record_id, outcome: dict) -> None:
     """Count and list one bundle_outcome on the call's record."""
     async with conn.cursor() as cur:
-        await cur.execute(_RECORD_OUTCOME_SQL, {
-            "record_id": record_id, "status": outcome["status"],
-            "reason_code": outcome["reason_code"], "outcome": json.dumps([outcome]),
-        })
+        await cur.execute(
+            _RECORD_OUTCOME_SQL,
+            {
+                "record_id": record_id,
+                "status": outcome["status"],
+                "reason_code": outcome["reason_code"],
+                "outcome": json.dumps([outcome]),
+            },
+        )
 
 
 async def delete_chunk_children(conn, chunk_id: int) -> None:
@@ -275,12 +350,23 @@ async def delete_chunk_children(conn, chunk_id: int) -> None:
 
 
 async def insert_text_observation(
-    conn, tenant: str, source_id: str, chunk_id: int, modality: str, content: str,
-    artifact_id: str | None = None, confidence: float | None = None, region: dict | None = None,
+    conn,
+    tenant: str,
+    source_id: str,
+    chunk_id: int,
+    modality: str,
+    content: str,
+    artifact_id: str | None = None,
+    confidence: float | None = None,
+    region: dict | None = None,
     source_range: tuple[int, int] | None = None,
-    model: str | None = None, model_revision: str | None = None, model_profile: str | None = None,
-    prompt_profile: str | None = None, tool_contract: str | None = None,
-    idempotency_key: str | None = None, local_id: str | None = None,
+    model: str | None = None,
+    model_revision: str | None = None,
+    model_profile: str | None = None,
+    prompt_profile: str | None = None,
+    tool_contract: str | None = None,
+    idempotency_key: str | None = None,
+    local_id: str | None = None,
 ) -> int:
     """Insert a chunk-scoped observation (chunk_id required).
 
@@ -290,52 +376,89 @@ async def insert_text_observation(
     """
     start_ns, end_ns = source_range if source_range else (None, None)
     async with conn.cursor() as cur:
-        await cur.execute(_INSERT_TEXT_OBSERVATION_SQL, {
-            "tenant": tenant, "source_id": source_id, "chunk_id": chunk_id, "artifact_id": artifact_id,
-            "modality": modality, "content": content, "confidence": confidence,
-            "region": json.dumps(region) if region is not None else None,
-            "start_ns": start_ns, "end_ns": end_ns,
-            "model": model, "model_revision": model_revision, "model_profile": model_profile,
-            "prompt_profile": prompt_profile, "tool_contract": tool_contract,
-            "idempotency_key": idempotency_key, "local_id": local_id_for(local_id, content),
-        })
+        await cur.execute(
+            _INSERT_TEXT_OBSERVATION_SQL,
+            {
+                "tenant": tenant,
+                "source_id": source_id,
+                "chunk_id": chunk_id,
+                "artifact_id": artifact_id,
+                "modality": modality,
+                "content": content,
+                "confidence": confidence,
+                "region": json.dumps(region) if region is not None else None,
+                "start_ns": start_ns,
+                "end_ns": end_ns,
+                "model": model,
+                "model_revision": model_revision,
+                "model_profile": model_profile,
+                "prompt_profile": prompt_profile,
+                "tool_contract": tool_contract,
+                "idempotency_key": idempotency_key,
+                "local_id": local_id_for(local_id, content),
+            },
+        )
         return (await cur.fetchone())[0]
 
 
 async def insert_detection(
-    conn, tenant: str, chunk_id: int | None, frame_artifact_id: str | None, detection_id: str | None,
-    label: str, crop_artifact_id: str | None = None,
-    confidence: float | None = None, box: dict | None = None,
-    detection_profile_id: str | None = None, detection_profile_version: int | None = None,
+    conn,
+    tenant: str,
+    chunk_id: int | None,
+    frame_artifact_id: str | None,
+    detection_id: str | None,
+    label: str,
+    crop_artifact_id: str | None = None,
+    confidence: float | None = None,
+    box: dict | None = None,
+    detection_profile_id: str | None = None,
+    detection_profile_version: int | None = None,
 ) -> None:
     async with conn.cursor() as cur:
-        await cur.execute(_INSERT_DETECTION_SQL, {
-            "tenant": tenant,
-            "chunk_id": chunk_id,
-            "frame_artifact_id": frame_artifact_id,
-            "crop_artifact_id": crop_artifact_id,
-            "detection_id": detection_id,
-            "label": label,
-            "confidence": confidence,
-            "box": json.dumps(box) if box is not None else None,
-            "detection_profile_id": detection_profile_id,
-            "detection_profile_version": detection_profile_version,
-        })
+        await cur.execute(
+            _INSERT_DETECTION_SQL,
+            {
+                "tenant": tenant,
+                "chunk_id": chunk_id,
+                "frame_artifact_id": frame_artifact_id,
+                "crop_artifact_id": crop_artifact_id,
+                "detection_id": detection_id,
+                "label": label,
+                "confidence": confidence,
+                "box": json.dumps(box) if box is not None else None,
+                "detection_profile_id": detection_profile_id,
+                "detection_profile_version": detection_profile_version,
+            },
+        )
 
 
 async def insert_video_event(
-    conn, tenant: str, source_id: str, chunk_id: int | None, event_type: str | None,
-    event_taxonomy: str | None = None, event_taxonomy_version: str | None = None,
-    confidence: float | None = None, source_pts_ns: int | None = None,
+    conn,
+    tenant: str,
+    source_id: str,
+    chunk_id: int | None,
+    event_type: str | None,
+    event_taxonomy: str | None = None,
+    event_taxonomy_version: str | None = None,
+    confidence: float | None = None,
+    source_pts_ns: int | None = None,
     thumbnail_artifact_id: str | None = None,
 ) -> None:
     async with conn.cursor() as cur:
-        await cur.execute(_INSERT_VIDEO_EVENT_SQL, {
-            "tenant": tenant, "source_id": source_id, "chunk_id": chunk_id, "event_type": event_type,
-            "event_taxonomy": event_taxonomy, "event_taxonomy_version": event_taxonomy_version,
-            "confidence": confidence, "source_pts_ns": source_pts_ns,
-            "thumbnail_artifact_id": thumbnail_artifact_id,
-        })
+        await cur.execute(
+            _INSERT_VIDEO_EVENT_SQL,
+            {
+                "tenant": tenant,
+                "source_id": source_id,
+                "chunk_id": chunk_id,
+                "event_type": event_type,
+                "event_taxonomy": event_taxonomy,
+                "event_taxonomy_version": event_taxonomy_version,
+                "confidence": confidence,
+                "source_pts_ns": source_pts_ns,
+                "thumbnail_artifact_id": thumbnail_artifact_id,
+            },
+        )
 
 
 def artifact_id_of(ref: dict[str, Any] | None) -> str | None:

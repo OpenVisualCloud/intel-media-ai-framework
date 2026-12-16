@@ -26,9 +26,7 @@ def _artifact(*, start_ns: int = 10_000, end_ns: int = 20_000) -> ArtifactRef:
     )
 
 
-def _transcript(
-    *, artifact_id: str = "audio-clip", start_ns: int = 100, end_ns: int = 900
-) -> ArtifactTranscriptData:
+def _transcript(*, artifact_id: str = "audio-clip", start_ns: int = 100, end_ns: int = 900) -> ArtifactTranscriptData:
     return ArtifactTranscriptData(
         segments=[
             ArtifactTranscriptSegment(
@@ -46,9 +44,7 @@ def _transcript(
     )
 
 
-def _two_segments(
-    *, first: tuple[int, int], second: tuple[int, int]
-) -> ArtifactTranscriptData:
+def _two_segments(*, first: tuple[int, int], second: tuple[int, int]) -> ArtifactTranscriptData:
     """Two segments in the order given, so a test can put them out of order or overlap them.
 
     Built with the ordinary validating constructor, which needs no bypass: `ArtifactTranscriptData`
@@ -101,9 +97,7 @@ def test_transcript_mapper_refuses_overlapping_evidence() -> None:
     non-overlapping by construction, and a reply that is not never becomes one.
     """
     with pytest.raises(TranscriptTimeMappingError, match="ordered and non-overlapping"):
-        map_transcript_to_source_time(
-            _artifact(), _two_segments(first=(100, 900), second=(800, 1_500))
-        )
+        map_transcript_to_source_time(_artifact(), _two_segments(first=(100, 900), second=(800, 1_500)))
 
 
 def test_transcript_mapper_refuses_evidence_that_runs_backwards() -> None:
@@ -114,9 +108,7 @@ def test_transcript_mapper_refuses_evidence_that_runs_backwards() -> None:
     check that only looked for intersection.
     """
     with pytest.raises(TranscriptTimeMappingError, match="ordered and non-overlapping"):
-        map_transcript_to_source_time(
-            _artifact(), _two_segments(first=(2_000, 3_000), second=(100, 900))
-        )
+        map_transcript_to_source_time(_artifact(), _two_segments(first=(2_000, 3_000), second=(100, 900)))
 
 
 def test_transcript_mapper_refuses_a_discontinuous_artifact() -> None:
@@ -147,14 +139,10 @@ def test_transcript_mapper_refuses_a_discontinuous_artifact() -> None:
 
 def test_transcript_mapper_rejects_invalid_artifact_evidence() -> None:
     with pytest.raises(TranscriptTimeMappingError, match="crosses artifacts"):
-        map_transcript_to_source_time(
-            _artifact(), _transcript(artifact_id="different-artifact")
-        )
+        map_transcript_to_source_time(_artifact(), _transcript(artifact_id="different-artifact"))
 
     with pytest.raises(TranscriptTimeMappingError, match="outside"):
-        map_transcript_to_source_time(
-            _artifact(), _transcript(start_ns=9_500, end_ns=10_500)
-        )
+        map_transcript_to_source_time(_artifact(), _transcript(start_ns=9_500, end_ns=10_500))
 
     with pytest.raises(TranscriptTimeMappingError, match="overflows"):
         map_transcript_to_source_time(

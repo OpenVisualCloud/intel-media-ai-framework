@@ -8,10 +8,9 @@ refuses to overwrite one whose bytes disagree, so those six bytes turned a secon
 
 from __future__ import annotations
 
-from pathlib import Path
 import shutil
 import struct
-
+from pathlib import Path
 
 from media_mcp.pipelines.mp4_timestamps import normalise_mp4_timestamps
 
@@ -80,9 +79,7 @@ def test_normalisation_zeroes_every_creation_and_modification_time(tmp_path: Pat
 
     assert normalise_mp4_timestamps(target) is True
 
-    assert _timestamp_fields(target.read_bytes()) == [0] * len(
-        _timestamp_fields(FIXTURE.read_bytes())
-    )
+    assert _timestamp_fields(target.read_bytes()) == [0] * len(_timestamp_fields(FIXTURE.read_bytes()))
 
 
 def test_only_the_timestamp_fields_move(tmp_path: Path) -> None:

@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from threading import Thread
+from typing import Any
 
 # The terminal transition drives every element through PAUSED and READY and joins the
 # streaming threads on the way, so how long it takes is not this process's to decide. Fifteen
@@ -21,8 +22,8 @@ class GstPipelineLifecycle:
         self._pipeline = pipeline
         self._gst = gst
         self._observer = observer
-        self._handlers: list[tuple[object, int]] = []
-        self._probes: list[tuple[object, int]] = []
+        self._handlers: list[tuple[Any, int]] = []
+        self._probes: list[tuple[Any, int]] = []
         self._transition_timeout_seconds = transition_timeout_seconds
         self._closed = False
         self.final_state: str | None = None

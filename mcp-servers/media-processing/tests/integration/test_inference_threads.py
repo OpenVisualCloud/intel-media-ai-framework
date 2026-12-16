@@ -34,7 +34,7 @@ PROFILE_ID = "coco-detection-v1"
 RANGE_NS = (0, 1_000_000_000)
 ENGINE_CONFIG = "ie-config"
 #: Taken before any node patches it, so each run wraps the real helper rather than a previous wrapper.
-_CONFIGURE_INFERENCE_THREADS = gst_events.configure_inference_threads
+_configure_inference_threads = gst_events.configure_inference_threads
 
 
 @dataclass(frozen=True)
@@ -51,14 +51,14 @@ class _DetectorProfile:
 
 
 def _profile() -> _DetectorProfile:
-    resolver = ModelProfileResolver(
-        manifest_path=profiles_directory() / f"{PROFILE_ID}.json", cache_root=MODEL_CACHE
-    )
+    resolver = ModelProfileResolver(manifest_path=profiles_directory() / f"{PROFILE_ID}.json", cache_root=MODEL_CACHE)
     resolved = anyio.run(lambda: resolver.resolve(PROFILE_ID, profile_version=1))
+    threshold = resolved.manifest.inference.threshold
+    assert threshold is not None
     return _DetectorProfile(
         network_path=resolved.network_path,
         model_proc_path=resolved.model_proc_path,
-        threshold=resolved.manifest.inference.threshold,
+        threshold=threshold,
         labels=tuple(resolved.manifest.fingerprint.labels),
     )
 
@@ -66,7 +66,7 @@ def _profile() -> _DetectorProfile:
 def _analyse(profile, threads: InferenceThreads, monkeypatch, *, helper=None):
     """Run the analysis graph once, recording the engine configuration the element ended up holding."""
     held: list[str] = []
-    configure = helper or _CONFIGURE_INFERENCE_THREADS
+    configure = helper or _configure_inference_threads
 
     def recording(element, inference_threads, role):
         configure(element, inference_threads, role)
@@ -76,9 +76,7 @@ def _analyse(profile, threads: InferenceThreads, monkeypatch, *, helper=None):
     observed: list[str] = []
 
     async def run():
-        analyzer = GstVideoEventAnalyzer(
-            lifecycle_observer=observed.append, inference_threads=threads
-        )
+        analyzer = GstVideoEventAnalyzer(lifecycle_observer=observed.append, inference_threads=threads)
         return await analyzer.analyze(FIXTURE, profile, *RANGE_NS, 120.0)
 
     try:
@@ -109,6 +107,8 @@ def test_the_pinned_detector_accepts_the_thread_count_and_detects_the_same_objec
         assert analysis.bus_outcome == "eos"
         assert analysis.pipeline_final_state == "NULL"
         assert cycle == ["PLAYING", "NULL"], cycle
+    assert not isinstance(configured, Exception)
+    assert not isinstance(default, Exception)
     assert len(configured.frames) == len(default.frames) == 5
     # The thread count changes scheduling, not what is found: the same labels in every frame.
     assert _labels(configured) == _labels(default)

@@ -25,7 +25,9 @@ def _tool(name: str):
 
 REINDEX = _tool("reindex")
 INPUT = REINDEX.input_schema
-OUTPUT = REINDEX.output_schema
+_OUTPUT_SCHEMA = REINDEX.output_schema
+assert _OUTPUT_SCHEMA is not None
+OUTPUT: dict = _OUTPUT_SCHEMA
 
 
 def _branch(prop: dict) -> dict:
@@ -58,7 +60,13 @@ def test_job_id_is_an_optional_bounded_string():
 def test_the_report_names_the_run_the_job_and_every_outcome_of_this_call():
     assert set(OUTPUT["properties"]) == {"chunks"}
     assert set(REPORT["properties"]) == {
-        "run_id", "job_id", "status", "total", "processed", "skipped", "failed",
+        "run_id",
+        "job_id",
+        "status",
+        "total",
+        "processed",
+        "skipped",
+        "failed",
     }
     assert {"total", "processed", "skipped", "failed"} <= set(REPORT["required"])
 
@@ -70,7 +78,10 @@ def test_the_run_id_is_an_integer_and_the_job_id_the_callers_string():
 
 def test_the_status_advertises_exactly_its_four_values():
     assert sorted(_branch(REPORT["properties"]["status"])["enum"]) == [
-        "completed", "completed_with_errors", "running", "superseded",
+        "completed",
+        "completed_with_errors",
+        "running",
+        "superseded",
     ]
 
 
@@ -84,6 +95,7 @@ def test_the_status_advertises_exactly_its_four_values():
     ],
 )
 def test_the_description_states_when_to_call_again_and_what_skipped_means(phrase):
+    assert REINDEX.description is not None
     assert phrase in " ".join(REINDEX.description.split())
 
 

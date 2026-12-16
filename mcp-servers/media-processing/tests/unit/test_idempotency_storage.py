@@ -14,7 +14,7 @@ import pytest
 from anyio import Event, create_task_group
 from pydantic import BaseModel
 
-from media_mcp.idempotency.memory import InMemoryIdempotencyRepository, IdempotencyScope
+from media_mcp.idempotency.memory import IdempotencyScope, InMemoryIdempotencyRepository
 
 
 class _Reply(BaseModel):
@@ -53,7 +53,7 @@ async def test_a_replay_returns_an_equal_result_of_the_same_type() -> None:
     replayed = await repository.wait(again)
 
     assert again.owner is False
-    assert type(replayed) is _Reply
+    assert type(replayed) is _Reply  # pylint: disable=unidiomatic-typecheck  # the exact type, not a subclass
     assert replayed == reply
 
 

@@ -1,20 +1,23 @@
-from hashlib import sha256
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import os
+from hashlib import sha256
 from pathlib import PurePosixPath
 
 import pytest
 
 from media_mcp.artifacts.provenance import ArtifactOrigin, ArtifactProvenance
 from media_mcp.artifacts.workspace import (
+    PROVENANCE_DIRECTORY,
     ArtifactPublication,
     ArtifactStoreError,
-    PROVENANCE_DIRECTORY,
     WorkspaceArtifactStore,
 )
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.common import SourceIdentity
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
-
 
 ARTIFACT_BYTES = b"\xff\xd8\xff-a-frame-that-was-published"
 RELATIVE_PATH = PurePosixPath("frames", "af_frame_0001.jpg")
@@ -70,16 +73,8 @@ async def test_publication_records_provenance_the_caller_could_not_forge(tmp_pat
 
     (stored,) = await _publish(store, context)
 
-    record_path = (
-        context.workspace_root
-        / "artifacts"
-        / PROVENANCE_DIRECTORY
-        / "frames"
-        / "af_frame_0001.jpg.json"
-    )
-    record = ArtifactProvenance.model_validate_json(
-        record_path.read_text(encoding="utf-8")
-    )
+    record_path = context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / "frames" / "af_frame_0001.jpg.json"
+    record = ArtifactProvenance.model_validate_json(record_path.read_text(encoding="utf-8"))
 
     assert record.sha256 == f"sha256:{sha256(ARTIFACT_BYTES).hexdigest()}"
     assert record.size_bytes == len(ARTIFACT_BYTES)
@@ -113,9 +108,7 @@ async def test_publication_is_still_one_transaction_with_provenance(tmp_path) ->
     with pytest.raises(ArtifactStoreError):
         await _publish(store, context)
 
-    assert not (artifact_root / "frames").exists() or list(
-        (artifact_root / "frames").iterdir()
-    ) == []
+    assert not (artifact_root / "frames").exists() or list((artifact_root / "frames").iterdir()) == []
 
 
 @pytest.mark.anyio
@@ -132,18 +125,12 @@ async def test_replaying_a_publication_leaves_one_provenance_record(tmp_path) ->
     (second,) = await _publish(store, context)
 
     assert first == second
-    record_directory = (
-        context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / "frames"
-    )
-    assert [path.name for path in sorted(record_directory.iterdir())] == [
-        "af_frame_0001.jpg.json"
-    ]
+    record_directory = context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / "frames"
+    assert [path.name for path in sorted(record_directory.iterdir())] == ["af_frame_0001.jpg.json"]
 
 
 @pytest.mark.anyio
-async def test_a_failed_provenance_write_leaves_no_record_to_block_a_retry(
-    tmp_path, monkeypatch
-) -> None:
+async def test_a_failed_provenance_write_leaves_no_record_to_block_a_retry(tmp_path, monkeypatch) -> None:
     """A record created but not written must not survive the rollback that removes its artifact.
 
     `O_EXCL` is what makes a replay cheap: an existing record is assumed to describe the same bytes,
@@ -167,9 +154,7 @@ async def test_a_failed_provenance_write_leaves_no_record_to_block_a_retry(
         await _publish(store, context)
     monkeypatch.undo()
 
-    record_directory = (
-        context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / "frames"
-    )
+    record_directory = context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / "frames"
     assert not record_directory.exists() or list(record_directory.iterdir()) == [], (
         "a record whose write failed must be removed, or O_EXCL blocks the retry forever"
     )

@@ -56,9 +56,7 @@ def workspace_sources(
     and follows the same rule as every other call site: `False` from a synchronous caller, `True` on a
     worker thread launched with `abandon_on_cancel=False`.
     """
-    candidates = sorted(
-        _listable_files(workspace_root / INPUT_DIRECTORY), key=lambda path: path.name
-    )
+    candidates = sorted(_listable_files(workspace_root / INPUT_DIRECTORY), key=lambda path: path.name)
     listed = candidates[:limit]
     return WorkspaceSourcesData(
         workspace_id=workspace_id,
@@ -132,14 +130,14 @@ class WorkspaceSourceLister:
             # A file that cannot be read is reported with the same code as a source that cannot be
             # read, because that is what it is. The path is never echoed: the registry keeps this
             # code deliberately uninformative so a reply cannot be used to enumerate a filesystem.
-            return ListWorkspaceInputsResult(
+            return ListWorkspaceInputsResult(  # pyright: ignore[reportCallIssue]  # the defaults of `warnings` and `error` sit in their Annotated Fields, which pyright does not read
                 status="error",
                 operation_id=operation_id,
                 data=None,
                 metrics=ExecutionMetrics(elapsed_ns=monotonic_ns() - started_ns),
                 error=OperationFailure.source_unavailable().structured_error,
             )
-        return ListWorkspaceInputsResult(
+        return ListWorkspaceInputsResult(  # pyright: ignore[reportCallIssue]  # the default of `warnings` sits in its Annotated Field, which pyright does not read
             status="ok",
             operation_id=operation_id,
             data=data,

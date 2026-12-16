@@ -1,10 +1,10 @@
 import psycopg
 import pytest
+import schema_apply
 from pgvector.psycopg import register_vector_async
 from psycopg_pool import AsyncConnectionPool
 from testcontainers.community.postgres import PostgresContainer
 
-import schema_apply
 from search import db
 
 

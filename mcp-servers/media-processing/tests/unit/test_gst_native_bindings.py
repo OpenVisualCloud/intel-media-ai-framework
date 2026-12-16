@@ -10,6 +10,7 @@ import is written rather than when two first calls happen to overlap. The namesp
 
 import ast
 from pathlib import Path
+from typing import cast
 
 from media_mcp.pipelines.gst_support import NATIVE_NAMESPACES
 
@@ -35,7 +36,7 @@ def _imported_namespaces(tree: ast.Module) -> set[str]:
 
 def _required_versions(tree: ast.Module) -> set[tuple[str, str]]:
     return {
-        (node.args[0].value, node.args[1].value)
+        (cast(str, cast(ast.Constant, node.args[0]).value), cast(str, cast(ast.Constant, node.args[1]).value))
         for node in ast.walk(tree)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)

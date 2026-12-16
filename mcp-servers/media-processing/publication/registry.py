@@ -25,14 +25,13 @@ from media_mcp.contracts.common import (
     SourceIdentity,
     StructuredError,
 )
-from media_mcp.contracts.summary import SummaryExecutionLineage
 from media_mcp.contracts.frames import FrameEvidence
+from media_mcp.contracts.summary import SummaryExecutionLineage
 from media_mcp.contracts.transcript import (
     ArtifactTimeRange,
     ExternalExecutionLineage,
     TranscriptEvidence,
 )
-
 
 SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 #: `contracts/` at the repository root, not a directory inside this server. A published contract is
@@ -62,16 +61,11 @@ class PublishedContract:
         self._validate_declared_version()
         for name, model in self.models.items():
             if name != model.__name__:
-                raise ValueError(
-                    f"{self.contract_id} publishes {model.__name__} under the name {name}"
-                )
+                raise ValueError(f"{self.contract_id} publishes {model.__name__} under the name {name}")
         for operation, roles in self.operations.items():
             for role, model_name in roles.items():
                 if model_name not in self.models:
-                    raise ValueError(
-                        f"{self.contract_id}.{operation}.{role} names the unpublished "
-                        f"model {model_name}"
-                    )
+                    raise ValueError(f"{self.contract_id}.{operation}.{role} names the unpublished model {model_name}")
 
     def _validate_declared_version(self) -> None:
         """Refuse to publish a document whose version disagrees with the models it contains.
@@ -82,27 +76,23 @@ class PublishedContract:
         literal today, so this guard is dormant until a versioned request/response pair returns.
         """
         for name, model in self.models.items():
-            field = model.model_fields.get("contract_version")
-            if field is None:
+            contract_field = model.model_fields.get("contract_version")
+            if contract_field is None:
                 continue
             # A response pins its version in the annotation with no default, and the response is
             # what an implementer generates from — so reading only the default would skip exactly
             # the half of each contract that matters most.
             pinned = (
-                field.default
-                if field.default is not PydanticUndefined
-                else next(iter(get_args(field.annotation)), None)
+                contract_field.default
+                if contract_field.default is not PydanticUndefined
+                else next(iter(get_args(contract_field.annotation)), None)
             )
             if pinned is not None and pinned != self.version:
-                raise ValueError(
-                    f"{self.contract_id}@{self.version} publishes {name}, which pins {pinned}"
-                )
+                raise ValueError(f"{self.contract_id}@{self.version} publishes {name}, which pins {pinned}")
 
 
 def published_schema_path(contract: PublishedContract) -> Path:
-    return SCHEMA_ROOT / contract.family / (
-        f"{contract.contract_id}@{contract.version}.schema.json"
-    )
+    return SCHEMA_ROOT / contract.family / (f"{contract.contract_id}@{contract.version}.schema.json")
 
 
 def published_schema_document(contract: PublishedContract) -> dict[str, object]:
@@ -113,14 +103,10 @@ def published_schema_document(contract: PublishedContract) -> dict[str, object]:
     metadata: dict[str, object] = {
         "family": contract.family,
         "version": contract.version,
-        "entry_points": {
-            name: f"#/$defs/{name}" for name in sorted(contract.models)
-        },
+        "entry_points": {name: f"#/$defs/{name}" for name in sorted(contract.models)},
     }
     if contract.operations:
-        metadata["operations"] = {
-            operation: dict(roles) for operation, roles in contract.operations.items()
-        }
+        metadata["operations"] = {operation: dict(roles) for operation, roles in contract.operations.items()}
     return {
         "$schema": SCHEMA_DIALECT,
         "$id": f"urn:imf:media-mcp:{contract.contract_id}:{contract.version}",
@@ -192,9 +178,7 @@ class ShapeSealReconciliation:
         return not self.broken and dict(self.seals) != dict(self.recorded)
 
 
-def reconcile_shape_seals(
-    recorded: Mapping[str, str], current: Mapping[str, str]
-) -> ShapeSealReconciliation:
+def reconcile_shape_seals(recorded: Mapping[str, str], current: Mapping[str, str]) -> ShapeSealReconciliation:
     """Seal each published `$id` to one shape, for as long as that `$id` is published.
 
     A recorded seal is never rewritten: a shape that changed under an unchanged `$id` is reported as
@@ -209,10 +193,7 @@ def reconcile_shape_seals(
     )
     return ShapeSealReconciliation(
         recorded=recorded,
-        seals={
-            identifier: recorded.get(identifier, digest)
-            for identifier, digest in sorted(current.items())
-        },
+        seals={identifier: recorded.get(identifier, digest) for identifier, digest in sorted(current.items())},
         broken=broken,
     )
 

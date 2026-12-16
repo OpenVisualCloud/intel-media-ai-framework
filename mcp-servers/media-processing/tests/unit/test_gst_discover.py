@@ -4,6 +4,7 @@ from types import ModuleType, SimpleNamespace
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.pipelines import gst_discover
 from media_mcp.pipelines.discover import DiscoveredMedia, MediaDiscoveryError
@@ -24,9 +25,7 @@ from media_mcp.pipelines.gst_discover import (
         pytest.param(-1, None, id="a-negative-value-is-not-a-measurement"),
     ],
 )
-def test_an_unreported_measurement_is_null_rather_than_zero(
-    reported: int, expected: int | None
-) -> None:
+def test_an_unreported_measurement_is_null_rather_than_zero(reported: int, expected: int | None) -> None:
     """`GstPbutils` reports an absent channel count, sample rate, or bitrate as `0`.
 
     A missing rate is not a rate: a caller cannot tell `0` from a measurement, so it must reach
@@ -64,6 +63,7 @@ async def test_discovery_cancellation_waits_for_native_worker_cleanup(
     scope_ready = anyio.Event()
     returned = anyio.Event()
     cancel_scope: anyio.CancelScope | None = None
+    returned_before_worker_cleanup: bool | None = None
 
     async def run_discovery() -> None:
         nonlocal cancel_scope
@@ -76,7 +76,7 @@ async def test_discovery_cancellation_waits_for_native_worker_cleanup(
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(run_discovery)
         await scope_ready.wait()
-        await anyio.to_thread.run_sync(worker_started.wait)
+        await to_thread.run_sync(worker_started.wait)
         assert cancel_scope is not None
         cancel_scope.cancel()
         await anyio.lowlevel.checkpoint()
@@ -94,9 +94,7 @@ class _GLibError(Exception):
 class _UnbuildableDiscoverer:
     @staticmethod
     def new(_timeout_ns: int) -> None:
-        raise _GLibError(
-            "gst-core-error-quark: the discoverer could not be created (1)"
-        )
+        raise _GLibError("gst-core-error-quark: the discoverer could not be created (1)")
 
 
 def _install_a_toolkit_that_cannot_build_the_discoverer(monkeypatch) -> None:
@@ -118,9 +116,7 @@ def _install_a_toolkit_that_cannot_build_the_discoverer(monkeypatch) -> None:
 
 
 @pytest.mark.anyio
-async def test_a_discoverer_that_cannot_be_built_is_a_registered_failure(
-    monkeypatch, tmp_path
-) -> None:
+async def test_a_discoverer_that_cannot_be_built_is_a_registered_failure(monkeypatch, tmp_path) -> None:
     """`GstPbutils.Discoverer.new` raises `GLib.Error` when it fails, and that must not escape raw.
 
     It was seen when concurrent first `Gst.init` calls raced. That trigger is gone, but any other

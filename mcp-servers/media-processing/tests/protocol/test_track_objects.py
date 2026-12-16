@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """`track_objects` through its service, with a hand-written analyzer standing in for the pipeline.
 
 What this layer proves: the order of side effects (workspace, profiles, source, profile bytes, the

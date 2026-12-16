@@ -24,10 +24,11 @@ import argparse
 import json
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 - runs docker save and gzip with fixed argv lists, no shell
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from typing import cast
 
 from media_mcp.configuration import DEFAULT_HTTP_PORT, HTTP_PATH
 
@@ -87,9 +88,7 @@ def _copy_trees(destination: Path) -> None:
             # directory when the contracts moved to the repository root. Neither belongs in a kit:
             # the ledger is our version gate, and the README's links point into this server's tree.
             # Named here so the kit ships exactly what it shipped before that move.
-            ignore=shutil.ignore_patterns(
-                "__pycache__", "published-shape-seals.json", "README.md"
-            ),
+            ignore=shutil.ignore_patterns("__pycache__", "published-shape-seals.json", "README.md"),
         )
     for source, relative in COPIED_FILES.items():
         shutil.copy2(REPOSITORY_ROOT / source, destination / relative)
@@ -133,8 +132,7 @@ exec docker run --rm --name media-mcp \\
 def _readme(image: str, tools: list[dict], image_tarball: str | None) -> str:
     names = "\n".join(f"- `{tool['name']}` — {tool['description']}" for tool in tools)
     pull = (
-        f"Load the image from the tarball beside this file:\n\n"
-        f"```sh\ngunzip -c {image_tarball} | docker load\n```"
+        f"Load the image from the tarball beside this file:\n\n```sh\ngunzip -c {image_tarball} | docker load\n```"
         if image_tarball
         else f"Pull the image:\n\n```sh\ndocker pull {image}\n```"
     )
@@ -231,6 +229,7 @@ def _save_image(image: str, destination: Path) -> str:
     tarball = destination / "media-processing-mcp-server.tar.gz"
     print(f"saving {image} to {tarball.name}; this takes a while", file=sys.stderr)
     with tarball.open("wb") as sink:
+        # pylint: disable=consider-using-with  # one pipeline of two processes, both waited on below
         save = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE)
         gzip = subprocess.Popen(["gzip", "-1"], stdin=save.stdout, stdout=sink)
         assert save.stdout is not None
@@ -249,9 +248,7 @@ def build(image: str, output_root: Path, *, save_image: bool) -> Path:
     _copy_documents(destination)
 
     tools = [asdict(tool) for tool in advertised_tools()]
-    (destination / "tool-schemas.json").write_text(
-        json.dumps(tools, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    (destination / "tool-schemas.json").write_text(json.dumps(tools, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     script = destination / "run-media-mcp.sh"
     script.write_text(_run_script(image), encoding="utf-8")
@@ -263,7 +260,7 @@ def build(image: str, output_root: Path, *, save_image: bool) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=cast(str, __doc__).splitlines()[0])
     parser.add_argument(
         "--image",
         required=True,
@@ -281,9 +278,7 @@ def main() -> int:
         help="also write a gzipped docker save tarball, for a consumer with no registry",
     )
     arguments = parser.parse_args()
-    destination = build(
-        arguments.image, arguments.output_root, save_image=arguments.save_image
-    )
+    destination = build(arguments.image, arguments.output_root, save_image=arguments.save_image)
     print(destination)
     return 0
 

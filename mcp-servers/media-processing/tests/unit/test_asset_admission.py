@@ -1,7 +1,7 @@
 import hashlib
 import os
-from pathlib import Path
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -35,15 +35,13 @@ def test_external_asset_import_is_atomic_and_offline_verifiable(
     source.write_bytes(content)
     cache_root = tmp_path / "cache"
 
-    imported = ExternalAssetImporter(
-        assets=[_asset(content)], cache_root=cache_root
-    ).import_sources({"fixture": source})
+    imported = ExternalAssetImporter(assets=[_asset(content)], cache_root=cache_root).import_sources(
+        {"fixture": source}
+    )
 
     assert imported[0].path.read_bytes() == content
     assert not list(cache_root.rglob("*.part"))
-    assert ExternalAssetVerifier(
-        assets=[_asset(content)], cache_root=cache_root
-    ).verify() == imported
+    assert ExternalAssetVerifier(assets=[_asset(content)], cache_root=cache_root).verify() == imported
 
 
 def test_external_asset_import_publishes_assets_a_container_user_can_read(
@@ -59,9 +57,9 @@ def test_external_asset_import_publishes_assets_a_container_user_can_read(
     cache_root = tmp_path / "cache"
     restrictive_umask = os.umask(0o077)
     try:
-        imported = ExternalAssetImporter(
-            assets=[_asset(content)], cache_root=cache_root
-        ).import_sources({"fixture": source})
+        imported = ExternalAssetImporter(assets=[_asset(content)], cache_root=cache_root).import_sources(
+            {"fixture": source}
+        )
     finally:
         os.umask(restrictive_umask)
 
@@ -81,9 +79,9 @@ def test_external_asset_import_publishes_no_partial_profile_on_failure(
     cache_root = tmp_path / "cache"
 
     with pytest.raises(AssetAdmissionError, match="checksum mismatch for source second"):
-        ExternalAssetImporter(
-            assets=[first, second], cache_root=cache_root
-        ).import_sources({"first": first_source, "second": second_source})
+        ExternalAssetImporter(assets=[first, second], cache_root=cache_root).import_sources(
+            {"first": first_source, "second": second_source}
+        )
 
     assert not (cache_root / "profile").exists()
     assert not list(cache_root.glob(".*.part"))
@@ -101,17 +99,15 @@ def test_external_asset_import_has_no_fallible_verification_after_publish(
     def reject_post_publish_verify(
         verifier: ExternalAssetVerifier,
     ) -> list:
-        if verifier._cache_root.resolve() == cache_root.resolve() and (
-            cache_root / "profile"
-        ).exists():
+        if verifier._cache_root.resolve() == cache_root.resolve() and (cache_root / "profile").exists():
             raise AssertionError("verification ran after publication")
         return original_verify(verifier)
 
     monkeypatch.setattr(ExternalAssetVerifier, "verify", reject_post_publish_verify)
 
-    imported = ExternalAssetImporter(
-        assets=[_asset(content)], cache_root=cache_root
-    ).import_sources({"fixture": source})
+    imported = ExternalAssetImporter(assets=[_asset(content)], cache_root=cache_root).import_sources(
+        {"fixture": source}
+    )
 
     assert imported[0].path == cache_root / "profile" / "fixture.bin"
 
@@ -127,9 +123,7 @@ def test_external_asset_verifier_rejects_checksum_mismatch(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("absent", ["the file", "the whole cache"])
-def test_external_asset_verifier_reports_an_absent_asset_as_missing(
-    tmp_path: Path, absent: str
-) -> None:
+def test_external_asset_verifier_reports_an_absent_asset_as_missing(tmp_path: Path, absent: str) -> None:
     """An asset that is not there is missing, and saying "unsafe path" for it misdirects the reader.
 
     Both spellings of absent used to arrive as `unsafe asset path for <id>`, because `resolve(strict=
@@ -184,17 +178,13 @@ def test_external_asset_verifier_allows_contained_regular_symlink(
     target.write_bytes(b"verified asset")
     (target.parent / "fixture.bin").symlink_to(target)
 
-    resolved = ExternalAssetVerifier(
-        assets=[_asset()], cache_root=cache_root
-    ).verify()
+    resolved = ExternalAssetVerifier(assets=[_asset()], cache_root=cache_root).verify()
 
     assert resolved[0].path == target
 
 
 @pytest.mark.parametrize("kind", ["escaping_symlink", "directory", "fifo"])
-def test_external_asset_verifier_rejects_unsafe_file_policy(
-    tmp_path: Path, kind: str
-) -> None:
+def test_external_asset_verifier_rejects_unsafe_file_policy(tmp_path: Path, kind: str) -> None:
     cache_root = tmp_path / "cache"
     candidate = cache_root / "profile" / "fixture.bin"
     candidate.parent.mkdir(parents=True)

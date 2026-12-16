@@ -18,20 +18,13 @@ from publication.tool_surface import advertised_tools
 def _undescribed(schema: dict, owner: str) -> list[str]:
     gaps: list[str] = []
     for name, definition in sorted(schema.get("$defs", {}).items()):
-        gaps.extend(
-            f"{owner}: {name}.{field}"
-            for field in sorted(_missing(schema, definition))
-        )
+        gaps.extend(f"{owner}: {name}.{field}" for field in sorted(_missing(schema, definition)))
     gaps.extend(f"{owner}: <root>.{field}" for field in sorted(_missing(schema, schema)))
     return gaps
 
 
 def _missing(root: dict, definition: dict) -> list[str]:
-    return [
-        name
-        for name, field in definition.get("properties", {}).items()
-        if not _describes(root, field)
-    ]
+    return [name for name, field in definition.get("properties", {}).items() if not _describes(root, field)]
 
 
 def _describes(root: dict, field: dict) -> bool:

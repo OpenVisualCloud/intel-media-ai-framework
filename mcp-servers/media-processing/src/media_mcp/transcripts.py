@@ -28,9 +28,7 @@ def map_transcript_to_source_time(
     """
     if audio_artifact.source_range.discontinuity:
         raise TranscriptTimeMappingError("discontinuous artifact time cannot be mapped")
-    artifact_duration_ns = (
-        audio_artifact.source_range.end_ns - audio_artifact.source_range.start_ns
-    )
+    artifact_duration_ns = audio_artifact.source_range.end_ns - audio_artifact.source_range.start_ns
     mapped_segments = []
     previous_end_ns = 0
     for segment in transcript.segments:
@@ -43,9 +41,7 @@ def map_transcript_to_source_time(
         if artifact_range.end_ns > artifact_duration_ns:
             raise TranscriptTimeMappingError("transcript evidence is outside the artifact")
         if artifact_range.start_ns < previous_end_ns:
-            raise TranscriptTimeMappingError(
-                "transcript evidence must be ordered and non-overlapping"
-            )
+            raise TranscriptTimeMappingError("transcript evidence must be ordered and non-overlapping")
         source_start_ns = audio_artifact.source_range.start_ns + artifact_range.start_ns
         source_end_ns = audio_artifact.source_range.start_ns + artifact_range.end_ns
         if source_start_ns > MAX_TIME_NS or source_end_ns > MAX_TIME_NS:

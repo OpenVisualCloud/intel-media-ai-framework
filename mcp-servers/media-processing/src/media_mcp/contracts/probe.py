@@ -3,6 +3,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from media_mcp.contracts.common import (
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
@@ -11,9 +12,8 @@ from media_mcp.contracts.common import (
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.source import SourceRef
 
@@ -63,12 +63,8 @@ class VideoStream(ContractModel):
         )
     )
     codec: str = Field(description="The video codec, such as H.264.")
-    width: int | None = Field(
-        description="Coded width in pixels, or null when the container does not declare it."
-    )
-    height: int | None = Field(
-        description="Coded height in pixels, or null when the container does not declare it."
-    )
+    width: int | None = Field(description="Coded width in pixels, or null when the container does not declare it.")
+    height: int | None = Field(description="Coded height in pixels, or null when the container does not declare it.")
     frame_rate_numerator: int | None = Field(
         description=(
             "Numerator of the frame rate as an exact fraction — 30000/1001 rather than 29.97, "
@@ -84,9 +80,7 @@ class VideoStream(ContractModel):
             "are not square, and the tools that write images correct for it so what you receive is."
         )
     )
-    pixel_aspect_ratio_denominator: int | None = Field(
-        description="Denominator of the pixel aspect ratio."
-    )
+    pixel_aspect_ratio_denominator: int | None = Field(description="Denominator of the pixel aspect ratio.")
     variable_frame_rate: bool = Field(
         description=(
             "True when the source has no single frame rate, in which case the two frame-rate "
@@ -98,13 +92,9 @@ class VideoStream(ContractModel):
 class AudioStream(ContractModel):
     """One audio track, as the container declares it."""
 
-    index: int = Field(
-        description="Position among the audio tracks, from 0. Numbering is per kind, as above."
-    )
+    index: int = Field(description="Position among the audio tracks, from 0. Numbering is per kind, as above.")
     codec: str = Field(description="The audio codec, such as AAC.")
-    channels: int | None = Field(
-        description="How many channels, or null when the container does not declare it."
-    )
+    channels: int | None = Field(description="How many channels, or null when the container does not declare it.")
     sample_rate_hz: int | None = Field(
         description="Samples per second, or null when the container does not declare it."
     )
@@ -142,9 +132,7 @@ class ProbeVideoData(ContractModel):
             "cannot serve this source."
         )
     )
-    has_audio: bool = Field(
-        description="Whether the source carries at least one audio track."
-    )
+    has_audio: bool = Field(description="Whether the source carries at least one audio track.")
     video_streams: list[VideoStream] = Field(description="Every video track, in container order.")
     audio_streams: list[AudioStream] = Field(description="Every audio track, in container order.")
 
@@ -157,13 +145,10 @@ class ProbeAudioData(ContractModel):
     honest way to say the source is not standalone audio without refusing it.
     """
 
-    container: str | None = Field(
-        description="The container's media type, such as audio/mpeg. Null when unrecognized."
-    )
+    container: str | None = Field(description="The container's media type, such as audio/mpeg. Null when unrecognized.")
     duration_ns: int | None = Field(
         description=(
-            "How long the source runs, in nanoseconds, or null when the container does not declare "
-            "a duration."
+            "How long the source runs, in nanoseconds, or null when the container does not declare a duration."
         )
     )
     seekable: bool = Field(description="Whether the source supports seeking.")

@@ -38,8 +38,6 @@ async def test_a_nonempty_time_span_is_accepted(conn):
     )
     await conn.commit()
 
-    cursor = await conn.execute(
-        "SELECT chunk_key FROM fusion_chunk WHERE source_id = %s", ("i" * 64,)
-    )
+    cursor = await conn.execute("SELECT chunk_key FROM fusion_chunk WHERE source_id = %s", ("i" * 64,))
     row = await cursor.fetchone()
     assert row is not None

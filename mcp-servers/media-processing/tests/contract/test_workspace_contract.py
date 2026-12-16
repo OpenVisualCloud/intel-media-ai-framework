@@ -9,9 +9,7 @@ def test_workspace_handle_is_opaque_and_serializable(tmp_path) -> None:
 
     encoded = context.workspace_handle.workspace_id
     decoded = urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-    round_tripped = type(context.workspace_handle).model_validate_json(
-        context.workspace_handle.model_dump_json()
-    )
+    round_tripped = type(context.workspace_handle).model_validate_json(context.workspace_handle.model_dump_json())
 
     assert len(decoded) >= 16
     assert identity.principal_id not in encoded

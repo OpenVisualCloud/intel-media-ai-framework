@@ -15,20 +15,28 @@ async def test_re_inserting_an_artifact_updates_its_mutable_columns(conn):
     await conn.commit()
 
     await sw.insert_artifact(
-        conn, tenant="default", artifact_id="art-1", source_id=source_id, kind="frame",
-        uri="workspace://old.jpg", sha256="sha256:" + "a" * 64,
+        conn,
+        tenant="default",
+        artifact_id="art-1",
+        source_id=source_id,
+        kind="frame",
+        uri="workspace://old.jpg",
+        sha256="sha256:" + "a" * 64,
     )
     await conn.commit()
 
     await sw.insert_artifact(
-        conn, tenant="default", artifact_id="art-1", source_id=source_id, kind="frame",
-        uri="workspace://new.jpg", sha256="sha256:" + "b" * 64,
+        conn,
+        tenant="default",
+        artifact_id="art-1",
+        source_id=source_id,
+        kind="frame",
+        uri="workspace://new.jpg",
+        sha256="sha256:" + "b" * 64,
     )
     await conn.commit()
 
-    cursor = await conn.execute(
-        "SELECT uri, sha256 FROM artifact WHERE artifact_id = %s", ("art-1",)
-    )
+    cursor = await conn.execute("SELECT uri, sha256 FROM artifact WHERE artifact_id = %s", ("art-1",))
     uri, sha256 = await cursor.fetchone()
     assert uri == "workspace://new.jpg"
     assert sha256 == "sha256:" + "b" * 64

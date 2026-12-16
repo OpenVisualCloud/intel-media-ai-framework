@@ -6,13 +6,13 @@ No media runs here — listing tools touches no media, which is what lets this r
 """
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import anyio
+import pytest
 from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
-import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 MEDIA_TOOLS = (
@@ -36,9 +36,7 @@ def _parameters(workspace_root: Path, **overrides: str) -> StdioServerParameters
         "PATH": os.environ.get("PATH", ""),
     }
     environment.update(overrides)
-    return StdioServerParameters(
-        command=sys.executable, args=["-m", "media_mcp"], env=environment
-    )
+    return StdioServerParameters(command=sys.executable, args=["-m", "media_mcp"], env=environment)
 
 
 async def _connect(workspace_root: Path, **overrides: str):
@@ -72,9 +70,7 @@ def test_stdio_entry_point_tells_a_client_which_workspace_to_address(tmp_path: P
     instructions = instructions or ""
     assert "workspace://inputs/" in instructions
     assert "expected_sha256" in instructions
-    identifier = [
-        line for line in instructions.splitlines() if "workspace_id" in line
-    ]
+    identifier = [line for line in instructions.splitlines() if "workspace_id" in line]
     assert identifier, instructions
 
 

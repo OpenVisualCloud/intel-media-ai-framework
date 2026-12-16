@@ -1,13 +1,16 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
 from media_mcp.contracts.audio import (
-    ExtractAudioOptions,
-    ExtractAudioResult,
     MAX_AUDIO_PIECES_PER_RESULT,
     NS_PER_AUDIO_SAMPLE,
     RECOMMENDED_OVERLAP_NS,
     RECOMMENDED_PIECE_DURATION_NS,
+    ExtractAudioOptions,
+    ExtractAudioResult,
     quantize_to_sample,
 )
 
@@ -48,17 +51,13 @@ def _data(
     }
 
 
-def _extract_audio_result_payload(
-    *, status: str, has_data: bool, has_error: bool
-) -> dict[str, object]:
+def _extract_audio_result_payload(*, status: str, has_data: bool, has_error: bool) -> dict[str, object]:
     return {
         "status": status,
         "operation_id": "operation-1",
         "source": None,
         "data": _data() if has_data else None,
-        "artifacts": (
-            [_artifact(n, span) for n, span in enumerate(_PIECES)] if has_data else []
-        ),
+        "artifacts": ([_artifact(n, span) for n, span in enumerate(_PIECES)] if has_data else []),
         "warnings": [],
         "execution": {
             "tool_contract": "extract_audio@0.1.0",
@@ -90,9 +89,7 @@ def _extract_audio_result_payload(
         pytest.param("error", False, True, id="error"),
     ],
 )
-def test_extract_audio_result_accepts_consistent_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
+def test_extract_audio_result_accepts_consistent_status_states(status: str, has_data: bool, has_error: bool) -> None:
     result = ExtractAudioResult.model_validate(
         _extract_audio_result_payload(status=status, has_data=has_data, has_error=has_error)
     )
@@ -117,9 +114,7 @@ def test_extract_audio_result_accepts_consistent_status_states(
         pytest.param("error", True, True, id="error-with-data-and-error"),
     ],
 )
-def test_extract_audio_result_rejects_contradictory_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
+def test_extract_audio_result_rejects_contradictory_status_states(status: str, has_data: bool, has_error: bool) -> None:
     with pytest.raises(ValidationError):
         ExtractAudioResult.model_validate(
             _extract_audio_result_payload(status=status, has_data=has_data, has_error=has_error)
@@ -182,9 +177,7 @@ def test_the_pieces_are_admitted_when_the_geometry_matches_what_the_block_says()
     assert result.artifacts[0].source_range.end_ns - result.artifacts[0].source_range.start_ns == (
         result.data.piece_duration_ns
     )
-    assert result.artifacts[-1].source_range.end_ns - result.artifacts[-1].source_range.start_ns == (
-        90 * _SECOND
-    )
+    assert result.artifacts[-1].source_range.end_ns - result.artifacts[-1].source_range.start_ns == (90 * _SECOND)
 
 
 @pytest.mark.parametrize(
@@ -220,7 +213,6 @@ def test_the_pieces_are_admitted_when_the_geometry_matches_what_the_block_says()
             "cannot cover more than piece_duration_ns",
             id="a piece longer than the stated length",
         ),
-
     ],
 )
 def test_extract_audio_result_refuses_a_set_that_is_not_the_geometry_it_describes(
@@ -305,7 +297,7 @@ def test_extract_audio_defaults_to_one_piece_so_a_bare_request_never_needs_split
     ],
 )
 def test_extract_audio_options_refuse_a_geometry_that_would_lose_or_repeat_speech(
-    options: dict[str, int], expected: str
+    options: dict[str, Any], expected: str
 ) -> None:
     with pytest.raises(ValidationError, match=expected):
         ExtractAudioOptions(**options)
@@ -334,9 +326,7 @@ def test_short_pieces_with_a_small_overlap_are_the_case_this_serves() -> None:
     nothing in this contract knows how long that is for a caller's audio. An earlier draft required 60
     seconds, sized against a whole transcript segment, which forbade every geometry in this test.
     """
-    options = ExtractAudioOptions(
-        piece_duration_ns=RECOMMENDED_PIECE_DURATION_NS, overlap_ns=RECOMMENDED_OVERLAP_NS
-    )
+    options = ExtractAudioOptions(piece_duration_ns=RECOMMENDED_PIECE_DURATION_NS, overlap_ns=RECOMMENDED_OVERLAP_NS)
 
     assert options.piece_duration_ns == 6 * _SECOND
     assert options.overlap_ns == 3 * _SECOND
@@ -344,9 +334,9 @@ def test_short_pieces_with_a_small_overlap_are_the_case_this_serves() -> None:
 
     # Smaller still, and a single sample of overlap, are both legal geometries.
     assert ExtractAudioOptions(piece_duration_ns=2 * _SECOND, overlap_ns=_SECOND).overlap_ns == _SECOND
-    assert ExtractAudioOptions(
-        piece_duration_ns=_SECOND, overlap_ns=NS_PER_AUDIO_SAMPLE
-    ).overlap_ns == NS_PER_AUDIO_SAMPLE
+    assert (
+        ExtractAudioOptions(piece_duration_ns=_SECOND, overlap_ns=NS_PER_AUDIO_SAMPLE).overlap_ns == NS_PER_AUDIO_SAMPLE
+    )
 
 
 def test_an_accepted_request_can_always_be_published() -> None:
@@ -362,9 +352,9 @@ def test_an_accepted_request_can_always_be_published() -> None:
     with pytest.raises(ValidationError, match="at most half of piece_duration_ns"):
         ExtractAudioOptions(piece_duration_ns=off_grid, overlap_ns=off_grid // 2)
 
-    accepted = ExtractAudioOptions(
-        piece_duration_ns=off_grid, overlap_ns=quantize_to_sample(off_grid) // 2
-    )
+    accepted = ExtractAudioOptions(piece_duration_ns=off_grid, overlap_ns=quantize_to_sample(off_grid) // 2)
+    assert accepted.piece_duration_ns is not None
+    assert accepted.overlap_ns is not None
     # Whatever the request accepted, the block the service builds from it validates.
     ExtractAudioResult.model_validate(
         _extract_audio_result_payload(status="ok", has_data=True, has_error=False)
@@ -388,9 +378,7 @@ def test_the_result_refuses_a_geometry_no_request_could_have_asked_for() -> None
     payload = _extract_audio_result_payload(status="ok", has_data=True, has_error=False)
 
     with pytest.raises(ValidationError, match="at most half of piece_duration_ns"):
-        ExtractAudioResult.model_validate(
-            payload | {"data": _data(duration_ns=6 * _SECOND, overlap_ns=4 * _SECOND)}
-        )
+        ExtractAudioResult.model_validate(payload | {"data": _data(duration_ns=6 * _SECOND, overlap_ns=4 * _SECOND)})
 
 
 def test_quantizing_a_piece_length_only_ever_removes_a_partial_sample() -> None:
@@ -404,9 +392,7 @@ def test_quantizing_a_piece_length_only_ever_removes_a_partial_sample() -> None:
     "piece_count",
     [
         pytest.param(MAX_AUDIO_PIECES_PER_RESULT, id="the ceiling itself is publishable"),
-        pytest.param(
-            MAX_AUDIO_PIECES_PER_RESULT + 1, id="one piece past it is not a result at all"
-        ),
+        pytest.param(MAX_AUDIO_PIECES_PER_RESULT + 1, id="one piece past it is not a result at all"),
     ],
 )
 def test_the_piece_ceiling_is_the_largest_set_a_result_can_carry(piece_count: int) -> None:
@@ -465,10 +451,12 @@ def test_a_tail_that_folds_back_inside_its_predecessor_is_refused() -> None:
     does. The missing rule is that the last piece has to extend the chain.
     """
     pieces = [
-        _artifact(0, (0, 0)) | {
+        _artifact(0, (0, 0))
+        | {
             "source_range": {"start_ns": 0, "end_ns": 120 * _SECOND},
         },
-        _artifact(1, (0, 0)) | {
+        _artifact(1, (0, 0))
+        | {
             "source_range": {
                 "start_ns": 60 * _SECOND,
                 "end_ns": 60 * _SECOND + NS_PER_AUDIO_SAMPLE,

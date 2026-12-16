@@ -17,7 +17,6 @@ import argparse
 import sys
 from pathlib import Path
 
-
 # The registry is build-time tooling and deliberately lives outside the installed wheel, so running
 # this file directly puts `scripts/` on the path but not the repository root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

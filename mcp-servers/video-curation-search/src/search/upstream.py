@@ -124,7 +124,9 @@ class FrameObservation(UpstreamModel):
     status: Literal["ok", "error"]
     observation_id: str | None = Field(default=None, min_length=1)
     description: str | None = Field(
-        default=None, min_length=1, max_length=MAX_DESCRIPTION_CHARACTERS,
+        default=None,
+        min_length=1,
+        max_length=MAX_DESCRIPTION_CHARACTERS,
     )
     confidence: float | None = Field(default=None, ge=0, le=1)
     region: NormalizedBox | None = None
@@ -151,7 +153,8 @@ class VisualExecutionLineage(UpstreamModel):
 
 class CaptionImageData(UpstreamModel):
     observations: list[FrameObservation] = Field(
-        min_length=1, max_length=MAX_CAPTION_IMAGES_PER_REQUEST,
+        min_length=1,
+        max_length=MAX_CAPTION_IMAGES_PER_REQUEST,
     )
 
 

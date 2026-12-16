@@ -1,3 +1,8 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 from hashlib import sha256
 from pathlib import Path
 
@@ -44,9 +49,7 @@ class FakeVideoDiscoverer:
             ),
         )
 
-    async def discover(
-        self, source_path: Path, timeout_seconds: float
-    ) -> DiscoveredMedia:
+    async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
         self.calls += 1
         return DiscoveredMedia(
             container="video/quicktime, variant=iso",
@@ -92,12 +95,8 @@ class FakeFrameSampler:
         )
         truncated = len(chosen) > selection.max_frames
         frames = []
-        for index, (target_ns, source_ns, access_point) in enumerate(
-            chosen[: selection.max_frames]
-        ):
-            output_paths[index].write_bytes(
-                b"\xff\xd8controlled-jpeg-" + str(index).encode() + b"\xff\xd9"
-            )
+        for index, (target_ns, source_ns, access_point) in enumerate(chosen[: selection.max_frames]):
+            output_paths[index].write_bytes(b"\xff\xd8controlled-jpeg-" + str(index).encode() + b"\xff\xd9")
             frames.append(
                 SampledFrameOutput(
                     target_pts_ns=target_ns,
@@ -150,9 +149,7 @@ def _request_payload(workspace_id: str, digest: str, key: str) -> dict[str, obje
     }
 
 
-def _service(
-    context, discoverer, sampler, repository=None, capacity=None
-) -> SampleFramesService:
+def _service(context, discoverer, sampler, repository=None, capacity=None) -> SampleFramesService:
     return SampleFramesService(
         execution_context=context,
         source_resolver=WorkspaceSourceResolver(max_source_bytes=1024),
@@ -180,19 +177,11 @@ async def test_sample_frames_service_and_mcp_results_match(tmp_path) -> None:
     _, context, digest = _provision(tmp_path)
     discoverer = FakeVideoDiscoverer()
     sampler = FakeFrameSampler()
-    direct_payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "direct-call"
-    )
-    direct = await _service(context, discoverer, sampler).sample(
-        SampleFramesRequest.model_validate(direct_payload)
-    )
-    mcp_payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "mcp-call"
-    )
+    direct_payload = _request_payload(context.workspace_handle.workspace_id, digest, "direct-call")
+    direct = await _service(context, discoverer, sampler).sample(SampleFramesRequest.model_validate(direct_payload))
+    mcp_payload = _request_payload(context.workspace_handle.workspace_id, digest, "mcp-call")
 
-    async with Client(
-        _server(context, discoverer, sampler), mode=PROTOCOL_VERSION
-    ) as client:
+    async with Client(_server(context, discoverer, sampler), mode=PROTOCOL_VERSION) as client:
         response = await client.call_tool("sample_frames", mcp_payload)
 
     through_mcp = SampleFramesResult.model_validate(response.structured_content)
@@ -202,9 +191,7 @@ async def test_sample_frames_service_and_mcp_results_match(tmp_path) -> None:
         direct.model_dump(exclude={"operation_id", "metrics"})
     )
     assert through_mcp.metrics.bus_outcome == direct.metrics.bus_outcome == "eos"
-    assert through_mcp.metrics.pipeline_final_state == (
-        direct.metrics.pipeline_final_state
-    ) == "NULL"
+    assert through_mcp.metrics.pipeline_final_state == (direct.metrics.pipeline_final_state) == "NULL"
 
 
 @pytest.mark.anyio
@@ -233,15 +220,9 @@ async def test_keyframe_mode_results_survive_translation_to_the_caller(tmp_path)
     direct = await _service(context, discoverer, sampler).sample(
         SampleFramesRequest.model_validate(keyframe_payload("direct-keyframe", 4))
     )
-    async with Client(
-        _server(context, discoverer, sampler), mode=PROTOCOL_VERSION
-    ) as client:
-        response = await client.call_tool(
-            "sample_frames", keyframe_payload("mcp-keyframe", 4)
-        )
-        cut_response = await client.call_tool(
-            "sample_frames", keyframe_payload("mcp-keyframe-cut", 1)
-        )
+    async with Client(_server(context, discoverer, sampler), mode=PROTOCOL_VERSION) as client:
+        response = await client.call_tool("sample_frames", keyframe_payload("mcp-keyframe", 4))
+        cut_response = await client.call_tool("sample_frames", keyframe_payload("mcp-keyframe-cut", 1))
 
     through_mcp = SampleFramesResult.model_validate(response.structured_content)
     cut = SampleFramesResult.model_validate(cut_response.structured_content)
@@ -279,14 +260,13 @@ async def test_provenance_round_trips_to_the_producing_reference(tmp_path) -> No
     """
     _, context, digest = _provision(tmp_path)
     result = await _service(context, FakeVideoDiscoverer(), FakeFrameSampler()).sample(
-        SampleFramesRequest.model_validate(
-            _request_payload(context.workspace_handle.workspace_id, digest, "publish")
-        )
+        SampleFramesRequest.model_validate(_request_payload(context.workspace_handle.workspace_id, digest, "publish"))
     )
     assert result.status == "ok"
     assert result.data is not None
     reader = WorkspaceArtifactReader()
 
+    assert result.source is not None
     for frame in result.data.frames:
         async with reader.lease(
             context,
@@ -335,6 +315,7 @@ async def test_sample_frames_listing_is_deterministic_and_conservative(tmp_path)
     # Tool selection happens from the description alone, and this tool's cost model is the fact a
     # caller otherwise meets as a thirty-second call for one image. The generated block in
     # docs/using/tool-api.md is this same string, so stating it here states it everywhere.
+    assert tool.description is not None
     assert "range rather than the number of images" in tool.description
     assert "1280x720" in tool.description
     # The second selection mode is only discoverable from this string, and a caller who reads
@@ -353,9 +334,7 @@ async def test_sample_frames_authorizes_and_checksums_before_backend(tmp_path) -
     server = _server(context, discoverer, sampler)
 
     denied_payload = _request_payload("unauthorized-workspace", digest, "denied")
-    checksum_payload = _request_payload(
-        context.workspace_handle.workspace_id, "0" * 64, "checksum"
-    )
+    checksum_payload = _request_payload(context.workspace_handle.workspace_id, "0" * 64, "checksum")
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         denied_response = await client.call_tool("sample_frames", denied_payload)
         checksum_response = await client.call_tool("sample_frames", checksum_payload)
@@ -383,24 +362,20 @@ async def test_sample_frames_rejects_stream_and_profile_before_pipeline(tmp_path
         pixel_aspect_ratio_denominator=1,
     )
     sampler = FakeFrameSampler()
-    oversized_payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "oversized"
-    )
+    oversized_payload = _request_payload(context.workspace_handle.workspace_id, digest, "oversized")
     oversized_result = await _service(
         context,
         FakeVideoDiscoverer(video_streams=(oversized_stream,)),
         sampler,
     ).sample(SampleFramesRequest.model_validate(oversized_payload))
 
-    invalid_stream_payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "invalid-stream"
-    )
+    invalid_stream_payload = _request_payload(context.workspace_handle.workspace_id, digest, "invalid-stream")
     options = invalid_stream_payload["options"]
     assert isinstance(options, dict)
     options["stream_index"] = 1
-    invalid_stream_result = await _service(
-        context, FakeVideoDiscoverer(), sampler
-    ).sample(SampleFramesRequest.model_validate(invalid_stream_payload))
+    invalid_stream_result = await _service(context, FakeVideoDiscoverer(), sampler).sample(
+        SampleFramesRequest.model_validate(invalid_stream_payload)
+    )
 
     assert oversized_result.error is not None
     assert oversized_result.error.code == "UNSUPPORTED_MEDIA"
@@ -426,9 +401,7 @@ async def test_sample_frames_rejects_unproven_nonzero_stream_selection(tmp_path)
         for index in range(2)
     )
     sampler = FakeFrameSampler()
-    payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "nonzero-stream"
-    )
+    payload = _request_payload(context.workspace_handle.workspace_id, digest, "nonzero-stream")
     options = payload["options"]
     assert isinstance(options, dict)
     options["stream_index"] = 1
@@ -450,9 +423,7 @@ async def test_sample_frames_reports_monotonic_request_progress(tmp_path) -> Non
     _, context, digest = _provision(tmp_path)
     updates: list[tuple[float, float | None, str | None]] = []
 
-    async def record_progress(
-        progress: float, total: float | None, message: str | None
-    ) -> None:
+    async def record_progress(progress: float, total: float | None, message: str | None) -> None:
         updates.append((progress, total, message))
 
     async with Client(
@@ -461,9 +432,7 @@ async def test_sample_frames_reports_monotonic_request_progress(tmp_path) -> Non
     ) as client:
         response = await client.call_tool(
             "sample_frames",
-            _request_payload(
-                context.workspace_handle.workspace_id, digest, "progress"
-            ),
+            _request_payload(context.workspace_handle.workspace_id, digest, "progress"),
             progress_callback=record_progress,
         )
 
@@ -479,16 +448,12 @@ async def test_sample_frames_replays_and_rejects_conflicting_request(tmp_path) -
     discoverer = FakeVideoDiscoverer()
     sampler = FakeFrameSampler()
     server = _server(context, discoverer, sampler)
-    payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "stable-key"
-    )
+    payload = _request_payload(context.workspace_handle.workspace_id, digest, "stable-key")
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         first_response = await client.call_tool("sample_frames", payload)
         replay_response = await client.call_tool("sample_frames", payload)
-        conflict_payload = _request_payload(
-            context.workspace_handle.workspace_id, digest, "stable-key"
-        )
+        conflict_payload = _request_payload(context.workspace_handle.workspace_id, digest, "stable-key")
         options = conflict_payload["options"]
         assert isinstance(options, dict)
         options["interval_ns"] = 250_000_000
@@ -525,9 +490,7 @@ async def test_sample_frames_batch_failure_exposes_no_artifacts(tmp_path) -> Non
     )
     result = await service.sample(
         SampleFramesRequest.model_validate(
-            _request_payload(
-                context.workspace_handle.workspace_id, digest, "batch-failure"
-            )
+            _request_payload(context.workspace_handle.workspace_id, digest, "batch-failure")
         )
     )
 
@@ -572,9 +535,7 @@ async def test_sample_frames_concurrent_same_key_shares_one_execution(tmp_path) 
     repository = CoordinatedRepository()
     service = _service(context, FakeVideoDiscoverer(), sampler, repository)
     request = SampleFramesRequest.model_validate(
-        _request_payload(
-            context.workspace_handle.workspace_id, digest, "concurrent-operation"
-        )
+        _request_payload(context.workspace_handle.workspace_id, digest, "concurrent-operation")
     )
     results: list[SampleFramesResult] = []
 
@@ -625,6 +586,7 @@ async def test_sample_frames_rejects_excess_capacity_and_releases_slot(tmp_path)
         _request_payload(context.workspace_handle.workspace_id, digest, "follow-up")
     )
 
+    excess = None
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(
             lambda: service.sample(active_request),
@@ -633,6 +595,7 @@ async def test_sample_frames_rejects_excess_capacity_and_releases_slot(tmp_path)
         excess = await service.sample(excess_request)
         sampler.release.set()
 
+    assert excess is not None
     assert excess.status == "error"
     assert excess.error is not None
     assert excess.error.code == "CAPACITY_EXCEEDED"
@@ -677,9 +640,7 @@ async def test_sample_frames_owner_failure_does_not_strand_waiter(tmp_path) -> N
     repository = CoordinatedRepository()
     service = _service(context, FakeVideoDiscoverer(), sampler, repository)
     request = SampleFramesRequest.model_validate(
-        _request_payload(
-            context.workspace_handle.workspace_id, digest, "owner-failure"
-        )
+        _request_payload(context.workspace_handle.workspace_id, digest, "owner-failure")
     )
     results: list[SampleFramesResult] = []
     failures: list[RuntimeError] = []
@@ -743,9 +704,7 @@ async def test_sample_frames_unexpected_owner_failure_retries_waiter_and_replays
     repository = CoordinatedRepository()
     service = _service(context, FakeVideoDiscoverer(), sampler, repository)
     request = SampleFramesRequest.model_validate(
-        _request_payload(
-            context.workspace_handle.workspace_id, digest, "unexpected-owner-failure"
-        )
+        _request_payload(context.workspace_handle.workspace_id, digest, "unexpected-owner-failure")
     )
     owner_errors: list[RuntimeError] = []
     waiter_results: list[SampleFramesResult] = []
@@ -768,9 +727,7 @@ async def test_sample_frames_unexpected_owner_failure_retries_waiter_and_replays
             sampler.release.set()
 
     replay = await service.sample(request)
-    assert [str(error) for error in owner_errors] == [
-        "injected unexpected sampler failure"
-    ]
+    assert [str(error) for error in owner_errors] == ["injected unexpected sampler failure"]
     assert len(waiter_results) == 1
     assert waiter_results[0].status == "ok"
     assert replay == waiter_results[0]
@@ -897,13 +854,12 @@ async def test_sample_frames_cancellation_replays_cleanup_and_allows_follow_up(
     assert list(artifact_root.rglob("*.partial")) == []
 
     healthy_request = SampleFramesRequest.model_validate(
-        _request_payload(
-            context.workspace_handle.workspace_id, digest, "after-cancellation"
-        )
+        _request_payload(context.workspace_handle.workspace_id, digest, "after-cancellation")
     )
     healthy = await service.sample(healthy_request)
     assert healthy.status == "ok"
     assert sampler.attempts == 2
+
 
 @pytest.mark.anyio
 async def test_a_client_abandoning_a_call_cancels_the_operation_it_started(tmp_path) -> None:
@@ -927,7 +883,7 @@ async def test_a_client_abandoning_a_call_cancels_the_operation_it_started(tmp_p
             super().__init__()
             self.started = anyio.Event()
 
-        async def sample(self, *args, **kwargs):
+        async def sample(self, *args, **kwargs) -> FrameSampling:  # pyright: ignore[reportReturnType]  # only a cancellation ends it, and that raises
             self.started.set()
             try:
                 await anyio.sleep_forever()
@@ -952,9 +908,7 @@ async def test_a_client_abandoning_a_call_cancels_the_operation_it_started(tmp_p
     workspace_root, context, digest = _provision(tmp_path)
     sampler = BlockingSampler()
     repository = RecordingRepository()
-    payload = _request_payload(
-        context.workspace_handle.workspace_id, digest, "client-abandoned"
-    )
+    payload = _request_payload(context.workspace_handle.workspace_id, digest, "client-abandoned")
     server = _server(context, FakeVideoDiscoverer(), sampler, repository)
     returned: list[object] = []
 

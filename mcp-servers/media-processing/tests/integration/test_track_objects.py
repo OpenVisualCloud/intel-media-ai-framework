@@ -43,9 +43,7 @@ def _manifest(fixture: Path) -> dict:
 
 
 def _resolver(profile_id: str) -> ModelProfileResolver:
-    return ModelProfileResolver(
-        manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE
-    )
+    return ModelProfileResolver(manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE)
 
 
 def _service(tmp_path: Path, fixture: Path, lifecycle: list[str] | None = None):
@@ -62,9 +60,7 @@ def _service(tmp_path: Path, fixture: Path, lifecycle: list[str] | None = None):
         models=TrackingModels(
             detection_profiles={POSE: _resolver(POSE[0])},
             reid_profiles={REID: _resolver(REID[0])},
-            analyzer=GstTrackingAnalyzer(
-                lifecycle.append if lifecycle is not None else None
-            ),
+            analyzer=GstTrackingAnalyzer(lifecycle.append if lifecycle is not None else None),
         ),
         capacity=MediaOperationCapacity(1),
     )
@@ -98,6 +94,8 @@ async def test_cv2_and_gvadetect_share_one_process(tmp_path: Path) -> None:
     The image's DL Streamer links its native OpenCV from `/opt/opencv`; the server imports the
     `opencv-python-headless` wheel. Both must work in one process, in either order of use.
     """
+    # Imported here: the node proves the order of loading, wheel OpenCV first and DL Streamer's beside it.
+    # pylint: disable=import-outside-toplevel
     import cv2
     import numpy as np
 

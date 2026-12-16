@@ -23,8 +23,9 @@ normalized box is load-bearing for a result contract, and an adapter that needs 
 failure rather than a silent zero.
 """
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, TypeAdapter, model_validator
 from typing import Annotated, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, TypeAdapter, model_validator
 
 
 class _MetadataModel(BaseModel):
@@ -93,6 +94,4 @@ def parse_frames(messages: object) -> tuple[FrameMetadata, ...]:
     nothing".
     """
     validated = _MESSAGES.validate_python(messages, strict=True)
-    return tuple(
-        FrameMetadata.model_validate_json(message, strict=True) for message in validated
-    )
+    return tuple(FrameMetadata.model_validate_json(message, strict=True) for message in validated)

@@ -5,13 +5,17 @@ matches its committed document is handed to `preparation`, and one that does not
 human reads.
 """
 
+import json
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from acquisition.catalog import document_path, pinned_compatibility
+from acquisition.descriptions import ModelDescription
+from acquisition.recipes import AcquisitionRecipe, ProfileDraft
+from acquisition.verification import sha256_file
 from media_mcp.paths import contained_regular_file
 from media_mcp.pipelines import models as profile_contract
 from media_mcp.pipelines.models import (
@@ -21,11 +25,6 @@ from media_mcp.pipelines.models import (
     ModelProfile,
     StaticInputShape,
 )
-
-from acquisition.catalog import document_path, pinned_compatibility
-from acquisition.descriptions import ModelDescription
-from acquisition.recipes import AcquisitionRecipe, ProfileDraft
-from acquisition.verification import sha256_file
 
 
 @dataclass(frozen=True)
@@ -78,25 +77,17 @@ def single_file(directory: Path, suffix: str, subject: str) -> Path:
     """
     matches = sorted(directory.glob(f"*{suffix}"))
     if len(matches) != 1:
-        raise RuntimeError(
-            f"{subject}: expected exactly one {suffix} in {directory}, found {len(matches)}"
-        )
+        raise RuntimeError(f"{subject}: expected exactly one {suffix} in {directory}, found {len(matches)}")
     return matches[0]
 
 
-def measured_file(
-    role: str, source: Path, recipe: AcquisitionRecipe, committed: ModelProfile | None
-) -> CandidateFile:
+def measured_file(role: str, source: Path, recipe: AcquisitionRecipe, committed: ModelProfile | None) -> CandidateFile:
     """One produced file, measured on the host and given its cache-relative destination.
 
     The destination comes from the committed document wherever there is one, so a layout a human
     chose survives; a profile being proposed for the first time gets one under its own identifier.
     """
-    destinations = (
-        {file_spec.role: file_spec.path for file_spec in committed.files}
-        if committed is not None
-        else {}
-    )
+    destinations = {file_spec.role: file_spec.path for file_spec in committed.files} if committed is not None else {}
     return measure(role, source, destinations.get(role, f"{recipe.profile_id}/{source.name}"))
 
 
@@ -153,9 +144,7 @@ def measured_input(
     )
 
 
-def _declared_geometry(
-    recipe: AcquisitionRecipe, committed: ModelProfile | None
-) -> tuple[str, str]:
+def _declared_geometry(recipe: AcquisitionRecipe, committed: ModelProfile | None) -> tuple[str, str]:
     """`(layout, color_order)` from the committed document where there is one, else from the draft.
 
     The document owns them once it exists — which is why the recipe contract says a committed
@@ -219,18 +208,14 @@ def divergence(committed: ModelProfile, candidate: Candidate) -> list[str]:
             reported.append(f"{file_spec.role} is not recorded in the committed profile")
             continue
         if expected.size_bytes != file_spec.size_bytes:
-            reported.append(
-                f"{file_spec.role} size_bytes {expected.size_bytes} -> {file_spec.size_bytes}"
-            )
+            reported.append(f"{file_spec.role} size_bytes {expected.size_bytes} -> {file_spec.size_bytes}")
         if expected.sha256 != file_spec.sha256:
             reported.append(f"{file_spec.role} sha256 {expected.sha256} -> {file_spec.sha256}")
     reported.extend(_fingerprint_divergence(committed.fingerprint, candidate.fingerprint))
     return reported
 
 
-def _fingerprint_divergence(
-    committed: ModelFingerprint, candidate: ModelFingerprint
-) -> list[str]:
+def _fingerprint_divergence(committed: ModelFingerprint, candidate: ModelFingerprint) -> list[str]:
     return [
         f"fingerprint.{field} {getattr(committed, field)!r} -> {getattr(candidate, field)!r}"
         for field in ("digest", "model_type", "labels")
@@ -238,18 +223,14 @@ def _fingerprint_divergence(
     ]
 
 
-def proposed_profile(
-    recipe: AcquisitionRecipe, candidate: Candidate, committed: ModelProfile | None
-) -> ModelProfile:
+def proposed_profile(recipe: AcquisitionRecipe, candidate: Candidate, committed: ModelProfile | None) -> ModelProfile:
     """Draft the document a human would commit, validated through the runtime's own contract."""
     return ModelProfile.model_validate(
         {
             "profile_id": recipe.profile_id,
             # A divergence under an unchanged identifier is resolved by the next version, because
             # the runtime selects a profile by identifier *and* version.
-            "profile_version": (
-                recipe.profile_version if committed is None else committed.profile_version + 1
-            ),
+            "profile_version": (recipe.profile_version if committed is None else committed.profile_version + 1),
             **_declared_decisions(recipe, committed),
             "files": [
                 {
@@ -271,9 +252,7 @@ def proposed_profile(
     )
 
 
-def _declared_decisions(
-    recipe: AcquisitionRecipe, committed: ModelProfile | None
-) -> dict[str, object]:
+def _declared_decisions(recipe: AcquisitionRecipe, committed: ModelProfile | None) -> dict[str, object]:
     """Every proposed field that is a decision rather than a measurement of the exported bytes.
 
     From the committed document wherever one exists, and only otherwise from the recipe's draft. That
@@ -309,9 +288,7 @@ def _declared_decisions(
     }
 
 
-def _declared_model_proc(
-    recipe: AcquisitionRecipe, committed: ModelProfile | None
-) -> dict[str, str] | None:
+def _declared_model_proc(recipe: AcquisitionRecipe, committed: ModelProfile | None) -> dict[str, str] | None:
     """The committed document's model-proc, else the draft's, hashed from the vendored file.
 
     A divergence proposal keeps the committed one, because the successor is the same profile with
@@ -324,9 +301,7 @@ def _declared_model_proc(
     if relative is None:
         return None
     try:
-        vendored = contained_regular_file(
-            profile_contract.profiles_directory(), relative, kind="model-proc"
-        )
+        vendored = contained_regular_file(profile_contract.profiles_directory(), relative, kind="model-proc")
     except (OSError, ValueError) as error:
         raise RuntimeError(
             f"{recipe.profile_id}: the draft's model_proc {relative} is not a file vendored under "
@@ -377,13 +352,9 @@ def propose(
     for line in reported:
         print(f"  {recipe.profile_id} diverges: {line}")
     profile = _validated_proposal(recipe, candidate, committed)
-    destination = (
-        build_root / "proposals" / f"{recipe.profile_id}-v{profile.profile_version}.json"
-    )
+    destination = build_root / "proposals" / f"{recipe.profile_id}-v{profile.profile_version}.json"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(
-        json.dumps(profile.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8"
-    )
+    destination.write_text(json.dumps(profile.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8")
     print(f"proposed {destination} — nothing was published and nothing was installed")
     # Named explicitly, because this draft's filename carries the version and the committed document's
     # must not: promoted under its own name it would leave two documents for one profile, a

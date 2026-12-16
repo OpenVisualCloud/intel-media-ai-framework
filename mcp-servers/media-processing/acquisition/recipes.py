@@ -202,9 +202,7 @@ def _require_a_derivation_route(recipe: AcquisitionRecipe) -> None:
         if argument.startswith(f"{INPUTS_TOKEN}/")
     }
     if not referenced <= set(names):
-        raise ValueError(
-            f"the derivation reads inputs the recipe does not declare: {sorted(referenced - set(names))}"
-        )
+        raise ValueError(f"the derivation reads inputs the recipe does not declare: {sorted(referenced - set(names))}")
 
 
 def load_recipes() -> dict[str, AcquisitionRecipe]:
@@ -224,11 +222,7 @@ def required_profiles() -> dict[str, list[str]]:
     the cache alone: a profile with no bytes is normally just uninstalled — the catalog is larger
     than any one machine needs — while one a containerised suite resolves is a missing prerequisite.
     """
-    return {
-        recipe.profile_id: list(recipe.required_by)
-        for recipe in load_recipes().values()
-        if recipe.required_by
-    }
+    return {recipe.profile_id: list(recipe.required_by) for recipe in load_recipes().values() if recipe.required_by}
 
 
 def select_recipes(selection: str) -> list[AcquisitionRecipe]:
@@ -239,11 +233,7 @@ def select_recipes(selection: str) -> list[AcquisitionRecipe]:
         if name in recipes:
             selected[name] = recipes[name]
             continue
-        bundle = {
-            profile_id: recipe
-            for profile_id, recipe in recipes.items()
-            if name in recipe.bundles
-        }
+        bundle = {profile_id: recipe for profile_id, recipe in recipes.items() if name in recipe.bundles}
         if not bundle:
             raise RuntimeError(
                 f"no profile or bundle named {name}; "

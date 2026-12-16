@@ -120,9 +120,7 @@ class SyntheticPtsTable:
         if remainder or not 0 <= frame < len(self._frames) or not 0 <= slot < len(self._frames[frame]):
             raise SyntheticPtsMiss(f"no canvas was fed at synthetic {synthetic_pts_ns} ns, slot {slot}")
         if (frame, slot) in self._claimed:
-            raise SyntheticPtsMiss(
-                f"the read at synthetic {synthetic_pts_ns} ns, slot {slot} was already claimed"
-            )
+            raise SyntheticPtsMiss(f"the read at synthetic {synthetic_pts_ns} ns, slot {slot} was already claimed")
         self._claimed.add((frame, slot))
         return self._frames[frame][slot]
 

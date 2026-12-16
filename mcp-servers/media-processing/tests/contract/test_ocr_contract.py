@@ -8,23 +8,24 @@ arithmetic charges is measured as a difference, and one more of anything is refu
 
 import json
 import re
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from media_mcp.contracts.ocr import (
-    RunFrameOcrExecution,
     MAX_OCR_CHARACTERS,
     MAX_OCR_INSTANTS,
     MAX_OCR_REGIONS,
     MAX_REGIONS_PER_INSTANT,
     MAX_TEXT_CHARACTERS,
     OCR_READ_BYTE_BUDGET,
-    RunFrameOcrRequest,
-    RunFrameOcrResult,
     WORST_CHARACTER_BYTES,
     WORST_INSTANT_BYTES,
     WORST_REGION_BYTES,
+    RunFrameOcrExecution,
+    RunFrameOcrRequest,
+    RunFrameOcrResult,
 )
 from media_mcp.transcripts import MAX_TIME_NS
 
@@ -47,14 +48,14 @@ def _box() -> dict[str, float]:
     return {"x_min": 0.1, "y_min": 0.2, "x_max": 0.3, "y_max": 0.4}
 
 
-def _request_instant(pts_ns: int, regions: int = 1) -> dict[str, object]:
+def _request_instant(pts_ns: int, regions: int = 1) -> dict[str, Any]:
     return {
         "requested_pts_ns": pts_ns,
         "regions": [{"region_id": _region_id(index), "box": _box()} for index in range(regions)],
     }
 
 
-def _request(instants: list[dict[str, object]] | None = None, **options: object) -> dict[str, object]:
+def _request(instants: list[dict[str, Any]] | None = None, **options: object) -> dict[str, Any]:
     return {
         "workspace_id": "workspace-1",
         "idempotency_key": "attempt-1",
@@ -69,7 +70,7 @@ def _request(instants: list[dict[str, object]] | None = None, **options: object)
     }
 
 
-def _read(index: int, characters: int, character: str = LONG_CHARACTER) -> dict[str, object]:
+def _read(index: int, characters: int, character: str = LONG_CHARACTER) -> dict[str, Any]:
     return {
         "region_id": _region_id(index),
         "status": "read",
@@ -79,7 +80,7 @@ def _read(index: int, characters: int, character: str = LONG_CHARACTER) -> dict[
     }
 
 
-def _unread(index: int, status: str) -> dict[str, object]:
+def _unread(index: int, status: str) -> dict[str, Any]:
     return {
         "region_id": _region_id(index),
         "status": status,
@@ -89,7 +90,7 @@ def _unread(index: int, status: str) -> dict[str, object]:
     }
 
 
-def _instant(index: int, regions: list[dict[str, object]]) -> dict[str, object]:
+def _instant(index: int, regions: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "requested_pts_ns": LATEST_PTS_NS + index,
         "source_pts_ns": LATEST_PTS_NS + index,
@@ -97,7 +98,7 @@ def _instant(index: int, regions: list[dict[str, object]]) -> dict[str, object]:
     }
 
 
-def _result(instants: list[dict[str, object]], mode: str = "text") -> dict[str, object]:
+def _result(instants: list[dict[str, Any]], mode: str = "text") -> dict[str, Any]:
     return {
         "status": "ok",
         "operation_id": "operation-1",
@@ -142,7 +143,7 @@ def _result(instants: list[dict[str, object]], mode: str = "text") -> dict[str, 
     }
 
 
-def _serialized_bytes(payload: dict[str, object]) -> int:
+def _serialized_bytes(payload: dict[str, Any]) -> int:
     return len(RunFrameOcrResult.model_validate(payload).model_dump_json().encode("utf-8"))
 
 
@@ -150,7 +151,7 @@ def _maximal_instants(
     instants: int = MAX_OCR_INSTANTS,
     regions: int = MAX_OCR_REGIONS,
     characters: int = MAX_OCR_CHARACTERS,
-) -> list[dict[str, object]]:
+) -> list[dict[str, Any]]:
     """`instants` instants sharing `regions` read regions and `characters` characters as evenly as
     their bounds allow."""
     per_instant, extra_regions = divmod(regions, instants)
@@ -192,11 +193,8 @@ def test_the_per_item_costs_the_bound_was_derived_from_are_true() -> None:
     one = _serialized_bytes(_result([_instant(0, [_read(0, 1)])]))
     character = _serialized_bytes(_result([_instant(0, [_read(0, 2)])])) - one
     forms = {
-        "read": _serialized_bytes(_result([_instant(0, [_read(0, 1), _read(1, 1)])]))
-        - one
-        - character,
-        "no_text": _serialized_bytes(_result([_instant(0, [_read(0, 1), _unread(1, "no_text")])]))
-        - one,
+        "read": _serialized_bytes(_result([_instant(0, [_read(0, 1), _read(1, 1)])])) - one - character,
+        "no_text": _serialized_bytes(_result([_instant(0, [_read(0, 1), _unread(1, "no_text")])])) - one,
         "not_digits": _serialized_bytes(
             _result([_instant(0, [_read(0, 1, "7"), _unread(1, "not_digits")])], mode="digits")
         )
@@ -222,9 +220,7 @@ def test_one_more_region_than_the_bound_is_refused() -> None:
     # The request, per instant.
     RunFrameOcrRequest.model_validate(_request([_request_instant(0, MAX_REGIONS_PER_INSTANT)]))
     with pytest.raises(ValidationError, match=f"at most {MAX_REGIONS_PER_INSTANT} items"):
-        RunFrameOcrRequest.model_validate(
-            _request([_request_instant(0, MAX_REGIONS_PER_INSTANT + 1)])
-        )
+        RunFrameOcrRequest.model_validate(_request([_request_instant(0, MAX_REGIONS_PER_INSTANT + 1)]))
 
     # The request, across instants.
     per_instant = MAX_OCR_REGIONS // MAX_OCR_INSTANTS
@@ -246,16 +242,12 @@ def test_one_more_instant_than_the_bound_is_refused() -> None:
     instants = [_request_instant(index) for index in range(MAX_OCR_INSTANTS)]
     RunFrameOcrRequest.model_validate(_request(instants))
     with pytest.raises(ValidationError, match=f"at most {MAX_OCR_INSTANTS} items"):
-        RunFrameOcrRequest.model_validate(
-            _request([*instants, _request_instant(MAX_OCR_INSTANTS)])
-        )
+        RunFrameOcrRequest.model_validate(_request([*instants, _request_instant(MAX_OCR_INSTANTS)]))
 
     reads = [_instant(index, [_read(0, 1)]) for index in range(MAX_OCR_INSTANTS)]
     RunFrameOcrResult.model_validate(_result(reads))
     with pytest.raises(ValidationError, match=f"at most {MAX_OCR_INSTANTS} items"):
-        RunFrameOcrResult.model_validate(
-            _result([*reads, _instant(MAX_OCR_INSTANTS, [_read(0, 1)])])
-        )
+        RunFrameOcrResult.model_validate(_result([*reads, _instant(MAX_OCR_INSTANTS, [_read(0, 1)])]))
 
 
 def test_one_more_character_than_the_bound_is_refused() -> None:
@@ -271,9 +263,7 @@ def test_one_more_character_than_the_bound_is_refused() -> None:
 
     RunFrameOcrResult.model_validate(_result([_instant(0, [_read(0, MAX_TEXT_CHARACTERS)])]))
     with pytest.raises(ValidationError):
-        RunFrameOcrResult.model_validate(
-            _result([_instant(0, [_read(0, MAX_TEXT_CHARACTERS + 1)])])
-        )
+        RunFrameOcrResult.model_validate(_result([_instant(0, [_read(0, MAX_TEXT_CHARACTERS + 1)])]))
 
 
 @pytest.mark.parametrize(
@@ -293,9 +283,7 @@ def test_one_more_character_than_the_bound_is_refused() -> None:
         "control-character",
     ],
 )
-def test_a_value_longer_than_the_arithmetic_assumed_is_refused(
-    changes: dict[str, object], message: str
-) -> None:
+def test_a_value_longer_than_the_arithmetic_assumed_is_refused(changes: dict[str, Any], message: str) -> None:
     """The arithmetic assumed a longest serialization for each value; a longer one is refused.
 
     Matched on the refusal's own message, so a read refused for another reason cannot pass.
@@ -386,7 +374,7 @@ def test_a_region_with_no_area_is_refused(box: dict[str, float]) -> None:
         "no-text-carrying-text",
     ],
 )
-def test_a_region_read_says_one_thing(changes: dict[str, object]) -> None:
+def test_a_region_read_says_one_thing(changes: dict[str, Any]) -> None:
     """A read carries text, one confidence per character, and its weakest as the read's; nothing
     else carries any of them."""
     read = {**_read(0, 1), **changes}
@@ -445,9 +433,7 @@ def test_the_schema_names_its_refusals_and_stays_domain_neutral() -> None:
         assert not re.search(rf"\b{word}", text), word
     instants_text = json.dumps(request["$defs"]["RunFrameOcrOptions"]["properties"]["instants"])
     assert "FRAME_NOT_FOUND" in instants_text and "UNSUPPORTED_MEDIA" in instants_text
-    profile_text = json.dumps(
-        request["$defs"]["RunFrameOcrOptions"]["properties"]["recognition_profile_id"]
-    )
+    profile_text = json.dumps(request["$defs"]["RunFrameOcrOptions"]["properties"]["recognition_profile_id"])
     assert "ANALYSIS_PROFILE_UNSUPPORTED" in profile_text
     alphabet_text = json.dumps(result["$defs"]["OcrLineage"]["properties"]["alphabet_sha256"])
     assert "comparable" in alphabet_text
@@ -455,7 +441,7 @@ def test_the_schema_names_its_refusals_and_stays_domain_neutral() -> None:
 
 def test_the_deadline_default_is_the_most_a_caller_may_ask_for() -> None:
     """`docs/using/contract-semantics.md` freezes `default == le`, so a timeout can only be lowered."""
-    field = RunFrameOcrExecution.model_fields["timeout_seconds"]
+    field = RunFrameOcrExecution.model_fields["timeout_seconds"]  # pylint: disable=unsubscriptable-object  # pydantic's model_fields is a dict
     (maximum,) = [item.le for item in field.metadata if getattr(item, "le", None) is not None]
 
     assert field.default == maximum == 120

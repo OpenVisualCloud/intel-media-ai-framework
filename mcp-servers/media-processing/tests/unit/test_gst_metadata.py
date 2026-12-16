@@ -85,7 +85,7 @@ def test_unread_keys_do_not_couple_the_parser_to_one_element_set() -> None:
 
 
 def test_an_empty_object_list_is_a_result_and_an_empty_message_list_is_not() -> None:
-    """"Found nothing" and "the stage posted nothing" are different answers.
+    """ "Found nothing" and "the stage posted nothing" are different answers.
 
     `add-empty-results=true` exists so the first is reported. If the second were accepted as an empty
     tuple, a broken profile would read exactly like a clean frame with no detections.
@@ -100,27 +100,35 @@ def test_an_empty_object_list_is_a_result_and_an_empty_message_list_is_not() -> 
 @pytest.mark.parametrize(
     ("payload", "why"),
     [
-        ('{"objects": [{"detection": {"label": "v", "label_id": 2, "confidence": 0.9}}]}',
-         "no bounding box"),
-        ('{"objects": [{"detection": {"label": "v", "confidence": 0.9, '
-         '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
-         "no class id"),
-        ('{"objects": [{"detection": {"label": "v", "label_id": "2", "confidence": 0.9, '
-         '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
-         "a class id as a string"),
-        ('{"objects": [{"detection": {"label": "v", "label_id": 2, "confidence": 1.5, '
-         '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
-         "a confidence above one"),
-        ('{"objects": [{"detection": {"label": "v", "label_id": 2, "confidence": 0.9, '
-         '"bounding_box": {"x_min": 0.9, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
-         "an unordered box"),
-        ('{"objects": [{"detection": {"label_id": 2, "confidence": 0.9, '
-         '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
-         "no label"),
+        ('{"objects": [{"detection": {"label": "v", "label_id": 2, "confidence": 0.9}}]}', "no bounding box"),
+        (
+            '{"objects": [{"detection": {"label": "v", "confidence": 0.9, '
+            '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
+            "no class id",
+        ),
+        (
+            '{"objects": [{"detection": {"label": "v", "label_id": "2", "confidence": 0.9, '
+            '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
+            "a class id as a string",
+        ),
+        (
+            '{"objects": [{"detection": {"label": "v", "label_id": 2, "confidence": 1.5, '
+            '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
+            "a confidence above one",
+        ),
+        (
+            '{"objects": [{"detection": {"label": "v", "label_id": 2, "confidence": 0.9, '
+            '"bounding_box": {"x_min": 0.9, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
+            "an unordered box",
+        ),
+        (
+            '{"objects": [{"detection": {"label_id": 2, "confidence": 0.9, '
+            '"bounding_box": {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2}}}]}',
+            "no label",
+        ),
         ("not json at all", "not being JSON"),
     ],
-    ids=["no-box", "no-class-id", "string-class-id", "confidence-above-one", "unordered-box",
-         "no-label", "not-json"],
+    ids=["no-box", "no-class-id", "string-class-id", "confidence-above-one", "unordered-box", "no-label", "not-json"],
 )
 def test_a_payload_the_contract_cannot_describe_is_refused(payload: str, why: str) -> None:
     """Strict where it counts. Each of these would otherwise reach a caller as a plausible detection."""

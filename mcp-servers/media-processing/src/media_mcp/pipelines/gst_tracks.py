@@ -151,9 +151,7 @@ _DIAGNOSTICS = GraphDiagnostics(
 _AUTOMATIC_PREPROCESSING = "auto"
 
 
-def _configure_stage(
-    element: Any, stage: InferenceStage, threads: InferenceThreads, role: str
-) -> None:
+def _configure_stage(element: Any, stage: InferenceStage, threads: InferenceThreads, role: str) -> None:
     element.set_property("model", str(stage.network_path))
     # Passing nothing is the correct setup for a network whose post-processing is in its own
     # metadata: an explicit model-proc would suppress it.
@@ -213,12 +211,8 @@ class _TrackingOperation:
         self._buffer_data = buffer_data
         self._video_info = video_info
         # Pending exactly when `seek` asks for one: the same condition, so the two cannot disagree.
-        self._gate = AnalysisRateGate(
-            request.start_ns, request.end_ns, awaiting_seek=request.start_ns > 0
-        )
-        self._timestamps = DecodedTimestampGuard(
-            request.start_ns, request.end_ns, awaiting_seek=request.start_ns > 0
-        )
+        self._gate = AnalysisRateGate(request.start_ns, request.end_ns, awaiting_seek=request.start_ns > 0)
+        self._timestamps = DecodedTimestampGuard(request.start_ns, request.end_ns, awaiting_seek=request.start_ns > 0)
         self._gst: Any = None
         self._sink: Any = None
         self._motion = self._new_motion()
@@ -260,15 +254,11 @@ class _TrackingOperation:
         self._sink = elements["sink"]
         pad = elements["detect"].get_static_pad("sink")
         probe = thinning_probe(gst, self._gate)
-        lifecycle.track_probe(
-            pad, pad.add_probe(gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_FLUSH, probe)
-        )
+        lifecycle.track_probe(pad, pad.add_probe(gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_FLUSH, probe))
         # Ahead of the thinning, which would drop a frame that repeats a timestamp as too close.
-        track_timestamp_guard(
-            gst, elements["convert"].get_static_pad("sink"), lifecycle, self._timestamps
-        )
+        track_timestamp_guard(gst, elements["convert"].get_static_pad("sink"), lifecycle, self._timestamps)
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Snap to an access point before the range and decode forward, open-ended.
 
         The range start is what is asked for. The runner aims the seek a lead earlier, because one aimed
@@ -341,9 +331,7 @@ class _TrackingOperation:
         try:
             found = people(parse_frames(self._video_frame(buffer).messages()))
         except (KeyError, RuntimeError, TypeError, ValueError, ValidationError) as error:
-            raise TrackingError(
-                "MODEL_PROFILE_UNAVAILABLE", "The inference metadata could not be read."
-            ) from error
+            raise TrackingError("MODEL_PROFILE_UNAVAILABLE", "The inference metadata could not be read.") from error
         tracked = [p for p in found if p.box[3] >= self._request.min_box_height_px]
         colour_frame = len(self.frames) % self._request.colour_every == 0
         try:
@@ -366,9 +354,7 @@ class _TrackingOperation:
             strides=tuple(info.stride[:3]),
         )
 
-    def _detection(
-        self, person: PersonMetadata, planes: I420Planes, colour_frame: bool
-    ) -> FrameDetection:
+    def _detection(self, person: PersonMetadata, planes: I420Planes, colour_frame: bool) -> FrameDetection:
         colour = None
         if colour_frame and colour_candidate(person.box, person.keypoints, self.height):
             colour = torso_colour(planes, person.box, person.keypoints)
@@ -413,13 +399,9 @@ class GstTrackingAnalyzer:
         """The thread counts both inference elements this adapter builds are configured with."""
         return self._threads
 
-    async def analyze(
-        self, request: TrackingAnalysisRequest, timeout_seconds: float
-    ) -> TrackingAnalysis:
+    async def analyze(self, request: TrackingAnalysisRequest, timeout_seconds: float) -> TrackingAnalysis:
         interruptions: list[TrackingCancelled] = []
-        return await run_native(
-            self._analyze_sync, request, timeout_seconds, interruptions=interruptions
-        )
+        return await run_native(self._analyze_sync, request, timeout_seconds, interruptions=interruptions)
 
     def _analyze_sync(
         self,
@@ -428,13 +410,14 @@ class GstTrackingAnalyzer:
         interruptions: list[TrackingCancelled],
     ) -> TrackingAnalysis:
         initialize_gst()
+        # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
         import gi
 
         gi.require_version("Gst", "1.0")
         gi.require_version("GstApp", "1.0")
         gi.require_version("GstVideo", "1.0")
-        from gi.repository import Gst, GstVideo
         import gstgva
+        from gi.repository import Gst, GstVideo
         from gstgva.util import gst_buffer_data
 
         operation = _TrackingOperation(

@@ -7,15 +7,14 @@ import pytest
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.read import WorkspaceArtifactReader
 from media_mcp.artifacts.workspace import (
-    ArtifactPublication,
     PROVENANCE_DIRECTORY,
+    ArtifactPublication,
     WorkspaceArtifactStore,
 )
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.common import SourceIdentity
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.sources.workspace import SourcePolicyError
-
 
 FRAME_BYTES = b"\xff\xd8\xff-a-published-frame"
 FRAME_DIGEST = f"sha256:{sha256(FRAME_BYTES).hexdigest()}"
@@ -48,11 +47,7 @@ async def _publish_frame(store, context):
         staged.path.write_bytes(FRAME_BYTES)
         return await store.finalize_many(
             context,
-            (
-                ArtifactPublication(
-                    staged=staged, relative_path=RELATIVE_PATH, origin=origin
-                ),
-            ),
+            (ArtifactPublication(staged=staged, relative_path=RELATIVE_PATH, origin=origin),),
         )
 
 
@@ -64,9 +59,7 @@ async def test_a_published_artifact_reads_back_as_a_verified_reference(tmp_path)
     (stored,) = await _publish_frame(store, context)
     reader = WorkspaceArtifactReader()
 
-    async with reader.lease(
-        context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST
-    ) as resolved:
+    async with reader.lease(context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST) as resolved:
         snapshot_path = resolved.path
         assert snapshot_path != stored.path
         assert snapshot_path.read_bytes() == FRAME_BYTES
@@ -97,14 +90,12 @@ async def test_unknown_and_foreign_artifacts_are_indistinguishable(tmp_path) -> 
     failures = []
     for uri in (FRAME_URI, "workspace://artifacts/frames/never-published.jpg"):
         with pytest.raises(SourcePolicyError) as error:
-            async with reader.lease(
-                stranger, artifact_uri=uri, expected_sha256=FRAME_DIGEST
-            ):
+            async with reader.lease(stranger, artifact_uri=uri, expected_sha256=FRAME_DIGEST):
                 pass
         failures.append((error.value.code, str(error.value)))
         assert str(tmp_path) not in str(error.value)
 
-    foreign, unknown = failures
+    foreign, unknown = failures  # pylint: disable=unbalanced-tuple-unpacking  # one failure per uri above
     assert foreign == unknown
     assert foreign[0] == "SOURCE_UNAVAILABLE"
 
@@ -122,18 +113,14 @@ async def test_checksum_mismatch_is_refused_before_the_bytes_are_used(tmp_path) 
     reader = WorkspaceArtifactReader()
 
     with pytest.raises(SourcePolicyError) as error:
-        async with reader.lease(
-            context, artifact_uri=FRAME_URI, expected_sha256=f"sha256:{'0' * 64}"
-        ):
+        async with reader.lease(context, artifact_uri=FRAME_URI, expected_sha256=f"sha256:{'0' * 64}"):
             pass
     assert error.value.code == "SOURCE_CHECKSUM_MISMATCH"
 
     stored.path.chmod(0o600)
     stored.path.write_bytes(b"\xff\xd8\xff-tampered-after-publication")
     with pytest.raises(SourcePolicyError) as error:
-        async with reader.lease(
-            context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST
-        ):
+        async with reader.lease(context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST):
             pass
     assert error.value.code == "SOURCE_CHECKSUM_MISMATCH"
 
@@ -159,9 +146,7 @@ async def test_path_policy_matches_the_source_resolver_case_for_case(tmp_path) -
     ]
     for uri in rejected:
         with pytest.raises(SourcePolicyError) as error:
-            async with reader.lease(
-                context, artifact_uri=uri, expected_sha256=FRAME_DIGEST
-            ):
+            async with reader.lease(context, artifact_uri=uri, expected_sha256=FRAME_DIGEST):
                 pass
         assert error.value.code == "SOURCE_UNAVAILABLE", uri
         assert str(tmp_path) not in str(error.value)
@@ -178,21 +163,13 @@ async def test_an_artifact_without_a_provenance_record_is_unavailable(tmp_path) 
     context = _context(tmp_path / "workspace")
     store = WorkspaceArtifactStore()
     await _publish_frame(store, context)
-    record_path = (
-        context.workspace_root
-        / "artifacts"
-        / PROVENANCE_DIRECTORY
-        / "frames"
-        / "af_frame_0001.jpg.json"
-    )
+    record_path = context.workspace_root / "artifacts" / PROVENANCE_DIRECTORY / "frames" / "af_frame_0001.jpg.json"
     record_path.chmod(0o600)
     record_path.unlink()
     reader = WorkspaceArtifactReader()
 
     with pytest.raises(SourcePolicyError) as error:
-        async with reader.lease(
-            context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST
-        ):
+        async with reader.lease(context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST):
             pass
     assert error.value.code == "SOURCE_UNAVAILABLE"
 
@@ -209,9 +186,7 @@ async def test_the_read_is_bounded_and_holds_no_descriptor_across_cancellation(
     leased_path = None
 
     with anyio.CancelScope() as scope:
-        async with reader.lease(
-            context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST
-        ) as resolved:
+        async with reader.lease(context, artifact_uri=FRAME_URI, expected_sha256=FRAME_DIGEST) as resolved:
             leased_path = resolved.path
             assert leased_path.exists()
             scope.cancel()

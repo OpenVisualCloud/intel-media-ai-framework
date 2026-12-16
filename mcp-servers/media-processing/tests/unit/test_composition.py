@@ -84,12 +84,8 @@ def test_the_model_cache_root_alone_installs_every_profile_whose_bytes_are_prese
 
     installed = installed_profiles(cache_root)
 
-    assert [profile.profile_id for profile in installed.for_role("object_detection")] == [
-        DETECTION
-    ]
-    assert [profile.profile_id for profile in installed.for_role("text_detection")] == [
-        TEXT_DETECTION
-    ]
+    assert [profile.profile_id for profile in installed.for_role("object_detection")] == [DETECTION]
+    assert [profile.profile_id for profile in installed.for_role("text_detection")] == [TEXT_DETECTION]
     detection = detection_dependencies(installed)
     assert detection is not None
     assert set(detection.profiles) == {(DETECTION, 1)}
@@ -139,7 +135,7 @@ def test_cached_bytes_at_the_wrong_size_fail_at_startup_naming_the_profile(
 def test_one_cached_file_of_a_pair_fails_at_startup_naming_the_profile(tmp_path: Path) -> None:
     """A half-installed profile is the state a partial or interrupted acquisition leaves behind."""
     cache_root = _cache(tmp_path)
-    network, weights = _install(cache_root, TEXT_DETECTION)
+    network, weights = _install(cache_root, TEXT_DETECTION)  # pylint: disable=unbalanced-tuple-unpacking  # a profile's network and weights
     weights.unlink()
 
     with pytest.raises(ConfigurationError, match=TEXT_DETECTION):
@@ -150,7 +146,7 @@ def test_one_cached_file_of_a_pair_fails_at_startup_naming_the_profile(tmp_path:
 def test_a_cached_path_that_is_not_a_regular_file_fails_at_startup(tmp_path: Path) -> None:
     """Path policy applies at discovery too: a directory where a network belongs is not absent bytes."""
     cache_root = _cache(tmp_path)
-    network, _ = _install(cache_root, TEXT_DETECTION)
+    network, _ = _install(cache_root, TEXT_DETECTION)  # pylint: disable=unbalanced-tuple-unpacking  # a profile's network and weights
     network.unlink()
     network.mkdir()
 
@@ -219,9 +215,7 @@ def _operator_profile(tmp_path: Path, cache_root: Path) -> tuple[str, Path]:
     return profile_id, operator_root
 
 
-def test_an_operator_profile_is_announced_as_operator_supplied_and_unreviewed(
-    tmp_path: Path, capsys
-) -> None:
+def test_an_operator_profile_is_announced_as_operator_supplied_and_unreviewed(tmp_path: Path, capsys) -> None:
     """The operator's log says which installed profiles nobody in this repository reviewed."""
     cache_root = _cache(tmp_path)
     _install(cache_root, DETECTION)
@@ -232,10 +226,7 @@ def test_an_operator_profile_is_announced_as_operator_supplied_and_unreviewed(
 
     err = capsys.readouterr().err
     assert f"{DETECTION}@1 (object_detection)," in err
-    assert (
-        f"{profile_id}@1 (object_detection, operator-supplied, not reviewed by this repository)"
-        in err
-    )
+    assert f"{profile_id}@1 (object_detection, operator-supplied, not reviewed by this repository)" in err
     detection = detection_dependencies(installed)
     assert detection is not None
     assert set(detection.profiles) == {(DETECTION, 1), (profile_id, 1)}

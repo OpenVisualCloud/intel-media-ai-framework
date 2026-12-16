@@ -7,7 +7,8 @@ frames at 3.000 s and 3.033 s are never delivered; the manifest records both. Ea
 tool for something at 3 s and asserts the tool answered from the frame that is really there, so a seek
 that lands late fails here rather than as a timestamp no frame has.
 
-`run_frame_ocr`'s node is `tests/integration/test_run_frame_ocr.py::test_an_instant_in_a_b_frame_encode_is_answered_by_its_own_frame`,
+`run_frame_ocr`'s node is
+`tests/integration/test_run_frame_ocr.py::test_an_instant_in_a_b_frame_encode_is_answered_by_its_own_frame`,
 next to that tool's other real-recogniser nodes.
 """
 
@@ -16,11 +17,15 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
+from typing import Any
 
 import anyio
+import anyio.to_thread
 import pytest
 from mcp import Client
 
+from examples.cooccurrence.profile import CooccurrenceProfile
+from examples.cooccurrence.reducer import CooccurrenceRule
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.contracts.clip import ClipVideoResult
 from media_mcp.contracts.tracks import TrackObjectsRequest
@@ -56,9 +61,10 @@ SOURCE_END_NS = FIRST_PTS_NS + _VIDEO["duration_ns"]
 
 
 def _fixture_holds_the_hazard() -> None:
-    assert sha256(FIXTURE.read_bytes()).hexdigest() == json.loads(
-        FIXTURE.with_suffix(".json").read_text(encoding="utf-8")
-    )["sha256"]
+    assert (
+        sha256(FIXTURE.read_bytes()).hexdigest()
+        == json.loads(FIXTURE.with_suffix(".json").read_text(encoding="utf-8"))["sha256"]
+    )
     assert (AT_3_S, AFTER_3_S) == (3 * SECOND, 3_033_333_333)
     assert LATE_KEYFRAME_NS > AFTER_3_S, "the fixture no longer shows the hazard"
 
@@ -187,12 +193,11 @@ async def test_clip_video_copies_whole_groups_of_pictures_around_a_range_on_a_b_
     assert lifecycle == ["PLAYING", "NULL", "PLAYING", "NULL"]
 
 
-async def _cooccurrence_profile():
+async def _cooccurrence_profile() -> Any:
     """The example analysis profile, verified off the event loop: its own check runs one of its own."""
-    from examples.cooccurrence.profile import CooccurrenceProfile
-    from examples.cooccurrence.reducer import CooccurrenceRule
-
     rule = CooccurrenceRule.over("car", "person", min_confidence=0.3)
+    # Any: the profile is a frozen dataclass, which pyright reads as read-only against the `AnalysisProfile`
+    # port's writable attributes, and the callers both pass it to the port and `replace` it as a dataclass.
     return await anyio.to_thread.run_sync(CooccurrenceProfile.from_cache, MODEL_CACHE, rule)
 
 

@@ -23,10 +23,10 @@ Anything that is not a pydantic model is kept as it is.
 `docs/using/contract-semantics.md` owns the replay promise these bounds implement.
 """
 
+import zlib
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-import zlib
 from math import isfinite
 from time import monotonic
 from typing import Protocol
@@ -106,9 +106,7 @@ class IdempotencyRepository(Protocol):
 
     async def wait(self, reservation: IdempotencyReservation) -> object: ...
 
-    async def complete(
-        self, reservation: IdempotencyReservation, result: object
-    ) -> None: ...
+    async def complete(self, reservation: IdempotencyReservation, result: object) -> None: ...
 
     async def abandon(self, reservation: IdempotencyReservation) -> None: ...
 
@@ -151,16 +149,12 @@ class InMemoryIdempotencyRepository:
                     completed=Event(),
                 )
                 self._entries[scope] = entry
-                return IdempotencyReservation(
-                    scope, request_hash, operation_id, True, entry
-                )
+                return IdempotencyReservation(scope, request_hash, operation_id, True, entry)
             if entry.request_hash != request_hash:
                 raise IdempotencyConflict(entry.operation_id)
             if scope in self._terminal:
                 self._mark_used(scope, now)
-            return IdempotencyReservation(
-                scope, request_hash, entry.operation_id, False, entry
-            )
+            return IdempotencyReservation(scope, request_hash, entry.operation_id, False, entry)
 
     async def wait(self, reservation: IdempotencyReservation) -> object:
         await reservation.entry.completed.wait()
@@ -169,9 +163,7 @@ class InMemoryIdempotencyRepository:
             raise IdempotencyReservationAbandoned
         return result.restore() if isinstance(result, _Stored) else result
 
-    async def complete(
-        self, reservation: IdempotencyReservation, result: object
-    ) -> None:
+    async def complete(self, reservation: IdempotencyReservation, result: object) -> None:
         stored = _Stored.of(result)
         async with self._lock:
             reservation.entry.result = stored

@@ -59,14 +59,13 @@ def test_no_classification_argument_is_accepted():
 
 def test_the_result_reports_every_count_as_a_required_non_negative_integer():
     output = DELETE_CONTENT.output_schema
+    assert output is not None
     counts = output["properties"]["deleted"]
     names = {"assets", "moments", "artifacts", "observations", "detections", "events"}
 
     assert set(counts["properties"]) == names
     assert set(counts["required"]) == names
-    assert all(
-        prop["type"] == "integer" and prop["minimum"] == 0 for prop in counts["properties"].values()
-    )
+    assert all(prop["type"] == "integer" and prop["minimum"] == 0 for prop in counts["properties"].values())
     assert {"record_id", "content_id", "tenant", "deleted"} <= set(output["required"])
 
 
@@ -82,6 +81,7 @@ def test_the_result_reports_every_count_as_a_required_non_negative_integer():
     ],
 )
 def test_the_description_states_what_a_deletion_does(phrase):
+    assert DELETE_CONTENT.description is not None
     assert phrase in " ".join(DELETE_CONTENT.description.split())
 
 

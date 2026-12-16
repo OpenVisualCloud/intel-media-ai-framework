@@ -3,7 +3,6 @@
 Every case is synthetic and needs nothing but OpenCV.
 """
 
-
 import cv2
 import numpy as np
 import pytest
@@ -111,9 +110,7 @@ def test_an_odd_frame_size_rounds_its_chroma_planes_up() -> None:
 
 def test_a_buffer_shorter_than_its_planes_is_refused() -> None:
     with pytest.raises(ValueError, match="shorter"):
-        i420_planes(
-            np.zeros(10, np.uint8), 4, 4, offsets=(0, 16, 20), strides=(4, 2, 2)
-        )
+        i420_planes(np.zeros(10, np.uint8), 4, 4, offsets=(0, 16, 20), strides=(4, 2, 2))
 
 
 # ---------------------------------------------------------------------------------------- the torso
@@ -144,9 +141,7 @@ def test_without_a_usable_pose_the_torso_is_a_fixed_band_of_the_box(reason: str)
 
     polygon = torso_polygon(box, keypoints, WIDTH, HEIGHT)
 
-    expected = np.array(
-        [[115, 72], [145, 72], [145, 120], [115, 120]], np.int32
-    )
+    expected = np.array([[115, 72], [145, 72], [145, 120], [115, 120]], np.int32)
     np.testing.assert_array_equal(polygon, expected)
 
 
@@ -172,12 +167,8 @@ def test_a_uniform_kit_puts_its_whole_histogram_in_one_bin_with_no_spread() -> N
     assert sample is not None
     assert sample.histogram.shape == (COLOUR_HISTOGRAM_BINS,)
     # The bin the colour falls in once it has made the same I420 round trip the frame did.
-    seen = cv2.cvtColor(
-        cv2.cvtColor(_uniform(colour), cv2.COLOR_BGR2YUV_I420), cv2.COLOR_YUV2BGR_I420
-    )[120, 130]
-    hue, saturation, value = (
-        int(channel) for channel in cv2.cvtColor(seen.reshape(1, 1, 3), cv2.COLOR_BGR2HSV)[0, 0]
-    )
+    seen = cv2.cvtColor(cv2.cvtColor(_uniform(colour), cv2.COLOR_BGR2YUV_I420), cv2.COLOR_YUV2BGR_I420)[120, 130]
+    hue, saturation, value = (int(channel) for channel in cv2.cvtColor(seen.reshape(1, 1, 3), cv2.COLOR_BGR2HSV)[0, 0])
     expected_bin = (hue // 30) * 9 + (saturation * 3 // 256) * 3 + value * 3 // 256
     assert sample.histogram[expected_bin] == pytest.approx(1.0)
     assert sample.histogram.sum() == pytest.approx(1.0)

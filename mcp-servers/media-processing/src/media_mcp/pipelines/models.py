@@ -39,19 +39,18 @@ not installed, because the operator wrote the document to serve it. Nothing upst
 hashes and nobody here reviewed it — that is what `operator_supplied` declares.
 """
 
+import json
+import os
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib import resources
-import json
 from math import isfinite
-import os
 from pathlib import Path, PurePosixPath
-import re
 from typing import Annotated, Literal
 
 from anyio import to_thread
-
 from pydantic import Field, model_validator
 
 from media_mcp.assets.admission import ExternalAssetVerifier
@@ -335,8 +334,7 @@ class ModelProfile(ContractModel):
         roles = sorted(file_spec.role for file_spec in self.files)
         if roles not in (["network", "weights"], ["metadata", "network", "weights"]):
             raise ValueError(
-                "a profile records exactly one network file and one weights file, "
-                "and at most one metadata sidecar"
+                "a profile records exactly one network file and one weights file, and at most one metadata sidecar"
             )
         return self
 
@@ -376,9 +374,7 @@ class ModelProfile(ContractModel):
 
     @model_validator(mode="after")
     def _require_an_origin_for_a_content_hash_pin(self) -> "ModelProfile":
-        if self.pin == "content_hash" and any(
-            file_spec.url is None for file_spec in self.files
-        ):
+        if self.pin == "content_hash" and any(file_spec.url is None for file_spec in self.files):
             raise ValueError("a content_hash pin records the origin URL of every file")
         return self
 
@@ -420,19 +416,13 @@ class ModelProfileResolver:
         resolver._model_proc_root = model_proc_root
         return resolver
 
-    async def resolve(
-        self, profile_id: str, *, profile_version: int | None = None
-    ) -> ResolvedModelProfile:
+    async def resolve(self, profile_id: str, *, profile_version: int | None = None) -> ResolvedModelProfile:
         # Resolution reads and hashes files, so the worker must not be abandoned: cancellation
         # waits for it to finish rather than letting this coroutine return while the thread keeps
         # reading. `_verify_sha256` observes cancellation between chunks so that wait stays short.
-        return await to_thread.run_sync(
-            self._resolve_sync, profile_id, profile_version, abandon_on_cancel=False
-        )
+        return await to_thread.run_sync(self._resolve_sync, profile_id, profile_version, abandon_on_cancel=False)
 
-    def _resolve_sync(
-        self, profile_id: str, profile_version: int | None
-    ) -> ResolvedModelProfile:
+    def _resolve_sync(self, profile_id: str, profile_version: int | None) -> ResolvedModelProfile:
         try:
             profile = ModelProfile.model_validate_json(self._document_text())
         except (OSError, ValueError) as error:
@@ -450,10 +440,7 @@ class ModelProfileResolver:
             # is found by the inference element itself, so nothing here needs its path — and a file
             # nothing resolves is a file nothing would have hashed, while this one selects which
             # converter runs. Verifying it here keeps the ordering property total.
-            verified = {
-                role: self._verified_cache_file(file_spec)
-                for role, file_spec in files.items()
-            }
+            verified = {role: self._verified_cache_file(file_spec) for role, file_spec in files.items()}
             network_path = verified["network"]
             model_proc_path = self._verified_model_proc(profile.model_proc)
         except (KeyError, OSError, ValueError) as error:
@@ -546,9 +533,7 @@ class InstalledProfiles:
         for document, profile in committed:
             if not _cached_bytes_present(profile, cache_root):
                 continue
-            entries.append(
-                (profile, ModelProfileResolver(manifest_path=document, cache_root=cache_root))
-            )
+            entries.append((profile, ModelProfileResolver(manifest_path=document, cache_root=cache_root)))
         if operator_root is not None:
             pinned = common_compatibility([profile for _, profile in committed])
             entries.extend(_operator_entries(operator_root, cache_root, pinned))
@@ -557,9 +542,7 @@ class InstalledProfiles:
     def for_role(self, role: ProfileRole) -> list[ModelProfile]:
         return [profile for profile, _ in self._entries if profile.role == role]
 
-    def resolvers_for_role(
-        self, role: ProfileRole
-    ) -> Mapping[tuple[str, int], ModelProfileResolver]:
+    def resolvers_for_role(self, role: ProfileRole) -> Mapping[tuple[str, int], ModelProfileResolver]:
         return {
             (profile.profile_id, profile.profile_version): resolver
             for profile, resolver in self._entries
@@ -591,27 +574,19 @@ def _cached_bytes_present(profile: ModelProfile, cache_root: Path) -> bool:
     """
     present = [_cached_file_present(profile, file_spec, cache_root) for file_spec in profile.files]
     if any(present) and not all(present):
-        raise ModelProfileError(
-            f"The cached bytes of {profile.profile_id} are incomplete."
-        )
+        raise ModelProfileError(f"The cached bytes of {profile.profile_id} are incomplete.")
     return all(present)
 
 
-def _cached_file_present(
-    profile: ModelProfile, file_spec: ModelFileSpec, cache_root: Path
-) -> bool:
+def _cached_file_present(profile: ModelProfile, file_spec: ModelFileSpec, cache_root: Path) -> bool:
     try:
         path = contained_regular_file(cache_root, file_spec.path, kind="model")
     except FileNotFoundError:
         return False
     except (OSError, ValueError) as error:
-        raise ModelProfileError(
-            f"The cached bytes of {profile.profile_id} are not usable."
-        ) from error
+        raise ModelProfileError(f"The cached bytes of {profile.profile_id} are not usable.") from error
     if path.stat().st_size != file_spec.size_bytes:
-        raise ModelProfileError(
-            f"The cached bytes of {profile.profile_id} do not match its recorded size."
-        )
+        raise ModelProfileError(f"The cached bytes of {profile.profile_id} do not match its recorded size.")
     return True
 
 
@@ -658,9 +633,7 @@ def common_compatibility(profiles: Sequence[ModelProfile]) -> ModelCompatibility
             f"proposal against; commit one profile document under {profiles_directory()}"
         )
     if len(declared) != 1:
-        raise ModelProfileError(
-            "the committed profiles disagree about the pinned runtime; re-pin them together"
-        )
+        raise ModelProfileError("the committed profiles disagree about the pinned runtime; re-pin them together")
     return ModelCompatibility.model_validate_json(declared.pop())
 
 
@@ -698,9 +671,7 @@ def validated_operator_profile(
     return profile
 
 
-def _operator_identity_problem(
-    file_name: str, document: Mapping[str, object], profile: ModelProfile
-) -> str | None:
+def _operator_identity_problem(file_name: str, document: Mapping[str, object], profile: ModelProfile) -> str | None:
     if profile.pin != "operator_supplied":
         return f'records pin {profile.pin!r}; an operator document records "operator_supplied"'
     if _OPERATOR_ID.fullmatch(profile.profile_id) is None:
@@ -728,11 +699,7 @@ def _operator_identity_problem(
 
 def _labels_problem(profile: ModelProfile) -> str | None:
     """A detector must name what it detects, from its own metadata or from a model-proc."""
-    if (
-        profile.role == "object_detection"
-        and not profile.fingerprint.labels
-        and profile.model_proc is None
-    ):
+    if profile.role == "object_detection" and not profile.fingerprint.labels and profile.model_proc is None:
         return (
             "is an object detector with neither fingerprint labels nor a model-proc, so nothing "
             "would name what it detects"
@@ -743,9 +710,7 @@ def _labels_problem(profile: ModelProfile) -> str | None:
 def _sidecar_problem(profile: ModelProfile) -> str | None:
     """The sidecar the element reads by name, present where the network's model type needs it."""
     sidecars = [file_spec for file_spec in profile.files if file_spec.role == "metadata"]
-    misnamed = [
-        file_spec.path for file_spec in sidecars if PurePosixPath(file_spec.path).name != SIDECAR_NAME
-    ]
+    misnamed = [file_spec.path for file_spec in sidecars if PurePosixPath(file_spec.path).name != SIDECAR_NAME]
     if misnamed:
         return (
             f"records a metadata sidecar at {misnamed[0]}; the inference element reads only "
@@ -822,9 +787,7 @@ def _operator_documents(operator_root: Path) -> list[Path]:
                 if entry.name.endswith(_DOCUMENT_SUFFIX) and not entry.name.startswith(".")
             )
     except OSError as error:
-        raise OperatorProfileError(
-            f"the operator profile root {operator_root} cannot be listed: {error}"
-        ) from error
+        raise OperatorProfileError(f"the operator profile root {operator_root} cannot be listed: {error}") from error
     return [operator_root / name for name in names]
 
 
@@ -841,22 +804,15 @@ def _operator_document_text(operator_root: Path, file_name: str) -> str:
         ) from error
 
 
-def _require_operator_bytes(
-    document: Path, profile: ModelProfile, cache_root: Path, operator_root: Path
-) -> None:
+def _require_operator_bytes(document: Path, profile: ModelProfile, cache_root: Path, operator_root: Path) -> None:
     """Every recorded file present at its recorded size, and the model-proc present; else name them."""
-    problems = [
-        _operator_file_problem(cache_root, file_spec.path, file_spec.size_bytes)
-        for file_spec in profile.files
-    ]
+    problems = [_operator_file_problem(cache_root, file_spec.path, file_spec.size_bytes) for file_spec in profile.files]
     if profile.model_proc is not None:
         problems.append(_operator_file_problem(operator_root, profile.model_proc.path, None))
     problems.append(_unrecorded_sidecar_problem(profile, cache_root))
     named = [problem for problem in problems if problem is not None]
     if named:
-        raise OperatorProfileError(
-            f"the operator profile {document} cannot be installed: {'; '.join(named)}"
-        )
+        raise OperatorProfileError(f"the operator profile {document} cannot be installed: {'; '.join(named)}")
 
 
 def _unrecorded_sidecar_problem(profile: ModelProfile, cache_root: Path) -> str | None:

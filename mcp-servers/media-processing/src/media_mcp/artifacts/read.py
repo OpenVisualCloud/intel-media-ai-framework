@@ -17,11 +17,11 @@ through `WorkspaceSourceResolver` configured for the artifact root. This module 
 provenance read on top, so there is one descriptor walk in the repository rather than two.
 """
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-import re
 
 from anyio import to_thread
 
@@ -113,15 +113,11 @@ class WorkspaceArtifactReader:
         digest means an unvalidated caller — which is exactly when failing closed matters.
         """
         if not ARTIFACT_DIGEST.match(expected_sha256):
-            raise SourcePolicyError(
-                "SOURCE_UNAVAILABLE", "The requested source is unavailable."
-            )
+            raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.")
         return parse_workspace_uri(artifact_uri, ARTIFACT_ROOT)
 
     @staticmethod
-    def _read_record(
-        artifact_root: Path, relative_path: PurePosixPath, measured_sha256: str
-    ) -> ArtifactProvenance:
+    def _read_record(artifact_root: Path, relative_path: PurePosixPath, measured_sha256: str) -> ArtifactProvenance:
         """Load the record beside an artifact, and require it to describe these exact bytes.
 
         The record is ours, written read-only inside our own root, so the resolved-path containment
@@ -130,20 +126,12 @@ class WorkspaceArtifactReader:
         """
         record_relative = f"{PROVENANCE_DIRECTORY}/{relative_path.as_posix()}.json"
         try:
-            record_path = contained_regular_file(
-                artifact_root, record_relative, kind="artifact provenance"
-            )
-            provenance = ArtifactProvenance.model_validate_json(
-                record_path.read_text(encoding="utf-8")
-            )
+            record_path = contained_regular_file(artifact_root, record_relative, kind="artifact provenance")
+            provenance = ArtifactProvenance.model_validate_json(record_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as error:
             # A record that is absent, unreadable, or unparsable is the same answer as an artifact
             # that was never published: this workspace cannot say what these bytes are.
-            raise SourcePolicyError(
-                "SOURCE_UNAVAILABLE", "The requested source is unavailable."
-            ) from error
+            raise SourcePolicyError("SOURCE_UNAVAILABLE", "The requested source is unavailable.") from error
         if provenance.sha256 != f"sha256:{measured_sha256}":
-            raise SourcePolicyError(
-                "SOURCE_CHECKSUM_MISMATCH", "The source checksum does not match."
-            )
+            raise SourcePolicyError("SOURCE_CHECKSUM_MISMATCH", "The source checksum does not match.")
         return provenance

@@ -4,21 +4,20 @@ from pydantic import Field, model_validator
 
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.source import SourceRef
-
 
 #: What one analysed range may report, and — because every event may carry a thumbnail — how many
 #: artifacts one call may publish. Bounded for the reason `MAX_DETECTIONS_PER_FRAME` is: the
@@ -50,14 +49,10 @@ class DetectVideoEventsExecution(ContractModel):
 
 class DetectVideoEventsRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: DetectVideoEventsOptions
-    execution: DetectVideoEventsExecution = Field(
-        default_factory=DetectVideoEventsExecution
-    )
+    execution: DetectVideoEventsExecution = Field(default_factory=DetectVideoEventsExecution)
 
 
 class EventEvidence(ContractModel):
@@ -109,9 +104,7 @@ class DetectVideoEventsData(ContractModel):
     requested_source_range: SourceTimeRange
     actual_source_range: SourceTimeRange
     analysed_frame_count: int = Field(ge=0)
-    events: list[VideoEvent] = Field(
-        default_factory=list, max_length=MAX_EVENTS_PER_RESULT
-    )
+    events: list[VideoEvent] = Field(default_factory=list, max_length=MAX_EVENTS_PER_RESULT)
 
 
 class DetectVideoEventsMetrics(ExecutionMetrics):
@@ -124,9 +117,7 @@ class DetectVideoEventsResult(ResultContractModel):
     operation_id: OperationIdField
     source: ResultSourceField
     data: DetectVideoEventsData | None
-    artifacts: list[ArtifactRef] = Field(
-        default_factory=list, max_length=MAX_EVENTS_PER_RESULT
-    )
+    artifacts: list[ArtifactRef] = Field(default_factory=list, max_length=MAX_EVENTS_PER_RESULT)
     profile: AnalysisProfileLineage | None
     warnings: WarningsField
     execution: ExecutionField

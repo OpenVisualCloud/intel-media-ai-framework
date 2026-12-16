@@ -6,6 +6,8 @@ import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
+from media_mcp.contracts.artifact import ArtifactRef
+from media_mcp.contracts.constraints import WORKSPACE_ARTIFACT_URI_PATTERN
 from publication.registry import (
     PUBLISHED_CONTRACTS,
     SCHEMA_ROOT,
@@ -18,7 +20,6 @@ from publication.registry import (
     serialize_schema_document,
     write_shape_seals,
 )
-
 
 #: This server's own directory, for the sources this file reads out of it.
 SERVER_ROOT = Path(__file__).parents[2]
@@ -45,11 +46,7 @@ KERNEL_FAMILIES = {
 
 
 def _contracts_of(family: str) -> dict[str, PublishedContract]:
-    return {
-        contract.contract_id: contract
-        for contract in PUBLISHED_CONTRACTS
-        if contract.family == family
-    }
+    return {contract.contract_id: contract for contract in PUBLISHED_CONTRACTS if contract.family == family}
 
 
 def _examples_root(contract: PublishedContract) -> Path:
@@ -70,17 +67,13 @@ def test_checked_in_schemas_match_their_models() -> None:
 
 
 def test_published_schema_identifiers_are_unique_and_versioned() -> None:
-    identifiers = [
-        published_schema_document(contract)["$id"] for contract in PUBLISHED_CONTRACTS
-    ]
+    identifiers = [published_schema_document(contract)["$id"] for contract in PUBLISHED_CONTRACTS]
     assert len(identifiers) == len(set(identifiers))
     for contract in PUBLISHED_CONTRACTS:
         # A bare integer, since the family no longer names an audience that reviews it. A version
         # that is not one is a typo, and the `$id` it produces would not match its recorded seal.
         assert contract.version.isdigit(), contract.version
-        assert published_schema_path(contract).name.endswith(
-            f"@{contract.version}.schema.json"
-        )
+        assert published_schema_path(contract).name.endswith(f"@{contract.version}.schema.json")
 
 
 def _checked_in_shape_digests() -> tuple[dict[str, str], list[str]]:
@@ -161,24 +154,17 @@ def test_every_cross_boundary_lineage_model_is_published() -> None:
     Two were added and missed once already, because the provenance family pins an exact set and so
     nothing else notices a new one.
     """
-    published = {
-        name
-        for contract in PUBLISHED_CONTRACTS
-        for name in contract.models
-    }
+    published = {name for contract in PUBLISHED_CONTRACTS for name in contract.models}
     contracts_root = SERVER_ROOT / "src" / "media_mcp" / "contracts"
     declared = {
         match
         for path in contracts_root.glob("*.py")
-        for match in re.findall(
-            r"^class (\w*Lineage)\(", path.read_text(encoding="utf-8"), re.MULTILINE
-        )
+        for match in re.findall(r"^class (\w*Lineage)\(", path.read_text(encoding="utf-8"), re.MULTILINE)
     }
     assert declared, "no lineage models were parsed; the naming convention changed"
     unclassified = declared - published - PIPELINE_INTERNAL_LINEAGE
-    assert not unclassified, (
-        "lineage models neither published nor classified as pipeline-internal: "
-        + ", ".join(sorted(unclassified))
+    assert not unclassified, "lineage models neither published nor classified as pipeline-internal: " + ", ".join(
+        sorted(unclassified)
     )
     assert PIPELINE_INTERNAL_LINEAGE <= declared, (
         "PIPELINE_INTERNAL_LINEAGE names models that no longer exist: "
@@ -192,9 +178,7 @@ def test_published_schemas_forbid_unknown_fields() -> None:
         definitions = published_schema_document(contract)["$defs"]
         assert isinstance(definitions, dict)
         for name, definition in definitions.items():
-            if definition.get("type") == "object" and definition.get(
-                "additionalProperties"
-            ) is not False:
+            if definition.get("type") == "object" and definition.get("additionalProperties") is not False:
                 permissive.append(f"{contract.contract_id}.{name}")
     assert not permissive, "strictness lost: " + ", ".join(permissive)
 
@@ -214,9 +198,7 @@ def test_every_contract_publishes_valid_and_invalid_examples() -> None:
 # machine-checked answer to "what will a schema validator alone miss?". Adding to it is a
 # deliberate act; a new invalid example that is not schema-rejectable and not listed here fails.
 MODEL_ONLY_INVALID_EXAMPLES: dict[str, str] = {
-    "ArtifactTimeRange.end-not-after-start.json": (
-        "a cross-field comparison has no JSON Schema equivalent here"
-    ),
+    "ArtifactTimeRange.end-not-after-start.json": ("a cross-field comparison has no JSON Schema equivalent here"),
 }
 
 
@@ -246,9 +228,7 @@ def test_published_examples_validate_against_the_published_document() -> None:
             rejected = not validator.is_valid(payload)
             relative = path.relative_to(REPOSITORY_ROOT)
             if kind == "valid" and rejected:
-                reasons = "; ".join(
-                    error.message for error in validator.iter_errors(payload)
-                )
+                reasons = "; ".join(error.message for error in validator.iter_errors(payload))
                 errors.append(f"{relative} is valid but the document rejects it: {reasons}")
             if kind == "invalid" and rejected:
                 schema_rejected.add(path.name)
@@ -270,9 +250,6 @@ def test_the_uri_pattern_and_the_uri_validator_agree() -> None:
     what this catches is the harmful direction — a URI the *document* blesses and the validator then
     rejects, which would tell a schema-only reader a payload is fine when this server refuses it.
     """
-    from media_mcp.contracts.artifact import ArtifactRef
-    from media_mcp.contracts.constraints import WORKSPACE_ARTIFACT_URI_PATTERN
-
     candidates = (
         "workspace://artifacts/audio/quarter-01.wav",
         "workspace://artifacts/frames/frame-7.jpg",
@@ -305,9 +282,7 @@ def test_the_uri_pattern_and_the_uri_validator_agree() -> None:
         except ValidationError:
             model_accepts = False
         if pattern_accepts != model_accepts:
-            disagreements.append(
-                f"{candidate}: pattern={pattern_accepts} model={model_accepts}"
-            )
+            disagreements.append(f"{candidate}: pattern={pattern_accepts} model={model_accepts}")
     assert not disagreements, "; ".join(disagreements)
 
 
@@ -320,11 +295,7 @@ def test_the_uri_pattern_and_the_uri_validator_agree() -> None:
 # be restored with the first inference contract that publishes a status-bearing response.
 def test_the_model_only_exceptions_are_all_real() -> None:
     """A stale excuse is worse than none: it hides a constraint that has since become expressible."""
-    named = {
-        path.name
-        for contract in PUBLISHED_CONTRACTS
-        for path in _examples_root(contract).rglob("invalid/*.json")
-    }
+    named = {path.name for contract in PUBLISHED_CONTRACTS for path in _examples_root(contract).rglob("invalid/*.json")}
     unknown = sorted(set(MODEL_ONLY_INVALID_EXAMPLES) - named)
     assert not unknown, "MODEL_ONLY_INVALID_EXAMPLES names absent examples: " + ", ".join(unknown)
 
@@ -338,9 +309,8 @@ def test_the_model_only_exceptions_are_all_real() -> None:
             model_name = path.name.split(".", 1)[0]
             if not _document_validator(contract, model_name).is_valid(payload):
                 still_needed.append(path.name)
-    assert not still_needed, (
-        "these are rejected by the document and no longer need an exception: "
-        + ", ".join(still_needed)
+    assert not still_needed, "these are rejected by the document and no longer need an exception: " + ", ".join(
+        still_needed
     )
 
 

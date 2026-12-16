@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 from hashlib import sha256
 from pathlib import Path
 
@@ -51,13 +52,9 @@ class FakeVideoDiscoverer:
         self.calls = 0
         self.duration_ns = duration_ns
         self.container = container
-        self.video_streams = (
-            (_video_stream(),) if video_streams is None else video_streams
-        )
+        self.video_streams = (_video_stream(),) if video_streams is None else video_streams
 
-    async def discover(
-        self, source_path: Path, timeout_seconds: float
-    ) -> DiscoveredMedia:
+    async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
         self.calls += 1
         return DiscoveredMedia(
             container=self.container,
@@ -85,18 +82,14 @@ class FakeVideoChunker:
     async def chunk(self, plan: ChunkPlan) -> VideoChunking:
         self.calls += 1
         self.plans.append(plan)
-        groups_per_chunk = max(
-            1, plan.requested_chunk_duration_ns // ACCESS_POINT_INTERVAL_NS
-        )
+        groups_per_chunk = max(1, plan.requested_chunk_duration_ns // ACCESS_POINT_INTERVAL_NS)
         step_ns = groups_per_chunk * ACCESS_POINT_INTERVAL_NS
         chunks = []
         start_ns = 0
         while start_ns < VIDEO_EXTENT_NS:
             end_ns = min(start_ns + step_ns, VIDEO_EXTENT_NS)
             index = len(chunks)
-            plan.output_paths[index].write_bytes(
-                b"\x00\x00\x00\x18ftypisom" + f"controlled-chunk-{index}".encode()
-            )
+            plan.output_paths[index].write_bytes(b"\x00\x00\x00\x18ftypisom" + f"controlled-chunk-{index}".encode())
             chunks.append(
                 ObservedChunk(
                     output_index=index,
@@ -181,9 +174,7 @@ async def test_chunk_video_service_and_mcp_results_match(tmp_path) -> None:
     )
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "chunk_video", _request(context, digest, idempotency_key="mcp-call")
-        )
+        response = await client.call_tool("chunk_video", _request(context, digest, idempotency_key="mcp-call"))
 
     through_mcp = ChunkVideoResult.model_validate(response.structured_content)
     assert response.result_type == "complete"
@@ -214,9 +205,7 @@ async def test_a_requested_duration_is_a_maximum_and_the_chunks_may_be_shorter(
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         response = await client.call_tool(
             "chunk_video",
-            _request(
-                context, digest, options={"target_chunk_duration_ns": 1_900_000_000}
-            ),
+            _request(context, digest, options={"target_chunk_duration_ns": 1_900_000_000}),
         )
 
     result = ChunkVideoResult.model_validate(response.structured_content)
@@ -242,9 +231,7 @@ async def test_every_chunk_of_one_run_gets_its_own_identity_and_uri(tmp_path) ->
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         response = await client.call_tool(
             "chunk_video",
-            _request(
-                context, digest, options={"target_chunk_duration_ns": 1_000_000_000}
-            ),
+            _request(context, digest, options={"target_chunk_duration_ns": 1_000_000_000}),
         )
 
     result = ChunkVideoResult.model_validate(response.structured_content)
@@ -320,15 +307,11 @@ async def test_chunk_video_stages_a_path_for_every_chunk_it_could_publish(
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         await client.call_tool(
             "chunk_video",
-            _request(
-                context, digest, options={"target_chunk_duration_ns": 1_000_000_000}
-            ),
+            _request(context, digest, options={"target_chunk_duration_ns": 1_000_000_000}),
         )
 
     assert len(chunker.plans[0].output_paths) == MAX_CHUNKS_PER_REQUEST
-    assert all(
-        path.parent.name == ".staging" for path in chunker.plans[0].output_paths
-    )
+    assert all(path.parent.name == ".staging" for path in chunker.plans[0].output_paths)
     assert len(set(chunker.plans[0].output_paths)) == MAX_CHUNKS_PER_REQUEST
 
 
@@ -349,9 +332,7 @@ async def test_chunk_video_refuses_a_duration_that_would_overflow_one_response(
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         response = await client.call_tool(
             "chunk_video",
-            _request(
-                context, digest, options={"target_chunk_duration_ns": 1_000_000_000}
-            ),
+            _request(context, digest, options={"target_chunk_duration_ns": 1_000_000_000}),
         )
 
     result = ChunkVideoResult.model_validate(response.structured_content)
@@ -494,14 +475,13 @@ async def test_chunk_video_schema_defaults_the_duration_and_marks_artifact_write
     assert tool.annotations.open_world_hint is False
     # Tool selection happens from the description alone, so the two facts a caller would otherwise
     # meet as a surprise belong there: no audio track, and the duration is a maximum.
+    assert tool.description is not None
     assert "video-only" in tool.description
     assert "extract_audio" in tool.description
     assert "maximum" in tool.description
     # The response ceiling is what refuses an otherwise ordinary request, so it has to be advertised
     # rather than discovered through a failure.
-    duration = tool.input_schema["$defs"]["ChunkVideoOptions"]["properties"][
-        "target_chunk_duration_ns"
-    ]
+    duration = tool.input_schema["$defs"]["ChunkVideoOptions"]["properties"]["target_chunk_duration_ns"]
     assert "128" in duration["description"]
 
 
@@ -511,9 +491,7 @@ async def test_chunk_video_reports_monotonic_request_progress(tmp_path) -> None:
     server = _server(context, FakeVideoDiscoverer(), FakeVideoChunker())
     updates: list[tuple[float, float | None, str | None]] = []
 
-    async def record_progress(
-        progress: float, total: float | None, message: str | None
-    ) -> None:
+    async def record_progress(progress: float, total: float | None, message: str | None) -> None:
         updates.append((progress, total, message))
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
@@ -570,9 +548,7 @@ async def test_chunk_video_publishes_one_artifact_per_measured_chunk(tmp_path) -
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         response = await client.call_tool(
             "chunk_video",
-            _request(
-                context, digest, options={"target_chunk_duration_ns": 10_000_000_000}
-            ),
+            _request(context, digest, options={"target_chunk_duration_ns": 10_000_000_000}),
         )
 
     result = ChunkVideoResult.model_validate(response.structured_content)

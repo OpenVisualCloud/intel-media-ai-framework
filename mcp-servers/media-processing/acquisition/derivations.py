@@ -8,13 +8,12 @@ the profile decided, and read from the recipe for the one value only it can deci
 profile runs at. None may be a module constant: a value invented here is a value the runtime then obeys.
 """
 
-from pathlib import Path
 import re
-
-from media_mcp.pipelines.models import ModelProfile
+from pathlib import Path
 
 from acquisition.candidates import CandidateFile, measured_file, required_draft
 from acquisition.recipes import AcquisitionRecipe
+from media_mcp.pipelines.models import ModelProfile
 
 #: The one name DL Streamer accepts for the sidecar: it derives the path by replacing the network
 #: file's own name with this one, so it is a fixed name in the network's directory rather than
@@ -45,9 +44,7 @@ def exported_image_size(produced: Path) -> tuple[int, int]:
         )
     dimensions = _image_size_list(sidecar.read_text(encoding="utf-8"))
     if len(dimensions) != 2:
-        raise RuntimeError(
-            f"{sidecar} records no two-dimensional {_EXPORT_IMAGE_SIZE_KEY}: {dimensions}"
-        )
+        raise RuntimeError(f"{sidecar} records no two-dimensional {_EXPORT_IMAGE_SIZE_KEY}: {dimensions}")
     height, width = dimensions
     return height, width
 
@@ -159,9 +156,7 @@ def derived_files(
         return ()
     destination = build_root / "derived" / recipe.profile_id / METADATA_SIDECAR_NAME
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(
-        _derived_sidecar(recipe, _model_family(recipe, committed), produced), encoding="utf-8"
-    )
+    destination.write_text(_derived_sidecar(recipe, _model_family(recipe, committed), produced), encoding="utf-8")
     return (measured_file("metadata", destination, recipe, committed),)
 
 
@@ -170,9 +165,7 @@ def _derived_sidecar(recipe: AcquisitionRecipe, model_family: str, produced: Pat
     if recipe.derives == "yolo26_pose_metadata":
         if recipe.image_size is None:
             raise RuntimeError(f"{recipe.profile_id}: {recipe.derives} needs a declared image_size")
-        return yolo26_pose_metadata(
-            model_family, (recipe.image_size.height, recipe.image_size.width)
-        )
+        return yolo26_pose_metadata(model_family, (recipe.image_size.height, recipe.image_size.width))
     return yolo26_detect_metadata(model_family, exported_image_size(produced))
 
 

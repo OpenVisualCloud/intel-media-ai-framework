@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """Teardown claims about `detect_objects`' still-image graph, against real media.
 
 The graph is new in one way that matters here: it opens **no container**, so it is the first in this
@@ -11,6 +12,13 @@ having nowhere to put one. What is asserted below is the adapter's own release, 
 controller cannot author — the live state of every pipeline object still in the process.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
+
 import gc
 from pathlib import Path, PurePosixPath
 from shutil import copyfile
@@ -18,9 +26,10 @@ from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
-from media_mcp.artifacts.read import WorkspaceArtifactReader
 from media_mcp.artifacts.provenance import ArtifactOrigin
+from media_mcp.artifacts.read import WorkspaceArtifactReader
 from media_mcp.artifacts.workspace import ArtifactPublication, WorkspaceArtifactStore
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.common import SourceIdentity
@@ -54,11 +63,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick
-        for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 class StartupGateClock:
@@ -160,9 +165,7 @@ def _service(context, detector) -> DetectObjectsService:
         execution_context=context,
         artifact_reader=WorkspaceArtifactReader(),
         detection_profiles={
-            (PROFILE_ID, 1): ModelProfileResolver(
-                manifest_path=MODEL_MANIFEST, cache_root=MODEL_CACHE
-            )
+            (PROFILE_ID, 1): ModelProfileResolver(manifest_path=MODEL_MANIFEST, cache_root=MODEL_CACHE)
         },
         detector=detector,
         artifact_store=WorkspaceArtifactStore(),
@@ -232,7 +235,7 @@ async def test_cancelling_during_startup_releases_the_still_image_pipeline(tmp_p
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(run)
         await scope_ready.wait()
-        await anyio.to_thread.run_sync(entered_startup.wait, 30)
+        await to_thread.run_sync(entered_startup.wait, 30)
         assert entered_startup.is_set(), "the adapter never reached its startup wait"
         assert cancel_scope is not None
         cancel_scope.cancel()

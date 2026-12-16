@@ -18,9 +18,7 @@ from media_mcp.pipelines.operation import OperationFailure
 
 def test_a_profile_failure_translates_to_a_typed_inference_result() -> None:
     """The regression guard: the translator needs a code *and* a retryability from what it is given."""
-    failure = OperationFailure.inference_stage(
-        ModelProfileError("The model profile is unavailable.")
-    )
+    failure = OperationFailure.inference_stage(ModelProfileError("The model profile is unavailable."))
 
     assert failure.status == "error"
     error = failure.structured_error
@@ -63,4 +61,6 @@ def test_an_error_missing_its_retryability_is_a_programming_error_not_a_silent_d
         code = "MODEL_PROFILE_UNAVAILABLE"
 
     with pytest.raises(AttributeError):
-        OperationFailure.inference_stage(IncompleteFailure("no retryability declared"))
+        OperationFailure.inference_stage(
+            IncompleteFailure("no retryability declared")  # pyright: ignore[reportArgumentType]  # deliberately incomplete
+        )

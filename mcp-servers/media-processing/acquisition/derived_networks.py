@@ -20,8 +20,8 @@ commits the hashes. That is why such a profile records `pin: upstream_revision` 
 `content_hash`.
 """
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from acquisition.catalog import pinned_compatibility
@@ -97,9 +97,7 @@ def derive_candidate(recipe: AcquisitionRecipe, build_root: Path) -> Path:
     if output.exists():
         shutil.rmtree(output)
     output.mkdir(parents=True)
-    with TemporaryDirectory(
-        prefix=f".{recipe.profile_id}.", suffix=".inputs", dir=build_root.resolve()
-    ) as staging:
+    with TemporaryDirectory(prefix=f".{recipe.profile_id}.", suffix=".inputs", dir=build_root.resolve()) as staging:
         inputs = Path(staging)
         for spec in recipe.inputs:
             download_verified(
@@ -116,9 +114,7 @@ def derive_candidate(recipe: AcquisitionRecipe, build_root: Path) -> Path:
 
 
 def _run_derivation(recipe: AcquisitionRecipe, inputs: Path, output: Path) -> None:
-    command = docker_derive_command(
-        recipe, inputs, output, pinned_compatibility().image, identity=container_identity()
-    )
+    command = docker_derive_command(recipe, inputs, output, pinned_compatibility().image, identity=container_identity())
     print(f"deriving {recipe.profile_id}: {' '.join(command)}")
     completed = run_in_named_container(
         command,

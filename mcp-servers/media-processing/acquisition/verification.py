@@ -7,6 +7,9 @@ rule requires, and it is the last host step before the containerised suites run.
 from pathlib import Path
 from typing import get_args
 
+from acquisition.catalog import committed_profile, committed_profiles
+from acquisition.installation import cached_size_disagrees, remove_and_reimport
+from acquisition.recipes import required_profiles
 from media_mcp.assets.admission import (
     AdmittedAssetSpec,
     AssetAdmissionError,
@@ -15,10 +18,6 @@ from media_mcp.assets.admission import (
 from media_mcp.paths import contained_regular_file, sha256_path
 from media_mcp.pipelines import models as profile_contract
 from media_mcp.pipelines.models import InstalledProfiles, ModelProfile, ProfileRole
-
-from acquisition.catalog import committed_profile, committed_profiles
-from acquisition.installation import cached_size_disagrees, remove_and_reimport
-from acquisition.recipes import required_profiles
 
 
 def sha256_file(path: Path) -> str:
@@ -62,9 +61,7 @@ def verify_installed(cache_root: Path) -> None:
         if profile_id not in present:
             raise RuntimeError(_missing_prerequisite(profile_id, suites, cache_root))
     if not present:
-        raise RuntimeError(
-            f"no committed profile is installed in {cache_root}; run `make prepare-models`"
-        )
+        raise RuntimeError(f"no committed profile is installed in {cache_root}; run `make prepare-models`")
     for profile in committed_profiles():
         if profile.profile_id not in present:
             print(f"not installed {profile.profile_id}")
@@ -138,8 +135,6 @@ def _missing_prerequisite(profile_id: str, suites: list[str], cache_root: Path) 
 def _verify_model_proc(profile: ModelProfile) -> None:
     if profile.model_proc is None:
         return
-    vendored = contained_regular_file(
-        profile_contract.profiles_directory(), profile.model_proc.path, kind="model"
-    )
+    vendored = contained_regular_file(profile_contract.profiles_directory(), profile.model_proc.path, kind="model")
     if sha256_file(vendored) != profile.model_proc.sha256:
         raise RuntimeError(f"{profile.profile_id}: checksum verification failed for {vendored}")

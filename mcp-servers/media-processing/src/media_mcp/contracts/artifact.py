@@ -1,5 +1,5 @@
-from typing import Literal, Self
 from pathlib import PurePosixPath
+from typing import Literal, Self
 from urllib.parse import unquote, urlsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -69,12 +69,8 @@ class ArtifactRef(ContractModel):
             "directory you mounted. No host filesystem path is ever disclosed."
         ),
     )
-    media_type: str = Field(
-        description="The IANA media type of the bytes, such as audio/wav, image/jpeg or video/mp4."
-    )
-    size_bytes: int = Field(
-        gt=0, description="How many bytes the file holds, for a caller budgeting a read."
-    )
+    media_type: str = Field(description="The IANA media type of the bytes, such as audio/wav, image/jpeg or video/mp4.")
+    size_bytes: int = Field(gt=0, description="How many bytes the file holds, for a caller budgeting a read.")
     sha256: str = Field(
         pattern=r"^sha256:[0-9a-f]{64}$",
         description=(
@@ -116,7 +112,7 @@ class ArtifactRef(ContractModel):
         parsed = urlsplit(value)
         decoded_path = unquote(parsed.path)
         relative_path = PurePosixPath(decoded_path.removeprefix("/"))
-        if (
+        if (  # pylint: disable=too-many-boolean-expressions  # one clause per rule a workspace URI must meet
             parsed.scheme != "workspace"
             or parsed.netloc != "artifacts"
             or parsed.query

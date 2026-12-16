@@ -20,11 +20,11 @@ import pytest
 
 from media_mcp.pipelines.chunk import ChunkPlan, VideoChunkingError
 from media_mcp.pipelines.gst_chunk import (
+    _CHUNK_GRAPH,
     CHUNK_ELEMENTS,
     MUXER_FACTORY,
     ChunkLedger,
     _ChunkWriter,
-    _CHUNK_GRAPH,
 )
 from media_mcp.pipelines.gst_support import AccessUnit
 
@@ -455,15 +455,9 @@ def test_each_fragment_is_written_to_its_own_staged_path() -> None:
     writer = _writer(output_count=3)
     writer._gst = _FakeGst()
 
-    first = writer._open_fragment(
-        object(), 0, _FakeSample(_FakeBuffer(0, access_point=True))
-    )
-    second = writer._open_fragment(
-        object(), 1, _FakeSample(_FakeBuffer(SECOND, access_point=True))
-    )
-    beyond = writer._open_fragment(
-        object(), 3, _FakeSample(_FakeBuffer(3 * SECOND, access_point=True))
-    )
+    first = writer._open_fragment(object(), 0, _FakeSample(_FakeBuffer(0, access_point=True)))
+    second = writer._open_fragment(object(), 1, _FakeSample(_FakeBuffer(SECOND, access_point=True)))
+    beyond = writer._open_fragment(object(), 3, _FakeSample(_FakeBuffer(3 * SECOND, access_point=True)))
 
     assert first == "chunk-0.partial"
     assert second == "chunk-1.partial"

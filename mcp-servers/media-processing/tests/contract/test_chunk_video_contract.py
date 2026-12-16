@@ -1,12 +1,12 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+from typing import cast
+
 import pytest
 from pydantic import ValidationError
 
 from media_mcp.contracts.chunk import ChunkVideoRequest, ChunkVideoResult
 
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 SECOND = 1_000_000_000
 
 
@@ -41,12 +41,14 @@ def _chunk_result_payload(
     **data_overrides: object,
 ) -> dict[str, object]:
     published = _chunks() if chunks is None else chunks
+    first_range = cast(dict[str, int], published[0]["source_range"])
+    last_range = cast(dict[str, int], published[-1]["source_range"])
     data = {
         "requested_chunk_duration_ns": SECOND,
         "requested_source_range": {"start_ns": 0, "end_ns": 2_021_333_333},
         "actual_source_range": {
-            "start_ns": published[0]["source_range"]["start_ns"],
-            "end_ns": published[-1]["source_range"]["end_ns"],
+            "start_ns": first_range["start_ns"],
+            "end_ns": last_range["end_ns"],
         },
         "chunk_count": len(published),
         "final_chunk_is_short": False,
@@ -62,16 +64,12 @@ def _chunk_result_payload(
             "size_bytes": 161_517,
         },
         "data": data if has_data else None,
-        "artifacts": (
-            [chunk["artifact"] for chunk in published] if has_data else []
-        ),
+        "artifacts": ([chunk["artifact"] for chunk in published] if has_data else []),
         "warnings": [],
         "execution": {
             "tool_contract": "chunk_video@0.1.0",
             "pipeline": "gstreamer-video-chunk",
-            "configuration": (
-                "h264-remux-video-only-mp4-access-point-chunks-finite-video-poc-v1"
-            ),
+            "configuration": ("h264-remux-video-only-mp4-access-point-chunks-finite-video-poc-v1"),
             "reproducibility": "deterministic",
         },
         "pipeline": {
@@ -113,9 +111,7 @@ def test_chunk_manifest_maps_actual_to_source_time() -> None:
     requested chunk duration stays beside the measured boundaries rather than replacing them.
     """
 
-    result = ChunkVideoResult.model_validate(
-        _chunk_result_payload(status="ok", has_data=True, has_error=False)
-    )
+    result = ChunkVideoResult.model_validate(_chunk_result_payload(status="ok", has_data=True, has_error=False))
 
     assert result.data is not None
     assert result.data.container == "video/mp4"
@@ -222,9 +218,7 @@ def test_a_short_final_chunk_must_be_declared_from_its_measured_length() -> None
 def test_chunk_indexes_and_count_must_agree_with_the_published_set() -> None:
     with pytest.raises(ValidationError):
         ChunkVideoResult.model_validate(
-            _chunk_result_payload(
-                status="ok", has_data=True, has_error=False, chunk_count=3
-            )
+            _chunk_result_payload(status="ok", has_data=True, has_error=False, chunk_count=3)
         )
 
     with pytest.raises(ValidationError):
@@ -247,9 +241,7 @@ def test_chunk_indexes_and_count_must_agree_with_the_published_set() -> None:
         pytest.param("error", False, True, id="error"),
     ],
 )
-def test_chunk_result_accepts_consistent_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
+def test_chunk_result_accepts_consistent_status_states(status: str, has_data: bool, has_error: bool) -> None:
     result = ChunkVideoResult.model_validate(
         _chunk_result_payload(status=status, has_data=has_data, has_error=has_error)
     )
@@ -267,13 +259,9 @@ def test_chunk_result_accepts_consistent_status_states(
         pytest.param("error", True, False, id="error-with-only-data"),
     ],
 )
-def test_chunk_result_rejects_contradictory_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
+def test_chunk_result_rejects_contradictory_status_states(status: str, has_data: bool, has_error: bool) -> None:
     with pytest.raises(ValidationError):
-        ChunkVideoResult.model_validate(
-            _chunk_result_payload(status=status, has_data=has_data, has_error=has_error)
-        )
+        ChunkVideoResult.model_validate(_chunk_result_payload(status=status, has_data=has_data, has_error=has_error))
 
 
 def test_chunk_result_json_schema_preserves_strict_public_fields() -> None:

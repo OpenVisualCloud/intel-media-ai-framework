@@ -5,6 +5,9 @@ the pumping thread refuse the run with it. Its media boundary is proved by
 `tests/integration/test_timestamp_discontinuity.py`; these cases prove the decision.
 """
 
+from collections.abc import Callable
+from typing import Any
+
 from media_mcp.pipelines.gst_support import (
     TIMESTAMP_DISCONTINUITY,
     DecodedTimestampGuard,
@@ -132,9 +135,9 @@ class _Info:
 
 class _Pad:
     def __init__(self) -> None:
-        self.probes: list[tuple[int, object]] = []
+        self.probes: list[tuple[int, Callable[[Any, Any], Any]]] = []
 
-    def add_probe(self, mask: int, callback) -> int:
+    def add_probe(self, mask: int, callback: Callable[[Any, Any], Any]) -> int:
         self.probes.append((mask, callback))
         return len(self.probes)
 
@@ -156,7 +159,7 @@ def test_the_probe_is_registered_passes_every_frame_and_forgets_the_pre_roll_at_
     pad, lifecycle = _Pad(), _Lifecycle()
     guard = DecodedTimestampGuard(0, SECOND)
     track_timestamp_guard(_Gst, pad, lifecycle, guard)
-    [(mask, probe)] = pad.probes
+    [(mask, probe)] = pad.probes  # pylint: disable=unbalanced-tuple-unpacking  # the guard adds exactly one probe
 
     assert mask == _Gst.PadProbeType.BUFFER | _Gst.PadProbeType.EVENT_FLUSH
     assert lifecycle.tracked == [(pad, 1)]
@@ -176,7 +179,7 @@ def test_the_probe_is_registered_passes_every_frame_and_forgets_the_pre_roll_at_
 def test_the_probe_ends_a_pending_seek_when_its_flush_arrives() -> None:
     pad, guard = _Pad(), DecodedTimestampGuard(0, SECOND, awaiting_seek=True)
     track_timestamp_guard(_Gst, pad, _Lifecycle(), guard)
-    [(_, probe)] = pad.probes
+    [(_, probe)] = pad.probes  # pylint: disable=unbalanced-tuple-unpacking  # the guard adds exactly one probe
 
     probe(None, _Info(pts=100_000_000))
     probe(None, _Info(pts=100_000_000))

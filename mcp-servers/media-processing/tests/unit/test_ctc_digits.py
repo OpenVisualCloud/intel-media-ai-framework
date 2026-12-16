@@ -6,6 +6,10 @@ fewer and `paddle_ocr_ctc` drops a single character, so
 over the alphabet's columns, column 0 the CTC blank, as PaddleOCR recognisers emit them.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import hashlib
 
 import numpy as np
@@ -67,7 +71,7 @@ def test_a_letter_is_not_read_as_the_digit_that_came_second() -> None:
 
 
 def test_a_number_beside_other_text_is_not_reported_as_its_digits() -> None:
-    """"1:4" is not "14": once a step is not a digit, no part of the read is."""
+    """ "1:4" is not "14": once a step is not a digit, no part of the read is."""
     tensor = _steps(ALPHABET, [("1", 0.9), (":", 0.9), ("4", 0.9)])
     assert ctc_decode(tensor, ALPHABET, mode="digits").status == "not_digits"
     assert ctc_decode(tensor, ALPHABET, mode="text").text == "1:4"
@@ -82,9 +86,7 @@ def test_a_number_beside_other_text_is_not_reported_as_its_digits() -> None:
     ],
     ids=["a-run-is-one-character", "a-blank-separates-repeats", "two-digits"],
 )
-def test_runs_collapse_and_the_blank_separates_repeats(
-    path: list[tuple[str, float]], expected: str
-) -> None:
+def test_runs_collapse_and_the_blank_separates_repeats(path: list[tuple[str, float]], expected: str) -> None:
     assert ctc_decode(_steps(ALPHABET, path), ALPHABET, mode="digits").text == expected
 
 
@@ -129,9 +131,7 @@ def test_every_column_spelling_a_digit_counts_towards_it() -> None:
     """A dictionary listing one digit twice splits its probability; digits mode adds it back up."""
     alphabet = CtcAlphabet(tuple("0123456789") + ("7", "x"))
     tensor = np.zeros((1, alphabet.class_count), dtype=np.float32)
-    first_seven, second_seven = (
-        column for column, symbol in enumerate(alphabet.symbols, start=1) if symbol == "7"
-    )
+    first_seven, second_seven = (column for column, symbol in enumerate(alphabet.symbols, start=1) if symbol == "7")
     tensor[0, first_seven] = tensor[0, second_seven] = 0.3
     tensor[0, alphabet.symbols.index("x") + 1] = 0.4
     read = ctc_decode(tensor, alphabet, mode="digits")
@@ -161,9 +161,7 @@ def _with_nan() -> np.ndarray:
     ],
     ids=["width-differs-from-alphabet", "logits", "not-normalised", "nan", "batched", "no-steps"],
 )
-def test_a_tensor_the_decoder_cannot_read_honestly_is_refused(
-    tensor: np.ndarray, message: str
-) -> None:
+def test_a_tensor_the_decoder_cannot_read_honestly_is_refused(tensor: np.ndarray, message: str) -> None:
     """A width that disagrees with the alphabet decodes into confident wrong text, so it is refused."""
     with pytest.raises(CtcInputError, match=message):
         ctc_decode(tensor, ALPHABET, mode="text")

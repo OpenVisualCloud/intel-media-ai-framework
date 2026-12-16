@@ -29,10 +29,11 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic_ns
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
+from media_mcp.pipelines.ctc import CtcRead
 from media_mcp.pipelines.gst_graph import (
     READ_THE_BUS,
     Consumption,
@@ -74,7 +75,6 @@ from media_mcp.pipelines.ocr_canvas import (
     SyntheticPtsTable,
     paint_canvas,
 )
-from media_mcp.pipelines.ctc import CtcRead
 
 #: The element sets, in graph order.
 DECODE_ELEMENTS = ("filesrc", "qtdemux", "decodebin3", "videoconvert", "capsfilter", "appsink")
@@ -233,7 +233,9 @@ class _FrameSelector:
             self.timing_defect = self._timestamps.defect
         if self.timing_defect is not None:
             return False
-        wanted = bool(self._cursor.take(pts_ns)) or self._first_after_seek
+        wanted = (
+            bool(self._cursor.take(cast(int, pts_ns))) or self._first_after_seek
+        )  # `pts_ns` is set: None returned above
         self._first_after_seek = False
         return wanted
 
@@ -252,15 +254,11 @@ class _DecodeRegions:
         self._cursor = InstantCursor(self._targets_ns)
         self._gst: Any = None
         self._sink: Any = None
-        self.decoded = _DecodedRegions(
-            source_pts_ns=[None] * len(plan.instants), crops=[[] for _ in plan.instants]
-        )
+        self.decoded = _DecodedRegions(source_pts_ns=[None] * len(plan.instants), crops=[[] for _ in plan.instants])
 
     def configure(self, gst: Any, elements: dict[str, Any]) -> None:
         elements["source"].set_property("location", str(self._source_path))
-        elements["caps"].set_property(
-            "caps", gst.Caps.from_string(f"video/x-raw,format={self._color_order}")
-        )
+        elements["caps"].set_property("caps", gst.Caps.from_string(f"video/x-raw,format={self._color_order}"))
         elements["sink"].set_property("sync", False)
         elements["sink"].set_property("max-buffers", 2)
         elements["sink"].set_property("drop", False)
@@ -278,7 +276,7 @@ class _DecodeRegions:
         keep = self._selector.passes(pts_ns, buffer.has_flags(gst.BufferFlags.DISCONT))
         return gst.PadProbeReturn.OK if keep else gst.PadProbeReturn.DROP
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Snap to an access point before the first instant and decode forward, open-ended.
 
         The instant itself is what is asked for: the runner aims the seek a lead earlier and refuses one
@@ -326,9 +324,7 @@ class _DecodeRegions:
         """
         if self._selector.timing_defect is not None:
             raise FrameOcrError("UNSUPPORTED_MEDIA", self._selector.timing_defect)
-        raise FrameOcrError(
-            "FRAME_NOT_FOUND", "No frame was reached for a requested instant before the source ended."
-        )
+        raise FrameOcrError("FRAME_NOT_FOUND", "No frame was reached for a requested instant before the source ended.")
 
     def finish(self) -> None:
         self.decoded.decoded_frame_count = self._selector.decoded_frame_count
@@ -344,22 +340,19 @@ def _frame_pixels(gst: Any, sample: Any, plan: OcrPlan) -> np.ndarray:
     The size is checked against the plan, because the regions were converted to pixels of the frame
     discovery reported, and a decoder producing another size would read the wrong pixels.
     """
+    # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
     from gi.repository import GstVideo
 
     info = GstVideo.VideoInfo.new_from_caps(sample.get_caps())
     if (info.width, info.height) != (plan.frame_width, plan.frame_height):
-        raise FrameOcrError(
-            "UNSUPPORTED_MEDIA", "The decoded frame size differs from the discovered size."
-        )
+        raise FrameOcrError("UNSUPPORTED_MEDIA", "The decoded frame size differs from the discovered size.")
     buffer = sample.get_buffer()
     mapped, map_info = buffer.map(gst.MapFlags.READ)
     if not mapped:
         raise FrameOcrError("MEDIA_CORRUPT", "A decoded frame could not be read.")
     try:
         rows = np.frombuffer(map_info.data, dtype=np.uint8)[: info.stride[0] * info.height]
-        return rows.reshape(info.height, info.stride[0])[:, : info.width * 3].reshape(
-            info.height, info.width, 3
-        ).copy()
+        return rows.reshape(info.height, info.stride[0])[:, : info.width * 3].reshape(info.height, info.width, 3).copy()
     finally:
         buffer.unmap(map_info)
 
@@ -391,10 +384,7 @@ def _canvases(plan: OcrPlan, decoded: _DecodedRegions, spec: RecogniserSpec) -> 
         for region in instant.regions
     )
     crops = tuple(crop for instant_crops in decoded.crops for crop in instant_crops)
-    sizes = [
-        canvas_size(crop.shape[1], crop.shape[0], spec.input_width, spec.input_height)
-        for crop in crops
-    ]
+    sizes = [canvas_size(crop.shape[1], crop.shape[0], spec.input_width, spec.input_height) for crop in crops]
     width, height = mosaic_size(sizes)
     return _Canvases(
         origins=origins,
@@ -421,7 +411,7 @@ class _RecogniseCanvases:
         self._threads = threads
         self._table = SyntheticPtsTable(frame_period_ns=SYNTHETIC_FRAME_PERIOD_NS)
         #: The index, in request order, of each frame's first canvas.
-        self._first_canvas = np.cumsum([0, *(len(frame) for frame in canvases.frames)]).tolist()
+        self._first_canvas = cast(list[int], np.cumsum([0, *(len(frame) for frame in canvases.frames)]).tolist())
         self._gst: Any = None
         self._source: Any = None
         self._sink: Any = None
@@ -451,12 +441,12 @@ class _RecogniseCanvases:
         elements["sink"].set_property("max-buffers", MAX_FRAMES_IN_FLIGHT + 1)
         elements["sink"].set_property("drop", False)
 
-    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         self._gst = gst
         self._source = elements["source"]
         self._sink = elements["sink"]
 
-    def seek(self, gst: Any) -> None:
+    def seek(self, gst: Any) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         return None
 
     def reset(self) -> None:
@@ -484,13 +474,9 @@ class _RecogniseCanvases:
         gst = self._gst
         first = self._first_canvas[self._pushed]
         buffer = _frame_buffer(gst, _mosaic(self._canvases, self._spec, placements, first))
-        buffer.pts = self._table.add_frame(
-            [self._canvases.origins[first + placement.slot] for placement in placements]
-        )
+        buffer.pts = self._table.add_frame([self._canvases.origins[first + placement.slot] for placement in placements])
         buffer.duration = SYNTHETIC_FRAME_PERIOD_NS
-        _add_regions(
-            gst, buffer, placements, self._canvases.frame_width, self._canvases.frame_height
-        )
+        _add_regions(gst, buffer, placements, self._canvases.frame_width, self._canvases.frame_height)
         if self._source.emit("push-buffer", buffer) != gst.FlowReturn.OK:
             raise FrameOcrError("MODEL_PROFILE_UNAVAILABLE", "The text recogniser refused a canvas.")
 
@@ -523,9 +509,7 @@ class _RecogniseCanvases:
         self._gst = None
 
 
-def _mosaic(
-    canvases: _Canvases, spec: RecogniserSpec, placements: tuple[Placement, ...], first: int
-) -> np.ndarray:
+def _mosaic(canvases: _Canvases, spec: RecogniserSpec, placements: tuple[Placement, ...], first: int) -> np.ndarray:
     """One synthetic frame: mid-grey, with each of its canvases painted at its placement."""
     mosaic = np.full((canvases.frame_height, canvases.frame_width, 3), CANVAS_FILL, dtype=np.uint8)
     for placement in placements:
@@ -574,9 +558,7 @@ def _configure_recogniser(element: Any, spec: RecogniserSpec, threads: Inference
     configure_inference_threads(element, threads, INFERENCE_ROLE, precision=spec.inference_precision)
 
 
-def _add_regions(
-    gst: Any, buffer: Any, placements: tuple[Placement, ...], frame_width: int, frame_height: int
-) -> None:
+def _add_regions(gst: Any, buffer: Any, placements: tuple[Placement, ...], frame_width: int, frame_height: int) -> None:
     """Mark each placement on `buffer` as a region for `gvainference`, labelled with its slot.
 
     The records gstgva's `add_region` writes, in its order, without its per-region wrapper objects:
@@ -586,6 +568,7 @@ def _add_regions(
     parameter, reading every region as no text without one; and moving the metas' rectangle a pixel
     changes no read where moving the parameter's `x_min` a pixel does.
     """
+    # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
     from gi.repository import GLib, GstAnalytics, GstVideo
 
     relation = GstAnalytics.buffer_add_analytics_relation_meta(buffer)
@@ -622,6 +605,7 @@ def _region_outputs(buffer: Any) -> list[tuple[str, np.ndarray, list[int]]]:
     `regions()` reaches those parameters through the analytics relation meta instead, and for every
     region asks the relation to each other record of the frame: measured at 0.5 ms a region.
     """
+    # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
     from gi.repository import GLib, GstVideo
     from gstgva.tensor import Tensor
     from gstgva.util import VideoRegionOfInterestMeta, libgst
@@ -638,7 +622,7 @@ def _region_outputs(buffer: Any) -> list[tuple[str, np.ndarray, list[int]]]:
 
 def _parameters(region: Any) -> Iterator[int]:
     """The structures attached to one region-of-interest meta, in its parameter list's order."""
-    item = region._params
+    item = region._params  # pylint: disable=protected-access  # gstgva's ctypes field; the module has no public reader
     while item:
         yield item.contents.data
         item = item.contents.next
@@ -672,9 +656,7 @@ class GstFrameRecogniser:
     ) -> None:
         self._clock = clock
         self._inference_threads = inference_threads
-        self._decode = GraphRunner(
-            _DECODE_GRAPH, _DECODE_DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
+        self._decode = GraphRunner(_DECODE_GRAPH, _DECODE_DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
         self._recognise = GraphRunner(
             _RECOGNISE_GRAPH, _RECOGNISE_DIAGNOSTICS, clock=clock, observer=lifecycle_observer
         )
@@ -699,6 +681,7 @@ class GstFrameRecogniser:
         self, call: _OcrCall, timeout_seconds: float, interruptions: list[FrameOcrCancelled]
     ) -> FrameRecognition:
         initialize_gst()
+        # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
         import gi
 
         gi.require_version("Gst", "1.0")
@@ -713,9 +696,7 @@ class GstFrameRecogniser:
         decoded = self._decode.run(
             Gst, decode, stream_index=0, timeout_seconds=timeout_seconds, interruptions=interruptions
         )
-        recognise = _RecogniseCanvases(
-            _canvases(plan, decode.decoded, spec), spec, self._inference_threads
-        )
+        recognise = _RecogniseCanvases(_canvases(plan, decode.decoded, spec), spec, self._inference_threads)
         outcome = self._recognise.run(
             Gst,
             recognise,
@@ -726,8 +707,7 @@ class GstFrameRecogniser:
         return FrameRecognition(
             instants=_instants(plan, decode.decoded, recognise.reads),
             # The seek's gate dropped some decoded frames before this graph's probe could count them.
-            decoded_frame_count=decode.decoded.decoded_frame_count
-            + decoded.dropped_before_start_count,
+            decoded_frame_count=decode.decoded.decoded_frame_count + decoded.dropped_before_start_count,
             recognised_region_count=len(recognise.reads),
             bus_outcome=outcome.bus_outcome,
             pipeline_final_state=outcome.pipeline_final_state,
@@ -746,8 +726,7 @@ def _instants(
             InstantRecognition(
                 source_pts_ns=source_pts_ns,
                 reads=tuple(
-                    reads[CanvasOrigin(instant_index=index, region_id=region.region_id)]
-                    for region in instant.regions
+                    reads[CanvasOrigin(instant_index=index, region_id=region.region_id)] for region in instant.regions
                 ),
             )
         )

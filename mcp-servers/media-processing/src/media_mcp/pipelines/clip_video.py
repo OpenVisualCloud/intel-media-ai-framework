@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import Literal, cast
 
 from anyio import CancelScope, current_time, fail_after
 
@@ -24,7 +25,7 @@ from media_mcp.contracts.clip import (
     ClipVideoResult,
     StartAlignment,
 )
-from media_mcp.contracts.common import ExecutionRef, SourceIdentity
+from media_mcp.contracts.common import BusOutcome, ExecutionRef, PipelineFinalState, SourceIdentity
 from media_mcp.execution import LocalExecutionContext
 from media_mcp.idempotency.memory import IdempotencyRepository, IdempotencyScope
 from media_mcp.pipelines.capacity import MediaOperationCapacity
@@ -64,10 +65,7 @@ TOOL_CONTRACT = "clip_video@0.1.0"
 # The published artifact's media type, which is a property of what this service publishes rather
 # than of the pipeline that wrote it.
 CLIP_MEDIA_TYPE = "video/mp4"
-RUNTIME_IMAGE = (
-    "intel/dlstreamer@sha256:"
-    "2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
-)
+RUNTIME_IMAGE = "intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb"
 # One configuration identity per alignment, because the two produce different bytes from the same
 # request: one copies the source's own access units, the other encodes new ones. Both are hashed
 # into artifact identity, so a caller can never receive re-encoded bytes under a remuxed clip's id.
@@ -114,7 +112,7 @@ class _WrittenClip:
 
 
 class ClipVideoService:
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
         self,
         *,
         execution_context: LocalExecutionContext,
@@ -145,15 +143,11 @@ class ClipVideoService:
             started_ns=monotonic_ns(),
         )
 
-        def error_result(
-            operation_id: str, failure: OperationFailure
-        ) -> ClipVideoResult:
+        def error_result(operation_id: str, failure: OperationFailure) -> ClipVideoResult:
             return self._error_result(context, operation_id, None, failure)
 
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
-            return error_result(
-                token_urlsafe(18), OperationFailure.source_unavailable()
-            )
+            return error_result(token_urlsafe(18), OperationFailure.source_unavailable())
 
         return await run_idempotent_operation(
             repository=self._idempotency_repository,
@@ -166,9 +160,7 @@ class ClipVideoService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, operation_id, context, progress
-            ),
+            execute=lambda operation_id: self._execute(request, operation_id, context, progress),
             error_result=error_result,
             cancelled_error_type=VideoClipCancelled,
         )
@@ -198,26 +190,16 @@ class ClipVideoService:
 
         try:
             with fail_after(request.execution.timeout_seconds) as deadline_scope:
-                async with self._source_resolver.lease(
-                    self._execution_context, request.source
-                ) as resolved:
+                async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                     resolved_for_error = resolved
                     await self._report_progress(progress, 25, "Source verified.")
-                    discovered = await self._discoverer.discover(
-                        resolved.path, self._remaining_seconds(deadline_scope)
-                    )
+                    discovered = await self._discoverer.discover(resolved.path, self._remaining_seconds(deadline_scope))
                     self._validate_discovered_media(discovered, request)
-                    encoder = self._encoder_for(
-                        context.alignment, discovered.video_streams[0]
-                    )
+                    encoder = self._encoder_for(context.alignment, discovered.video_streams[0])
                     await self._report_progress(progress, 40, "Media admitted.")
-                    written = await self._write_clip(
-                        request, resolved, encoder, deadline_scope, observed_clips
-                    )
+                    written = await self._write_clip(request, resolved, encoder, deadline_scope, observed_clips)
                     await self._report_progress(progress, 90, "Clip written.")
-                    return self._success_result(
-                        request, operation_id, context, written
-                    )
+                    return self._success_result(request, operation_id, context, written)
         except SourcePolicyError as error:
             return failed(OperationFailure.source_policy(error.code, str(error)))
         except VideoClipCancelled as error:
@@ -305,7 +287,7 @@ class ClipVideoService:
             discontinuity=written.clipped.discontinuous,
         )
         requested_range = request.options.source_range
-        return ClipVideoResult(
+        return ClipVideoResult(  # pyright: ignore[reportCallIssue]  # the default of `warnings` sits in its Annotated Field, which pyright does not read
             status="ok",
             operation_id=operation_id,
             source=written.source,
@@ -335,8 +317,8 @@ class ClipVideoService:
             ),
             metrics=ClipVideoMetrics(
                 elapsed_ns=monotonic_ns() - context.started_ns,
-                bus_outcome=written.clipped.bus_outcome,
-                pipeline_final_state=written.clipped.pipeline_final_state,
+                bus_outcome=cast(BusOutcome, written.clipped.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState, written.clipped.pipeline_final_state),
             ),
         )
 
@@ -349,9 +331,7 @@ class ClipVideoService:
         )
 
     @staticmethod
-    def _encoder_for(
-        alignment: StartAlignment, stream: DiscoveredVideoStream
-    ) -> ClipEncoder | None:
+    def _encoder_for(alignment: StartAlignment, stream: DiscoveredVideoStream) -> ClipEncoder | None:
         """The encoder a frame-exact clip runs, matched to the source's own bitrate.
 
         A remuxed clip has none, which is what makes it lossless. A frame-exact clip must
@@ -367,12 +347,10 @@ class ClipVideoService:
             raise VideoClipError(
                 "UNSUPPORTED_MEDIA",
                 "An exact clip must re-encode at the source's own reported bitrate, and this "
-                "source reports none. Retry with start_alignment=\"keyframe\", which copies "
+                'source reports none. Retry with start_alignment="keyframe", which copies '
                 "without re-encoding.",
             )
-        return ClipEncoder(
-            element=VIDEO_ENCODER_ELEMENT, bitrate_bps=stream.bitrate_bps
-        )
+        return ClipEncoder(element=VIDEO_ENCODER_ELEMENT, bitrate_bps=stream.bitrate_bps)
 
     @staticmethod
     def _remaining_seconds(deadline_scope: CancelScope) -> float:
@@ -394,9 +372,7 @@ class ClipVideoService:
     def _request_hash(request: ClipVideoRequest) -> str:
         payload = request.model_dump(mode="json")
         payload.pop("idempotency_key")
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -409,9 +385,7 @@ class ClipVideoService:
             await reporter(progress, 100, message)
 
     @staticmethod
-    def _validate_discovered_media(
-        discovered: DiscoveredMedia, request: ClipVideoRequest
-    ) -> None:
+    def _validate_discovered_media(discovered: DiscoveredMedia, request: ClipVideoRequest) -> None:
         """Admit the source against the frozen envelope, before any pipeline exists.
 
         The envelope is a property of the source rather than of the clip, so a source outside it is
@@ -431,9 +405,7 @@ class ClipVideoService:
             or "video/quicktime" not in discovered.container
             or "video/x-h264" not in discovered.video_streams[0].codec
         ):
-            raise VideoClipError(
-                "UNSUPPORTED_MEDIA", "The media source is not supported for clipping."
-            )
+            raise VideoClipError("UNSUPPORTED_MEDIA", "The media source is not supported for clipping.")
         if discovered.duration_ns > MAX_SOURCE_DURATION_NS:
             raise VideoClipError(
                 "SOURCE_LIMIT_EXCEEDED",
@@ -464,16 +436,10 @@ class ClipVideoService:
         identity = {
             "source_id": resolved.source_id,
             "tool_contract": TOOL_CONTRACT,
-            "configuration": CONFIGURATION_BY_ALIGNMENT[
-                request.options.start_alignment
-            ],
+            "configuration": CONFIGURATION_BY_ALIGNMENT[request.options.start_alignment],
             "role": "playable-clip",
             "start_alignment": request.options.start_alignment,
-            "encoder": (
-                None
-                if encoder is None
-                else {"element": encoder.element, "bitrate_bps": encoder.bitrate_bps}
-            ),
+            "encoder": (None if encoder is None else {"element": encoder.element, "bitrate_bps": encoder.bitrate_bps}),
             "requested_start_ns": request.options.source_range.start_ns,
             "requested_end_ns": request.options.source_range.end_ns,
             "actual_start_ns": clipped.actual_start_ns,
@@ -483,9 +449,7 @@ class ClipVideoService:
         return sha256(canonical.encode("utf-8")).hexdigest()
 
     @staticmethod
-    def _source_identity(
-        request: ClipVideoRequest, resolved: ResolvedSource
-    ) -> SourceIdentity:
+    def _source_identity(request: ClipVideoRequest, resolved: ResolvedSource) -> SourceIdentity:
         return SourceIdentity(
             uri=request.source.uri,
             source_id=resolved.source_id,
@@ -494,9 +458,7 @@ class ClipVideoService:
         )
 
     @staticmethod
-    def _optional_source_identity(
-        request: ClipVideoRequest, resolved: ResolvedSource | None
-    ) -> SourceIdentity | None:
+    def _optional_source_identity(request: ClipVideoRequest, resolved: ResolvedSource | None) -> SourceIdentity | None:
         if resolved is None:
             return None
         return ClipVideoService._source_identity(request, resolved)
@@ -515,7 +477,7 @@ class ClipVideoService:
                 None
                 if encoder is None
                 else ClipVideoEncoder(
-                    element=encoder.element, bitrate_bps=encoder.bitrate_bps
+                    element=cast(Literal["openh264enc"], encoder.element), bitrate_bps=encoder.bitrate_bps
                 )
             ),
         )
@@ -527,7 +489,7 @@ class ClipVideoService:
         source: SourceIdentity | None,
         failure: OperationFailure,
     ) -> ClipVideoResult:
-        return ClipVideoResult(
+        return ClipVideoResult(  # pyright: ignore[reportCallIssue]  # the defaults of `warnings` and `error` sit in their Annotated Fields, which pyright does not read
             status=failure.status,
             operation_id=operation_id,
             source=source,
@@ -535,16 +497,14 @@ class ClipVideoService:
             artifacts=[],
             execution=context.execution,
             pipeline=(
-                ClipVideoService._pipeline_lineage(
-                    context.alignment, failure.gstreamer_version, None
-                )
+                ClipVideoService._pipeline_lineage(context.alignment, failure.gstreamer_version, None)
                 if failure.gstreamer_version is not None
                 else None
             ),
             metrics=ClipVideoMetrics(
                 elapsed_ns=monotonic_ns() - context.started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState | None, failure.pipeline_final_state),
             ),
             error=failure.structured_error,
         )

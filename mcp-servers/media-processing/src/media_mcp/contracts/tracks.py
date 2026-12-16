@@ -14,24 +14,23 @@ from pydantic import AfterValidator, Field, model_validator
 
 from media_mcp.contracts.artifact import SourceTimeRange
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
     ExecutionRef,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.detections import NormalizedBox
 from media_mcp.contracts.source import SourceRef
 from media_mcp.transcripts import MAX_TIME_NS
-
 
 # **The range bound is derived from bytes**, because the 1 MiB serialized-JSON response ceiling
 # (`docs/using/contract-semantics.md#media-operating-envelope`) is enforced by nothing but the bounds
@@ -128,9 +127,7 @@ MAX_KEYPOINT_SPAN_NS = 500_000_000
 #: can round up by one frame, and only k - 1 of those round-ups are not already in ceil(S / P). At
 #: 30 frames/s that is 15 + 3 = 18, where a naive S / P gives 15 — four ranges of 0.1 s plus one
 #: nanosecond and one of the remainder, each starting on a frame, reach all 18.
-MAX_KEYPOINT_FRAMES = (
-    -(-MAX_KEYPOINT_SPAN_NS * TRACK_ANALYSIS_FPS // 1_000_000_000) + MAX_KEYPOINT_RANGES - 1
-)
+MAX_KEYPOINT_FRAMES = -(-MAX_KEYPOINT_SPAN_NS * TRACK_ANALYSIS_FPS // 1_000_000_000) + MAX_KEYPOINT_RANGES - 1
 
 #: Keypoint samples one reply may carry: those frames at the p99 density, 18 x 17 = 306. At 523 bytes
 #: each that is 160,038 bytes, which with the 0.79 MiB range-derived part and the envelope keeps the
@@ -221,9 +218,7 @@ AffineEntry = Annotated[
 def require_trackable_span(source_range: SourceTimeRange) -> None:
     span = source_range.end_ns - source_range.start_ns
     if span > MAX_TRACK_RANGE_NS:
-        raise ValueError(
-            f"a range of {span} ns is longer than MAX_TRACK_RANGE_NS, {MAX_TRACK_RANGE_NS} ns"
-        )
+        raise ValueError(f"a range of {span} ns is longer than MAX_TRACK_RANGE_NS, {MAX_TRACK_RANGE_NS} ns")
 
 
 def require_keypoint_ranges(ranges: list[SourceTimeRange], within: SourceTimeRange) -> None:
@@ -232,15 +227,11 @@ def require_keypoint_ranges(ranges: list[SourceTimeRange], within: SourceTimeRan
     total = 0
     for keypoint_range in ranges:
         if keypoint_range.start_ns < previous_end or keypoint_range.end_ns > within.end_ns:
-            raise ValueError(
-                "keypoint ranges must be ordered, disjoint, and inside the analysed range"
-            )
+            raise ValueError("keypoint ranges must be ordered, disjoint, and inside the analysed range")
         previous_end = keypoint_range.end_ns
         total += keypoint_range.end_ns - keypoint_range.start_ns
     if total > MAX_KEYPOINT_SPAN_NS:
-        raise ValueError(
-            f"keypoint ranges total {total} ns, above MAX_KEYPOINT_SPAN_NS, {MAX_KEYPOINT_SPAN_NS} ns"
-        )
+        raise ValueError(f"keypoint ranges total {total} ns, above MAX_KEYPOINT_SPAN_NS, {MAX_KEYPOINT_SPAN_NS} ns")
 
 
 def _strictly_increasing(values: list[int]) -> bool:
@@ -264,9 +255,7 @@ TORSO_EVERY_FRAMES_DESCRIPTION = (
 )
 
 
-def require_one_pose_selection(
-    keypoint_ranges: list[SourceTimeRange], torso_every_frames: int | None
-) -> None:
+def require_one_pose_selection(keypoint_ranges: list[SourceTimeRange], torso_every_frames: int | None) -> None:
     if keypoint_ranges and torso_every_frames is not None:
         raise ValueError("torso_every_frames and keypoint_ranges cannot both be set")
 
@@ -349,9 +338,7 @@ class TrackObjectsExecution(ContractModel):
 
 class TrackObjectsRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: TrackObjectsOptions
     execution: TrackObjectsExecution = Field(default_factory=TrackObjectsExecution)
@@ -373,18 +360,10 @@ class TrackSamples(ContractModel):
             "detection; no box is invented for it."
         ),
     )
-    x_min: list[UnitValue] = Field(
-        min_length=1, max_length=MAX_TRACK_FRAMES, description="Left edges, 0 to 1."
-    )
-    y_min: list[UnitValue] = Field(
-        min_length=1, max_length=MAX_TRACK_FRAMES, description="Top edges, 0 to 1."
-    )
-    x_max: list[UnitValue] = Field(
-        min_length=1, max_length=MAX_TRACK_FRAMES, description="Right edges, 0 to 1."
-    )
-    y_max: list[UnitValue] = Field(
-        min_length=1, max_length=MAX_TRACK_FRAMES, description="Bottom edges, 0 to 1."
-    )
+    x_min: list[UnitValue] = Field(min_length=1, max_length=MAX_TRACK_FRAMES, description="Left edges, 0 to 1.")
+    y_min: list[UnitValue] = Field(min_length=1, max_length=MAX_TRACK_FRAMES, description="Top edges, 0 to 1.")
+    x_max: list[UnitValue] = Field(min_length=1, max_length=MAX_TRACK_FRAMES, description="Right edges, 0 to 1.")
+    y_max: list[UnitValue] = Field(min_length=1, max_length=MAX_TRACK_FRAMES, description="Bottom edges, 0 to 1.")
 
     @model_validator(mode="after")
     def validate_columns(self) -> Self:
@@ -428,12 +407,8 @@ class TrackletAppearance(ContractModel):
     """
 
     mean: QuantizedVector = Field(description="The unit-length mean over every sample.")
-    head: QuantizedVector = Field(
-        description=f"The unit-length mean over the first {APPEARANCE_END_SAMPLES} samples."
-    )
-    tail: QuantizedVector = Field(
-        description=f"The unit-length mean over the last {APPEARANCE_END_SAMPLES} samples."
-    )
+    head: QuantizedVector = Field(description=f"The unit-length mean over the first {APPEARANCE_END_SAMPLES} samples.")
+    tail: QuantizedVector = Field(description=f"The unit-length mean over the last {APPEARANCE_END_SAMPLES} samples.")
 
 
 class TrackletColour(ContractModel):
@@ -468,9 +443,7 @@ class TrackletColour(ContractModel):
         max_length=3,
         description="Standard deviation of those, divided by 255 the same way.",
     )
-    stripe_energy: list[
-        Annotated[float, Field(ge=0, le=MAX_STRIPE_ENERGY), AfterValidator(_on_grid)]
-    ] = Field(
+    stripe_energy: list[Annotated[float, Field(ge=0, le=MAX_STRIPE_ENERGY), AfterValidator(_on_grid)]] = Field(
         min_length=2,
         max_length=2,
         description=(
@@ -483,9 +456,7 @@ class TrackletColour(ContractModel):
 class KeypointSample(ContractModel):
     """One sample's body points, in the keypoint layout the data names."""
 
-    source_pts_ns: SourcePtsNs = Field(
-        description="Which of the track's samples these belong to, by its timestamp."
-    )
+    source_pts_ns: SourcePtsNs = Field(description="Which of the track's samples these belong to, by its timestamp.")
     x: list[UnitValue] = Field(
         min_length=KEYPOINT_COUNT,
         max_length=KEYPOINT_COUNT,
@@ -504,9 +475,7 @@ class KeypointSample(ContractModel):
 
 
 #: One sample's torso points, in `TORSO_KEYPOINTS` order.
-TorsoValues = Annotated[
-    list[UnitValue], Field(min_length=len(TORSO_KEYPOINTS), max_length=len(TORSO_KEYPOINTS))
-]
+TorsoValues = Annotated[list[UnitValue], Field(min_length=len(TORSO_KEYPOINTS), max_length=len(TORSO_KEYPOINTS))]
 
 
 class TorsoPoints(ContractModel):
@@ -587,9 +556,7 @@ class Tracklet(ContractModel):
         if not _strictly_increasing(pts):
             raise ValueError("keypoint samples must be in strictly increasing timestamp order")
         if not set(pts) <= set(self.samples.source_pts_ns):
-            raise ValueError(
-                "a keypoint sample is not at one of the track's samples, so not an analysed frame"
-            )
+            raise ValueError("a keypoint sample is not at one of the track's samples, so not an analysed frame")
         if self.colour is not None and self.colour.sample_count > len(self.samples.source_pts_ns):
             raise ValueError("colour sample_count cannot exceed the track's samples")
         return self
@@ -655,12 +622,8 @@ class TrackObjectsData(ContractModel):
             "entry, so every sample and keypoint instant is one of these frames."
         ),
     )
-    appearance_included: bool = Field(
-        description="Whether tracklets carry appearance vectors, as requested."
-    )
-    keypoint_layout: Literal["coco-17"] = Field(
-        description="Always coco-17: COCO's 17 body points, in COCO order."
-    )
+    appearance_included: bool = Field(description="Whether tracklets carry appearance vectors, as requested.")
+    keypoint_layout: Literal["coco-17"] = Field(description="Always coco-17: COCO's 17 body points, in COCO order.")
     keypoint_ranges: list[SourceTimeRange] = Field(
         max_length=MAX_KEYPOINT_RANGES, description=KEYPOINT_RANGES_DESCRIPTION
     )
@@ -706,9 +669,7 @@ class TrackObjectsData(ContractModel):
             raise ValueError(f"{samples} track samples, above MAX_TRACK_SAMPLES, {MAX_TRACK_SAMPLES}")
         keypoints = sum(len(track.keypoints) for track in self.tracks)
         if keypoints > MAX_KEYPOINT_SAMPLES:
-            raise ValueError(
-                f"{keypoints} keypoint samples, above MAX_KEYPOINT_SAMPLES, {MAX_KEYPOINT_SAMPLES}"
-            )
+            raise ValueError(f"{keypoints} keypoint samples, above MAX_KEYPOINT_SAMPLES, {MAX_KEYPOINT_SAMPLES}")
         torso = sum(len(track.torso.source_pts_ns) for track in self.tracks if track.torso)
         if torso > MAX_TORSO_SAMPLES:
             raise ValueError(f"{torso} torso samples, above MAX_TORSO_SAMPLES, {MAX_TORSO_SAMPLES}")
@@ -738,17 +699,13 @@ class TrackObjectsData(ContractModel):
             return
         expected = [pts for pts in track.samples.source_pts_ns if pts in strided]
         if track.torso.source_pts_ns != expected:
-            raise ValueError(
-                "torso points must be at exactly the track's samples on strided analysed frames"
-            )
+            raise ValueError("torso points must be at exactly the track's samples on strided analysed frames")
 
 
 class TrackingModelLineage(ContractModel):
     """One model the tracker used, named by profile and by the exact bytes that ran."""
 
-    profile_id: str = Field(
-        min_length=1, max_length=128, description="The installed profile identifier resolved."
-    )
+    profile_id: str = Field(min_length=1, max_length=128, description="The installed profile identifier resolved.")
     profile_version: int = Field(ge=1, description="That profile's version, from 1.")
     sha256: str = Field(
         pattern=r"^[0-9a-f]{64}$",
@@ -808,8 +765,7 @@ class TrackObjectsMetrics(ExecutionMetrics):
     pipeline_final_state: Literal["NULL"] | None = Field(
         default=None,
         description=(
-            'Always "NULL" when a pipeline ran, which is the evidence it was torn down. Null when '
-            "none was built."
+            'Always "NULL" when a pipeline ran, which is the evidence it was torn down. Null when none was built.'
         ),
     )
 

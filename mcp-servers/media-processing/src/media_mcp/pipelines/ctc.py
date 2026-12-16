@@ -56,9 +56,7 @@ class CtcAlphabet:
             raise CtcInputError("an alphabet needs at least one symbol")
         for index, symbol in enumerate(self.symbols):
             if len(symbol) != 1 or unicodedata.category(symbol) == "Cc":
-                raise CtcInputError(
-                    f"alphabet symbol {index} must be one character that is not a control character"
-                )
+                raise CtcInputError(f"alphabet symbol {index} must be one character that is not a control character")
 
     @property
     def class_count(self) -> int:
@@ -110,12 +108,8 @@ def ctc_decode(probabilities: np.ndarray, alphabet: CtcAlphabet, *, mode: OcrMod
     if mode == "digits" and _OTHER in text:
         return CtcRead(status="not_digits", text=None, confidence=None, character_confidences=())
     # Clamped first: a probability inside the tolerance may sit a hair past 1, and a confidence may not.
-    confidences = tuple(
-        round(min(max(probability, 0.0), 1.0), GRID_DECIMALS) for _, probability in emitted
-    )
-    return CtcRead(
-        status="read", text=text, confidence=min(confidences), character_confidences=confidences
-    )
+    confidences = tuple(round(min(max(probability, 0.0), 1.0), GRID_DECIMALS) for _, probability in emitted)
+    return CtcRead(status="read", text=text, confidence=min(confidences), character_confidences=confidences)
 
 
 def _checked_probabilities(probabilities: np.ndarray, alphabet: CtcAlphabet) -> np.ndarray:
@@ -162,7 +156,7 @@ def _greedy_path(rows: np.ndarray) -> list[tuple[int, float]]:
     emitted: list[tuple[int, float]] = []
     previous = -1
     for step, column in enumerate(best.tolist()):
-        if column != previous and column != 0:
+        if column not in (previous, 0):
             emitted.append((column, float(rows[step, column])))
         previous = column
     return emitted

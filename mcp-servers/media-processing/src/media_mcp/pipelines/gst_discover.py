@@ -29,9 +29,7 @@ def reported_or_unknown(value: int) -> int | None:
 
 
 class GstPbutilsMediaDiscoverer:
-    async def discover(
-        self, source_path: Path, timeout_seconds: float
-    ) -> DiscoveredMedia:
+    async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
         return await to_thread.run_sync(
             self._discover_sync,
             source_path,
@@ -42,6 +40,7 @@ class GstPbutilsMediaDiscoverer:
     @staticmethod
     def _discover_sync(source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
         initialize_gst()
+        # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
         import gi
 
         gi.require_version("Gst", "1.0")
@@ -49,22 +48,16 @@ class GstPbutilsMediaDiscoverer:
         from gi.repository import GLib, Gst, GstPbutils
 
         try:
-            discoverer = GstPbutils.Discoverer.new(
-                max(1, int(timeout_seconds * Gst.SECOND))
-            )
+            discoverer = GstPbutils.Discoverer.new(max(1, int(timeout_seconds * Gst.SECOND)))
         except GLib.Error as error:
             # The media adapters report a pipeline they cannot build as `MEDIA_CORRUPT`, not
             # retryable; discovery follows them rather than letting a raw `GLib.Error` escape
             # the probe shell with no registered code.
-            raise MediaDiscoveryError(
-                "MEDIA_CORRUPT", "The media discoverer is unavailable."
-            ) from error
+            raise MediaDiscoveryError("MEDIA_CORRUPT", "The media discoverer is unavailable.") from error
         try:
             info = discoverer.discover_uri(Gst.filename_to_uri(str(source_path)))
         except GLib.Error as error:
-            raise MediaDiscoveryError(
-                "MEDIA_CORRUPT", "The media source is corrupt or unreadable."
-            ) from error
+            raise MediaDiscoveryError("MEDIA_CORRUPT", "The media source is corrupt or unreadable.") from error
 
         result = info.get_result()
         if result == GstPbutils.DiscovererResult.TIMEOUT:
@@ -74,13 +67,9 @@ class GstPbutilsMediaDiscoverer:
                 retryable=True,
             )
         if result == GstPbutils.DiscovererResult.MISSING_PLUGINS:
-            raise MediaDiscoveryError(
-                "UNSUPPORTED_MEDIA", "The media requires an unavailable plugin."
-            )
+            raise MediaDiscoveryError("UNSUPPORTED_MEDIA", "The media requires an unavailable plugin.")
         if result != GstPbutils.DiscovererResult.OK:
-            raise MediaDiscoveryError(
-                "MEDIA_CORRUPT", "The media source is corrupt or unreadable."
-            )
+            raise MediaDiscoveryError("MEDIA_CORRUPT", "The media source is corrupt or unreadable.")
 
         root_stream = info.get_stream_info()
         container_caps = root_stream.get_caps() if root_stream is not None else None
@@ -97,20 +86,10 @@ class GstPbutilsMediaDiscoverer:
                     codec=stream.get_caps().to_string(),
                     width=stream.get_width(),
                     height=stream.get_height(),
-                    frame_rate_numerator=(
-                        None if variable_frame_rate else frame_rate_numerator
-                    ),
-                    frame_rate_denominator=(
-                        None
-                        if variable_frame_rate
-                        else stream.get_framerate_denom()
-                    ),
-                    pixel_aspect_ratio_numerator=(
-                        par_numerator if known_par else None
-                    ),
-                    pixel_aspect_ratio_denominator=(
-                        par_denominator if known_par else None
-                    ),
+                    frame_rate_numerator=(None if variable_frame_rate else frame_rate_numerator),
+                    frame_rate_denominator=(None if variable_frame_rate else stream.get_framerate_denom()),
+                    pixel_aspect_ratio_numerator=(par_numerator if known_par else None),
+                    pixel_aspect_ratio_denominator=(par_denominator if known_par else None),
                     variable_frame_rate=variable_frame_rate,
                     bitrate_bps=reported_or_unknown(stream.get_bitrate()),
                 )

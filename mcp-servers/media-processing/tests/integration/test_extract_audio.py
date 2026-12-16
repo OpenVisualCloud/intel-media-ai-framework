@@ -1,3 +1,8 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
@@ -16,9 +21,7 @@ from media_mcp.pipelines.gst_discover import GstPbutilsMediaDiscoverer
 from media_mcp.sources.workspace import WorkspaceSourceResolver
 
 FIXTURE = Path(__file__).parents[1] / "media" / "h264-aac-2s.mp4"
-VIDEO_ONLY_FIXTURE = (
-    Path(__file__).parents[1] / "media" / "h264-video-only-2s.mp4"
-)
+VIDEO_ONLY_FIXTURE = Path(__file__).parents[1] / "media" / "h264-video-only-2s.mp4"
 
 
 @pytest.mark.integration
@@ -76,9 +79,7 @@ async def test_extract_audio_produces_aligned_artifact(tmp_path) -> None:
     assert artifact.uri.startswith("workspace://artifacts/")
     assert artifact.media_type == "audio/wav"
     assert artifact.sha256.startswith("sha256:")
-    artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix(
-        "workspace://artifacts/"
-    )
+    artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix("workspace://artifacts/")
     artifact_bytes = artifact_path.read_bytes()
     assert artifact.size_bytes == len(artifact_bytes)
     assert artifact.sha256 == f"sha256:{sha256(artifact_bytes).hexdigest()}"
@@ -88,8 +89,7 @@ async def test_extract_audio_produces_aligned_artifact(tmp_path) -> None:
         assert wave_file.getframerate() == 16_000
         assert wave_file.getsampwidth() == 2
         assert wave_file.getnframes() * 1_000_000_000 // 16_000 == (
-            result.data.actual_source_range.end_ns
-            - result.data.actual_source_range.start_ns
+            result.data.actual_source_range.end_ns - result.data.actual_source_range.start_ns
         )
 
     assert result.metrics.bus_outcome == "eos"
@@ -152,13 +152,9 @@ async def test_extract_audio_maps_requested_source_range(tmp_path) -> None:
     assert actual.end_ns == 1_500_000_000
 
     artifact = result.artifacts[0]
-    artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix(
-        "workspace://artifacts/"
-    )
+    artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix("workspace://artifacts/")
     with open_wave(str(artifact_path), "rb") as wave_file:
-        emitted_duration_ns = (
-            wave_file.getnframes() * 1_000_000_000 // wave_file.getframerate()
-        )
+        emitted_duration_ns = wave_file.getnframes() * 1_000_000_000 // wave_file.getframerate()
     assert emitted_duration_ns == actual.end_ns - actual.start_ns
     assert artifact.source_range == actual
 
@@ -227,9 +223,7 @@ async def test_extract_audio_publishes_a_real_piece_set(tmp_path) -> None:
     assert result.data.requested_source_range is None
     assert result.data.piece_count == len(result.artifacts) >= 3
     # Every piece is its own file, its own id, and its own placement.
-    assert len({artifact.artifact_id for artifact in result.artifacts}) == (
-        result.data.piece_count
-    )
+    assert len({artifact.artifact_id for artifact in result.artifacts}) == (result.data.piece_count)
     assert len({artifact.uri for artifact in result.artifacts}) == result.data.piece_count
     # Exact, not windowed. This fixture's audio starts at zero and no range was requested, so every
     # piece boundary is decided arithmetic: piece i starts one 500 ms stride after piece i-1. A
@@ -238,21 +232,15 @@ async def test_extract_audio_publishes_a_real_piece_set(tmp_path) -> None:
     assert [artifact.source_range.start_ns for artifact in result.artifacts] == [
         index * 500_000_000 for index in range(result.data.piece_count)
     ]
-    assert result.artifacts[-1].source_range.end_ns == (
-        result.data.actual_source_range.end_ns
-    )
+    assert result.artifacts[-1].source_range.end_ns == (result.data.actual_source_range.end_ns)
     # Redundant with the result's own geometry validator, which has already refused the reply above if
     # any of it were false. It is here so a real drift names the pair it happened between.
     for earlier, later in zip(result.artifacts, result.artifacts[1:]):
         assert earlier.source_range.end_ns - later.source_range.start_ns == 500_000_000
-        assert earlier.source_range.end_ns - earlier.source_range.start_ns == (
-            1_000_000_000
-        )
+        assert earlier.source_range.end_ns - earlier.source_range.start_ns == (1_000_000_000)
 
     for artifact in result.artifacts:
-        artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix(
-            "workspace://artifacts/"
-        )
+        artifact_path = workspace_root / "artifacts" / artifact.uri.removeprefix("workspace://artifacts/")
         artifact_bytes = artifact_path.read_bytes()
         assert artifact.size_bytes == len(artifact_bytes)
         assert artifact.sha256 == f"sha256:{sha256(artifact_bytes).hexdigest()}"

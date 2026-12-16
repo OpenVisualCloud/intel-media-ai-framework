@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """`run_frame_ocr` in process: the service's ordering, its typed failures, and its replay protocol.
 
 Every collaborator here is hand-written, and the ones that must not be reached fail the test when they
@@ -7,9 +8,11 @@ into a result, and what it records for a replay.
 """
 
 import json
+from collections.abc import Sequence
 from hashlib import sha256
 from itertools import product
 from pathlib import Path
+from typing import cast
 
 import anyio
 import pytest
@@ -35,6 +38,8 @@ from media_mcp.pipelines.models import (
     ModelInferenceSpec,
     ModelProcSpec,
     ModelProfile,
+    ModelProfileResolver,
+    ProfileSource,
     ResolvedModelProfile,
     StaticInputShape,
 )
@@ -57,28 +62,26 @@ from media_mcp.sources.workspace import WorkspaceSourceResolver
 #: alphabet is small enough to read.
 PROFILE_ID = "example-recognition-v1"
 #: Digits, capitals and a colon, which is what a score overlay's lines hold.
-SYMBOLS = list("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:")
+SYMBOLS = tuple("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:")
 #: The decoded frame one discovery reports, and the offset at which a requested instant is answered.
 WIDTH, HEIGHT = 1280, 720
 FRAME_OFFSET_NS = 10_000_000
 
 
-def _model_proc(tmp_path: Path, symbols: list[str]) -> tuple[Path, str]:
+def _model_proc(tmp_path: Path, symbols: Sequence[str]) -> tuple[Path, str]:
     document = {
         "json_schema_version": "2.2.0",
         "input_preproc": [
             {"format": "image", "layer_name": "x", "params": {"color_space": "BGR", "range": [-1.0, 1.0]}}
         ],
-        "output_postproc": [
-            {"converter": "paddle_ocr_ctc", "character_dict": symbols, "use_space_char": True}
-        ],
+        "output_postproc": [{"converter": "paddle_ocr_ctc", "character_dict": list(symbols), "use_space_char": True}],
     }
     path = tmp_path / "model-proc.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     return path, sha256(path.read_bytes()).hexdigest()
 
 
-def _profile(tmp_path: Path, symbols: list[str] = SYMBOLS) -> ResolvedModelProfile:
+def _profile(tmp_path: Path, symbols: Sequence[str] = SYMBOLS) -> ResolvedModelProfile:
     model_proc_path, model_proc_sha256 = _model_proc(tmp_path, symbols)
     manifest = ModelProfile(
         profile_id=PROFILE_ID,
@@ -86,13 +89,13 @@ def _profile(tmp_path: Path, symbols: list[str] = SYMBOLS) -> ResolvedModelProfi
         role="text_recognition",
         model_family="test-recogniser",
         precision="FP32",
-        source={
-            "provider": "test",
-            "revision": "1",
-            "license": "Apache-2.0",
-            "license_url": "https://example.invalid/license",
-            "model_card_url": "https://example.invalid/card",
-        },
+        source=ProfileSource(
+            provider="test",
+            revision="1",
+            license="Apache-2.0",
+            license_url="https://example.invalid/license",
+            model_card_url="https://example.invalid/card",
+        ),
         files=[
             ModelFileSpec(role="network", path="r/model.xml", size_bytes=1, sha256="1" * 64),
             ModelFileSpec(role="weights", path="r/model.bin", size_bytes=1, sha256="2" * 64),
@@ -121,7 +124,7 @@ def _profile(tmp_path: Path, symbols: list[str] = SYMBOLS) -> ResolvedModelProfi
 
 
 class StubProfileResolver:
-    def __init__(self, tmp_path: Path, symbols: list[str] = SYMBOLS) -> None:
+    def __init__(self, tmp_path: Path, symbols: Sequence[str] = SYMBOLS) -> None:
         self._profile = _profile(tmp_path, symbols)
         self.calls: list[tuple[str, int | None]] = []
 
@@ -244,9 +247,7 @@ def _payload(context, digest: str, *, key: str = "ocr-call", mode: str = "text",
             },
             {
                 "requested_pts_ns": 2_000_000_000,
-                "regions": [
-                    {"region_id": "home", "box": {"x_min": 0.05, "y_min": 0.88, "x_max": 0.2, "y_max": 0.92}}
-                ],
+                "regions": [{"region_id": "home", "box": {"x_min": 0.05, "y_min": 0.88, "x_max": 0.2, "y_max": 0.92}}],
             },
         ],
     )
@@ -266,6 +267,10 @@ def _payload(context, digest: str, *, key: str = "ocr-call", mode: str = "text",
 
 def _service(context, tmp_path: Path | None = None, **overrides) -> RunFrameOcrService:
     """The service over stubs, with any of `resolver`, `discoverer`, `recogniser`, `capacity` replaced."""
+    resolver = overrides.get("resolver")
+    if resolver is None:
+        assert tmp_path is not None, "a service without a `resolver` override needs a `tmp_path` for the stub"
+        resolver = StubProfileResolver(tmp_path)
     return RunFrameOcrService(
         execution_context=context,
         source=SourceAccess(
@@ -273,7 +278,8 @@ def _service(context, tmp_path: Path | None = None, **overrides) -> RunFrameOcrS
             discoverer=overrides.get("discoverer") or FakeVideoDiscoverer(),
         ),
         frame_ocr=FrameOcrDependencies(
-            profiles={(PROFILE_ID, 1): overrides.get("resolver") or StubProfileResolver(tmp_path)},
+            # The stub is a duck-typed resolver, which the concrete class cannot express.
+            profiles={(PROFILE_ID, 1): cast(ModelProfileResolver, resolver)},
             recogniser=overrides.get("recogniser") or StubRecogniser(),
         ),
         idempotency_repository=InMemoryIdempotencyRepository(),
@@ -296,9 +302,7 @@ async def test_an_uninstalled_recognition_profile_is_refused_before_any_media_wo
     )
 
     for profile_id, version in (("text-recognition-v9", 1), (PROFILE_ID, 2)):
-        result = await service.read(
-            _request(_payload(context, digest, profile_id=profile_id, profile_version=version))
-        )
+        result = await service.read(_request(_payload(context, digest, profile_id=profile_id, profile_version=version)))
 
         assert result.status == "error"
         assert result.error is not None
@@ -318,20 +322,16 @@ async def test_reads_come_back_in_request_order_with_both_timestamps_and_lineage
     recogniser = StubRecogniser(answer=lambda region_id: _read({"home": "HOME:14", "away": "AWAY:9"}[region_id]))
     resolver = StubProfileResolver(tmp_path)
 
-    result = await _service(context, resolver=resolver, recogniser=recogniser).read(
-        _request(_payload(context, digest))
-    )
+    result = await _service(context, resolver=resolver, recogniser=recogniser).read(_request(_payload(context, digest)))
 
     assert result.status == "ok", result.error
     assert resolver.calls == [(PROFILE_ID, 1)]
-    (plan,) = recogniser.plans
+    (plan,) = recogniser.plans  # pylint: disable=unbalanced-tuple-unpacking  # the run fills the list; pylint sees only its empty start
     # The regions reach the recogniser in the decoded frame's pixels, rounded to whole pixels.
     home = plan.instants[0].regions[0]
     assert (plan.frame_width, plan.frame_height) == (WIDTH, HEIGHT)
-    assert (home.region_id, home.box.left, home.box.top, home.box.right, home.box.bottom) == (
-        "home", 64, 634, 256, 662
-    )
-    (spec,) = recogniser.specs
+    assert (home.region_id, home.box.left, home.box.top, home.box.right, home.box.bottom) == ("home", 64, 634, 256, 662)
+    (spec,) = recogniser.specs  # pylint: disable=unbalanced-tuple-unpacking  # the run fills the list; pylint sees only its empty start
     assert spec.mode == "text" and spec.alphabet.symbols == (*SYMBOLS, " ")
     assert (spec.input_width, spec.input_height, spec.preprocessing_backend) == (192, 48, "ie")
     data = result.data
@@ -403,6 +403,7 @@ async def test_digits_mode_on_a_profile_without_every_digit_is_refused_before_th
 async def test_a_model_proc_that_changed_after_verification_is_an_unavailable_profile(tmp_path) -> None:
     context, digest = _provision(tmp_path)
     resolver = StubProfileResolver(tmp_path)
+    assert resolver._profile.model_proc_path is not None
     resolver._profile.model_proc_path.write_text("{}", encoding="utf-8")
 
     result = await _service(
@@ -433,9 +434,7 @@ async def test_a_source_with_no_video_stream_is_refused_before_any_pipeline(tmp_
 @pytest.mark.parametrize("code", ["MODEL_PROFILE_UNAVAILABLE", "FRAME_NOT_FOUND", "MEDIA_CORRUPT"])
 async def test_a_recogniser_failure_keeps_its_code_and_its_pipeline_diagnostics(tmp_path, code) -> None:
     context, digest = _provision(tmp_path)
-    error = FrameOcrError(
-        code, "failed", bus_outcome="error", pipeline_final_state="NULL", gstreamer_version="1.28.2"
-    )
+    error = FrameOcrError(code, "failed", bus_outcome="error", pipeline_final_state="NULL", gstreamer_version="1.28.2")
 
     result = await _service(context, recogniser=StubRecogniser(error=error), tmp_path=tmp_path).read(
         _request(_payload(context, digest))
@@ -525,6 +524,7 @@ async def test_a_busy_media_slot_is_refused_as_retryable_and_not_recorded(tmp_pa
             held.set()
             await release.wait()
 
+    refused = None
     async with anyio.create_task_group() as group:
         group.start_soon(hold_the_slot)
         await held.wait()
@@ -532,6 +532,7 @@ async def test_a_busy_media_slot_is_refused_as_retryable_and_not_recorded(tmp_pa
         release.set()
     retried = await service.read(_request(_payload(context, digest, key="busy")))
 
+    assert refused is not None
     assert refused.status == "error" and refused.error is not None
     assert (refused.error.code, refused.error.retryable) == ("CAPACITY_EXCEEDED", True)
     assert retried.status == "ok"
@@ -611,7 +612,12 @@ def _server(context, tmp_path: Path, **overrides):
         idempotency_repository=InMemoryIdempotencyRepository(),
         inference=InferenceDependencies(
             frame_ocr=FrameOcrDependencies(
-                profiles={(PROFILE_ID, 1): overrides.get("resolver") or StubProfileResolver(tmp_path)},
+                # The stub is a duck-typed resolver, which the concrete class cannot express.
+                profiles={
+                    (PROFILE_ID, 1): cast(
+                        ModelProfileResolver, overrides.get("resolver") or StubProfileResolver(tmp_path)
+                    )
+                },
                 recogniser=overrides.get("recogniser") or StubRecogniser(),
             )
         ),
@@ -655,9 +661,7 @@ async def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(tm
         _request(_payload(context, digest, key="direct"))
     )
     async with Client(_server(context, tmp_path, recogniser=recogniser), mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "run_frame_ocr", _arguments(_payload(context, digest, key="through-mcp"))
-        )
+        response = await client.call_tool("run_frame_ocr", _arguments(_payload(context, digest, key="through-mcp")))
 
     through_mcp = RunFrameOcrResult.model_validate(response.structured_content)
     assert response.is_error is False
@@ -665,9 +669,7 @@ async def test_direct_service_and_mcp_results_have_equivalent_typed_semantics(tm
     assert through_mcp.model_dump(exclude={"operation_id", "metrics"}) == direct.model_dump(
         exclude={"operation_id", "metrics"}
     )
-    assert through_mcp.metrics.model_dump(exclude={"elapsed_ns"}) == direct.metrics.model_dump(
-        exclude={"elapsed_ns"}
-    )
+    assert through_mcp.metrics.model_dump(exclude={"elapsed_ns"}) == direct.metrics.model_dump(exclude={"elapsed_ns"})
     assert (through_mcp.metrics.bus_outcome, through_mcp.metrics.pipeline_final_state) == ("eos", "NULL")
 
 
@@ -757,9 +759,7 @@ async def test_advertised_schema_enforces_the_result_truth_table(tmp_path) -> No
         ("cancelled", False, True),
         ("error", False, True),
     }
-    for status, has_data, has_error in product(
-        ("ok", "partial", "cancelled", "error"), (False, True), (False, True)
-    ):
+    for status, has_data, has_error in product(("ok", "partial", "cancelled", "error"), (False, True), (False, True)):
         example = payload | {
             "status": status,
             "data": data if has_data else None,
@@ -793,6 +793,7 @@ async def test_every_advertised_run_frame_ocr_field_carries_a_description(tmp_pa
         tool = {tool.name: tool for tool in (await client.list_tools()).tools}["run_frame_ocr"]
 
     assert tool.description and tool.description.strip()
+    assert tool.output_schema is not None
     gaps = [
         f"{side}: {owner}.{name}"
         for side, schema in (("request", tool.input_schema), ("result", tool.output_schema))

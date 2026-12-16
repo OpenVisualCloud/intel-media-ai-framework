@@ -30,9 +30,16 @@ variable would invert exactly the dependency direction this file demonstrates.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
+from examples.cooccurrence.profile import (
+    MODEL_PROFILE_ID,
+    MODEL_PROFILE_VERSION,
+    CooccurrenceProfile,
+    CooccurrenceProfileError,
+)
+from examples.cooccurrence.reducer import CooccurrenceRule
 from media_mcp.__main__ import report_ready
 from media_mcp.composition import build_server, provision_context
 from media_mcp.configuration import (
@@ -44,14 +51,6 @@ from media_mcp.mcp.http import serve
 from media_mcp.mcp.server import EventAnalysisDependencies
 from media_mcp.pipelines.gst_events import GstVideoEventAnalyzer
 from media_mcp.pipelines.gst_support import InferenceThreads
-
-from examples.cooccurrence.profile import (
-    MODEL_PROFILE_ID,
-    MODEL_PROFILE_VERSION,
-    CooccurrenceProfile,
-    CooccurrenceProfileError,
-)
-from examples.cooccurrence.reducer import CooccurrenceRule
 
 LABELS = "MEDIA_MCP_EXAMPLE_LABELS"
 DEFAULT_LABELS = "person,bicycle"
@@ -69,9 +68,7 @@ def configured_detector(environment: os._Environ[str] | dict[str, str]) -> tuple
         return MODEL_PROFILE_ID, MODEL_PROFILE_VERSION
     profile_id, separator, version = value.rpartition("@")
     if not (separator and profile_id and version.isdigit() and int(version) >= 1):
-        raise ConfigurationError(
-            f"{DETECTION_PROFILE} names a detection profile as <id>@<version>, not {value!r}"
-        )
+        raise ConfigurationError(f"{DETECTION_PROFILE} names a detection profile as <id>@<version>, not {value!r}")
     return profile_id, int(version)
 
 
@@ -82,20 +79,14 @@ def configured_rule(environment: os._Environ[str] | dict[str, str]) -> Cooccurre
     operator error worth naming here: accepting it and silently ignoring the extras would produce events
     that do not mean what the configuration says.
     """
-    labels = tuple(
-        part.strip() for part in (environment.get(LABELS) or DEFAULT_LABELS).split(",") if part.strip()
-    )
+    labels = tuple(part.strip() for part in (environment.get(LABELS) or DEFAULT_LABELS).split(",") if part.strip())
     if len(labels) != 2:
-        raise ConfigurationError(
-            f"{LABELS} names exactly two comma-separated object classes, not {list(labels)}"
-        )
+        raise ConfigurationError(f"{LABELS} names exactly two comma-separated object classes, not {list(labels)}")
     if labels[0] == labels[1]:
         # A class co-occurring with itself is true of every frame the class appears in, so this rule
         # would report presence while claiming to report a pair. Refused rather than accepted, because
         # the events it produced would be well-formed and would not mean what the configuration says.
-        raise ConfigurationError(
-            f"{LABELS} names {labels[0]!r} twice, which would report presence rather than a pair"
-        )
+        raise ConfigurationError(f"{LABELS} names {labels[0]!r} twice, which would report presence rather than a pair")
     return CooccurrenceRule.over(labels[0], labels[1])
 
 
@@ -116,9 +107,7 @@ def installed_profile(
     detector = configured_detector(environment)
     cache_root = environment.get(MODEL_CACHE_ROOT)
     if not cache_root:
-        raise ConfigurationError(
-            f"{MODEL_CACHE_ROOT} must name the verified model cache holding {detector[0]}"
-        )
+        raise ConfigurationError(f"{MODEL_CACHE_ROOT} must name the verified model cache holding {detector[0]}")
     profile = CooccurrenceProfile.from_cache(
         Path(cache_root),
         configured_rule(environment),
@@ -126,7 +115,7 @@ def installed_profile(
         operator_root=operator_root,
     )
     return EventAnalysisDependencies(
-        profiles={(profile.profile_id, profile.profile_version): profile},
+        profiles={(profile.profile_id, profile.profile_version): profile},  # pyright: ignore[reportArgumentType]  # the protocol declares writable attributes; the frozen profile only offers them read-only, and the service only reads
         # No labels argument: the analyzer reads the vocabulary from the profile, which is what stops
         # one profile's label set from silently being applied to another's model.
         analyzer=GstVideoEventAnalyzer(inference_threads=inference_threads),
@@ -148,8 +137,7 @@ def main() -> None:
         raise SystemExit(2) from error
     for (profile_id, version), profile in sorted(event_analysis.profiles.items()):
         print(
-            f"media-mcp-example: analysis profile installed: {profile_id}@{version} "
-            f"looking for {list(profile.labels)}",
+            f"media-mcp-example: analysis profile installed: {profile_id}@{version} looking for {list(profile.labels)}",
             file=sys.stderr,
         )
     context = provision_context(configuration)

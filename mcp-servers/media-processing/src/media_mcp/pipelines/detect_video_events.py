@@ -7,14 +7,15 @@ before any is published, so a run that fails part-way leaves nothing a caller co
 complete result.
 """
 
+import json
 from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from pathlib import PurePosixPath
 from secrets import token_urlsafe
 from time import monotonic_ns
+from typing import Literal, cast
 
 from anyio import CancelScope, current_time, fail_after
 
@@ -25,15 +26,15 @@ from media_mcp.artifacts.workspace import (
     ArtifactStoreError,
 )
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
-from media_mcp.contracts.common import ExecutionRef, SourceIdentity
+from media_mcp.contracts.common import ExecutionRef, PipelineFinalState, SourceIdentity
 from media_mcp.contracts.events import (
+    MAX_EVENTS_PER_RESULT,
     AnalysisProfileLineage,
     DetectVideoEventsData,
     DetectVideoEventsMetrics,
     DetectVideoEventsRequest,
     DetectVideoEventsResult,
     EventEvidence,
-    MAX_EVENTS_PER_RESULT,
     VideoEvent,
 )
 from media_mcp.execution import LocalExecutionContext
@@ -55,6 +56,10 @@ from media_mcp.sources.workspace import (
 )
 
 TOOL_CONTRACT = "detect_video_events@0.1.0"
+#: What the metrics contract admits. The graph runner reports the value as a plain `str`; the contract
+#: model validates it when the metrics are built, so the casts below only tell the type checker what
+#: that validation already enforces.
+_BusOutcome = Literal["eos", "range-complete", "error"]
 
 
 class AnalysisProfileUnsupported(RuntimeError):
@@ -76,7 +81,7 @@ class _Run:
 
 
 class DetectVideoEventsService:
-    def __init__(
+    def __init__(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
         self,
         *,
         execution_context: LocalExecutionContext,
@@ -99,9 +104,7 @@ class DetectVideoEventsService:
         started_ns = monotonic_ns()
         execution = self._execution_ref(request)
 
-        def error_result(
-            operation_id: str, failure: OperationFailure
-        ) -> DetectVideoEventsResult:
+        def error_result(operation_id: str, failure: OperationFailure) -> DetectVideoEventsResult:
             return self._error_result(operation_id, execution, started_ns, failure)
 
         if request.workspace_id != self._execution_context.workspace_handle.workspace_id:
@@ -112,9 +115,7 @@ class DetectVideoEventsService:
         if profile is None:
             return error_result(
                 token_urlsafe(18),
-                OperationFailure.inference_stage(
-                    AnalysisProfileUnsupported("The analysis profile is not installed.")
-                ),
+                OperationFailure.inference_stage(AnalysisProfileUnsupported("The analysis profile is not installed.")),
             )
 
         return await run_idempotent_operation(
@@ -128,9 +129,7 @@ class DetectVideoEventsService:
             ),
             request_hash=self._request_hash(request),
             capacity=self._capacity,
-            execute=lambda operation_id: self._execute(
-                request, profile, operation_id, execution, started_ns
-            ),
+            execute=lambda operation_id: self._execute(request, profile, operation_id, execution, started_ns),
             error_result=error_result,
             cancelled_error_type=VideoEventAnalysisCancelled,
         )
@@ -150,9 +149,7 @@ class DetectVideoEventsService:
         deadline: CancelScope | None = None
         try:
             with fail_after(request.execution.timeout_seconds) as deadline:
-                async with self._source_resolver.lease(
-                    self._execution_context, request.source
-                ) as resolved:
+                async with self._source_resolver.lease(self._execution_context, request.source) as resolved:
                     verified = resolved
                     run = _Run(
                         request=request,
@@ -185,13 +182,11 @@ class DetectVideoEventsService:
             operation_id,
             execution,
             started_ns,
-            failure,
+            failure,  # pylint: disable=used-before-assignment  # every except arm above assigns it or raises; the try body returns
             source=None if verified is None else self._source_identity(request, verified),
         )
 
-    async def _analyse(
-        self, run: _Run, execution: ExecutionRef, started_ns: int
-    ) -> DetectVideoEventsResult:
+    async def _analyse(self, run: _Run, execution: ExecutionRef, started_ns: int) -> DetectVideoEventsResult:
         requested = run.request.options.source_range
         analysis = await self._analyzer.analyze(
             run.resolved.path,
@@ -211,7 +206,7 @@ class DetectVideoEventsService:
                 source=self._source_identity(run.request, run.resolved),
             )
         events, artifacts = await self._publish(run, detected)
-        return DetectVideoEventsResult(
+        return DetectVideoEventsResult(  # pyright: ignore[reportCallIssue]  # the default of `warnings` sits in its Annotated Field, which pyright does not read
             status="ok",
             operation_id=run.operation_id,
             source=self._source_identity(run.request, run.resolved),
@@ -226,8 +221,8 @@ class DetectVideoEventsService:
             execution=execution,
             metrics=DetectVideoEventsMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
-                bus_outcome=analysis.bus_outcome,
-                pipeline_final_state=analysis.pipeline_final_state,
+                bus_outcome=cast(_BusOutcome, analysis.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState, analysis.pipeline_final_state),
             ),
         )
 
@@ -271,12 +266,8 @@ class DetectVideoEventsService:
             thumbnails = published
         return (
             tuple(
-                self._event(
-                    run.profile, event, identity, thumbnail, run.resolved.source_id
-                )
-                for event, identity, thumbnail in zip(
-                    detected, identities, thumbnails, strict=True
-                )
+                self._event(run.profile, event, identity, thumbnail, run.resolved.source_id)
+                for event, identity, thumbnail in zip(detected, identities, thumbnails, strict=True)
             ),
             published,
         )
@@ -287,9 +278,7 @@ class DetectVideoEventsService:
         async with AsyncExitStack() as stack:
             staged = []
             for event in detected:
-                item = await stack.enter_async_context(
-                    self._artifact_store.stage(self._execution_context)
-                )
+                item = await stack.enter_async_context(self._artifact_store.stage(self._execution_context))
                 item.path.write_bytes(
                     await self._analyzer.capture_frame(
                         run.resolved.path,
@@ -314,9 +303,7 @@ class DetectVideoEventsService:
                             tool_contract=TOOL_CONTRACT,
                         ),
                     )
-                    for item, identity, event in zip(
-                        staged, identities, detected, strict=True
-                    )
+                    for item, identity, event in zip(staged, identities, detected, strict=True)
                 ),
             )
         return tuple(
@@ -332,9 +319,7 @@ class DetectVideoEventsService:
         )
 
     @staticmethod
-    def _source_identity(
-        request: DetectVideoEventsRequest, resolved: ResolvedSource
-    ) -> SourceIdentity:
+    def _source_identity(request: DetectVideoEventsRequest, resolved: ResolvedSource) -> SourceIdentity:
         """One definition, so a success and a failure describe the source the same way."""
         return SourceIdentity(
             uri=request.source.uri,
@@ -388,9 +373,7 @@ class DetectVideoEventsService:
         )
 
     @classmethod
-    def _actual_range(
-        cls, analysis: EventAnalysis, requested: SourceTimeRange
-    ) -> SourceTimeRange:
+    def _actual_range(cls, analysis: EventAnalysis, requested: SourceTimeRange) -> SourceTimeRange:
         """What was analysed, which a keyframe-snapped start and an early end both move."""
         if not analysis.frames:
             return cls._instant(requested.start_ns)
@@ -417,9 +400,7 @@ class DetectVideoEventsService:
     def _request_hash(request: DetectVideoEventsRequest) -> str:
         payload = request.model_dump(mode="json")
         payload.pop("idempotency_key")
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         return sha256(canonical).hexdigest()
 
     @staticmethod
@@ -435,10 +416,7 @@ class DetectVideoEventsService:
         return ExecutionRef(
             tool_contract=TOOL_CONTRACT,
             pipeline="dlstreamer-profile-event-analysis",
-            configuration=(
-                f"{request.options.analysis_profile_id}@"
-                f"{request.options.analysis_profile_version}"
-            ),
+            configuration=(f"{request.options.analysis_profile_id}@{request.options.analysis_profile_version}"),
             reproducibility="model_bound",
             model_profile=request.options.analysis_profile_id,
         )
@@ -452,7 +430,7 @@ class DetectVideoEventsService:
         *,
         source: SourceIdentity | None = None,
     ) -> DetectVideoEventsResult:
-        return DetectVideoEventsResult(
+        return DetectVideoEventsResult(  # pyright: ignore[reportCallIssue]  # the defaults of `warnings` and `error` sit in their Annotated Fields, which pyright does not read
             status=failure.status,
             operation_id=operation_id,
             source=source,
@@ -461,8 +439,8 @@ class DetectVideoEventsService:
             execution=execution,
             metrics=DetectVideoEventsMetrics(
                 elapsed_ns=monotonic_ns() - started_ns,
-                bus_outcome=failure.bus_outcome,
-                pipeline_final_state=failure.pipeline_final_state,
+                bus_outcome=cast(_BusOutcome | None, failure.bus_outcome),
+                pipeline_final_state=cast(PipelineFinalState | None, failure.pipeline_final_state),
             ),
             error=failure.structured_error,
         )

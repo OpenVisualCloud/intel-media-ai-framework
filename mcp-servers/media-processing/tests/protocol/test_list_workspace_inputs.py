@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """`list_workspace_inputs` through the client: its schema, its envelope, and its failure path.
 
 The ordering, bound, exclusions, and digests are unit claims and live in
@@ -18,7 +19,6 @@ from media_mcp.contracts.probe import ProbeVideoResult
 from media_mcp.contracts.workspace import ListWorkspaceInputsResult
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.mcp.server import PROTOCOL_VERSION, create_server, instructions_for
-
 from media_mcp.pipelines.discover import DiscoveredMedia, DiscoveredVideoStream
 from media_mcp.sources.listing import WorkspaceSourceLister
 from media_mcp.sources.workspace import WorkspaceSourceResolver

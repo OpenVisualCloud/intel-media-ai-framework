@@ -15,14 +15,13 @@ from publication.tool_reference import (
     replace_section,
     rewritten,
 )
+from publication.tool_surface import advertised_tools
 
 
 def test_the_checked_in_block_matches_the_advertised_schemas() -> None:
     current = TOOL_API_PATH.read_text(encoding="utf-8")
 
-    assert rewritten(TOOL_API_PATH) == current, (
-        "the generated tool reference is stale — run `make export-schemas`"
-    )
+    assert rewritten(TOOL_API_PATH) == current, "the generated tool reference is stale — run `make export-schemas`"
 
 
 def test_the_block_is_regenerated_in_place_and_leaves_the_prose_alone() -> None:
@@ -53,8 +52,6 @@ def test_a_missing_marker_fails_loudly_rather_than_writing_nothing() -> None:
 
 def test_every_advertised_tool_appears_in_the_block() -> None:
     """A tool the server serves but the document never names is a tool nobody can discover."""
-    from publication.tool_surface import advertised_tools
-
     block = TOOL_API_PATH.read_text(encoding="utf-8")
     missing = sorted(tool.name for tool in advertised_tools() if f"### `{tool.name}`" not in block)
 

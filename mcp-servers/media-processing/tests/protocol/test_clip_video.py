@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 from hashlib import sha256
 from pathlib import Path
 
@@ -34,17 +35,11 @@ def _video_stream(**overrides) -> DiscoveredVideoStream:
 
 
 class FakeVideoDiscoverer:
-    def __init__(
-        self, *, video_streams: tuple[DiscoveredVideoStream, ...] | None = None
-    ) -> None:
+    def __init__(self, *, video_streams: tuple[DiscoveredVideoStream, ...] | None = None) -> None:
         self.calls = 0
-        self.video_streams = (
-            _video_stream(),
-        ) if video_streams is None else video_streams
+        self.video_streams = (_video_stream(),) if video_streams is None else video_streams
 
-    async def discover(
-        self, source_path: Path, timeout_seconds: float
-    ) -> DiscoveredMedia:
+    async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia:
         self.calls += 1
         return DiscoveredMedia(
             container="video/quicktime, variant=iso",
@@ -74,9 +69,7 @@ class FakeVideoClipper:
         plan.output_path.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"controlled-mp4")
         window = plan.window
         actual_start_ns = (
-            window.start_ns // 1_000_000_000 * 1_000_000_000
-            if window.align_start_to_access_point
-            else window.start_ns
+            window.start_ns // 1_000_000_000 * 1_000_000_000 if window.align_start_to_access_point else window.start_ns
         )
         return VideoClip(
             frame_count=(window.stop_ns - actual_start_ns) * 30 // 1_000_000_000,
@@ -108,9 +101,7 @@ def _request(context, digest, **overrides) -> dict[str, object]:
         "workspace_id": context.workspace_handle.workspace_id,
         "idempotency_key": "clip-operation",
         "source": {"uri": "workspace://inputs/clip.mp4", "expected_sha256": digest},
-        "options": {
-            "source_range": {"start_ns": 1_200_000_000, "end_ns": 1_800_000_000}
-        },
+        "options": {"source_range": {"start_ns": 1_200_000_000, "end_ns": 1_800_000_000}},
         "execution": {"timeout_seconds": 10},
     }
     return payload | overrides
@@ -155,9 +146,7 @@ async def test_clip_video_service_and_mcp_results_match(tmp_path) -> None:
     )
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "clip_video", _request(context, digest, idempotency_key="mcp-call")
-        )
+        response = await client.call_tool("clip_video", _request(context, digest, idempotency_key="mcp-call"))
 
     through_mcp = ClipVideoResult.model_validate(response.structured_content)
     assert response.result_type == "complete"
@@ -204,9 +193,7 @@ async def test_clip_video_defaults_to_keyframe_alignment_and_reports_the_drift(
         "mp4mux",
         "filesink",
     ]
-    assert result.execution.configuration == (
-        "h264-remux-video-only-mp4-keyframe-start-finite-video-poc-v1"
-    )
+    assert result.execution.configuration == ("h264-remux-video-only-mp4-keyframe-start-finite-video-poc-v1")
     # The artifact's applicable range is the range the bytes cover, not the one asked for.
     assert result.artifacts[0].source_range == result.data.actual_source_range
     assert result.artifacts[0].media_type == "video/mp4"
@@ -275,9 +262,7 @@ async def test_the_two_alignments_publish_different_artifacts_for_one_range(
     async with Client(server, mode=PROTOCOL_VERSION) as client:
         keyframe_response = await client.call_tool(
             "clip_video",
-            _request(
-                context, digest, idempotency_key="keyframe", options=keyframe_options
-            ),
+            _request(context, digest, idempotency_key="keyframe", options=keyframe_options),
         )
         exact_response = await client.call_tool(
             "clip_video",
@@ -384,9 +369,7 @@ async def test_clip_video_rejects_a_range_past_the_source_duration(tmp_path) -> 
             _request(
                 context,
                 digest,
-                options={
-                    "source_range": {"start_ns": 0, "end_ns": 3_000_000_000}
-                },
+                options={"source_range": {"start_ns": 0, "end_ns": 3_000_000_000}},
             ),
         )
 
@@ -493,6 +476,7 @@ async def test_clip_video_schema_requires_a_range_and_marks_artifact_write(
     # A caller chooses a tool from its name and description alone, so the two facts it would
     # otherwise discover by being surprised have to be in that string: the artifact carries no
     # audio, and the default alignment returns more footage than was asked for.
+    assert tool.description is not None
     assert "video-only" in tool.description
     assert "extract_audio" in tool.description
     # `StartAlignment`'s docstring sits after a `Literal` assignment, where the model cannot see it,
@@ -508,9 +492,7 @@ async def test_clip_video_reports_monotonic_request_progress(tmp_path) -> None:
     server = _server(context, FakeVideoDiscoverer(), FakeVideoClipper())
     updates: list[tuple[float, float | None, str | None]] = []
 
-    async def record_progress(
-        progress: float, total: float | None, message: str | None
-    ) -> None:
+    async def record_progress(progress: float, total: float | None, message: str | None) -> None:
         updates.append((progress, total, message))
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:

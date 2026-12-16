@@ -9,18 +9,22 @@ The bindings are scripted rather than mocked away as a boundary: the boundary th
 runner's `finally`, and the toolkit is the *input* to it.
 """
 
+# pylint: disable=too-many-lines  # one fake toolkit and the runner's whole sequencing claims share it
+
+from dataclasses import replace
 from typing import NamedTuple
 
 import pytest
 
+from media_mcp.pipelines.gst_events import _ANALYSIS_GRAPH, _CAPTURE_GRAPH
 from media_mcp.pipelines.gst_graph import (
+    KEY_UNIT_SEEK_LEAD_NS,
     READ_THE_BUS,
     Consumption,
     DecodedBranch,
     GraphDiagnostics,
     GraphRunner,
     GraphSpec,
-    KEY_UNIT_SEEK_LEAD_NS,
     SeekGate,
     SeekRequest,
     completed_with,
@@ -49,9 +53,7 @@ _SPEC = GraphSpec(
     static_links=(("convert", "sink"),),
     demux_media_prefix="video/",
     demux_downstream="decoder",
-    decoded=DecodedBranch(
-        decoder="decoder", media_prefix="video/x-raw", downstream="convert"
-    ),
+    decoded=DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="convert"),
 )
 _REMUX_SPEC = GraphSpec(
     name="stub-remux",
@@ -98,6 +100,7 @@ _DIAGNOSTICS = GraphDiagnostics(
     incomplete_message="The stub graph did not complete.",
 )
 
+
 def test_graph_spec_rejects_an_alias_it_does_not_declare() -> None:
     """A mistyped alias must fail at construction, because it cannot fail anywhere useful later.
 
@@ -106,17 +109,9 @@ def test_graph_spec_rejects_an_alias_it_does_not_declare() -> None:
     the run reports a startup or missing-stream failure instead of the coding error it is.
     """
     with pytest.raises(ValueError, match="downstream"):
-        _replace_spec(
-            decoded=DecodedBranch(
-                decoder="decoder", media_prefix="video/x-raw", downstream="converter"
-            )
-        )
+        _replace_spec(decoded=DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="converter"))
     with pytest.raises(ValueError, match="decoder"):
-        _replace_spec(
-            decoded=DecodedBranch(
-                decoder="decode", media_prefix="video/x-raw", downstream="convert"
-            )
-        )
+        _replace_spec(decoded=DecodedBranch(decoder="decode", media_prefix="video/x-raw", downstream="convert"))
     with pytest.raises(ValueError, match="demux_downstream"):
         _replace_spec(demux_downstream="decode")
     with pytest.raises(ValueError, match="static_links"):
@@ -204,7 +199,7 @@ _SEGMENT = "segment"
 class _StateResult(NamedTuple):
     """Both shapes the real return value is read through: unpacked, and by `.state`."""
 
-    change: int
+    change: int | str  # the fake's changes are the strings the runner compares against
     state: int
     pending: int
 
@@ -257,7 +252,6 @@ class _FakeElement:
         pipeline = self._recorder.pipeline
         if hasattr(pipeline, "drained"):
             pipeline.drained = True
-        return None
 
 
 class _FakeBus:
@@ -341,7 +335,7 @@ class _FakePipeline:
     def add(self, _element) -> None:
         return None
 
-    def set_state(self, state: int):
+    def set_state(self, state: int) -> str:
         self.states_requested.append(state)
         self.state = state
         return "ok"
@@ -414,9 +408,7 @@ class _FakeGst:
         journal: list[str] | None = None,
         seek_succeeds: bool = True,
     ) -> None:
-        self.pipeline = _FakePipeline(
-            [] if journal is None else journal, seek_succeeds=seek_succeeds
-        )
+        self.pipeline = _FakePipeline([] if journal is None else journal, seek_succeeds=seek_succeeds)
         self.pipeline.pad = pad
         self.pad_added_handlers = 0
         #: Every direct pull of an appsink, by element name.
@@ -434,8 +426,8 @@ class _FakeGst:
             def make(_factory, name):
                 return _FakeElement(name, outer._pad, outer)
 
-        self.Pipeline = _Pipeline
-        self.ElementFactory = _ElementFactory
+        self.Pipeline = _Pipeline  # pylint: disable=invalid-name  # mirrors the toolkit's attribute
+        self.ElementFactory = _ElementFactory  # pylint: disable=invalid-name  # mirrors the toolkit's attribute
 
     @staticmethod
     def version_string() -> str:
@@ -447,9 +439,7 @@ class _RecordingOperation:
 
     waits_for_output = False
 
-    def __init__(
-        self, *, seek: SeekRequest | None = None, journal: list[str] | None = None
-    ) -> None:
+    def __init__(self, *, seek: SeekRequest | None = None, journal: list[str] | None = None) -> None:
         self._seek = seek
         self.elements: dict[str, object] | None = None
         #: Shared with the fake pipeline when a test passes one, so a single ordered log
@@ -553,9 +543,7 @@ async def _run(
     inside that thread, so calling `run` directly would report every run as cancelled.
     """
     lifecycle: list[str] = []
-    runner = GraphRunner(
-        spec, diagnostics, clock=lambda: 0, observer=lifecycle.append
-    )
+    runner = GraphRunner(spec, diagnostics, clock=lambda: 0, observer=lifecycle.append)
 
     def worker(toolkit, graph_operation, interruptions):
         return runner.run(
@@ -645,9 +633,7 @@ async def test_graph_runner_reports_end_of_stream_as_the_operations_own_failure(
         pytest.param(True, _FLUSH | _ACCURATE, id="accurate"),
     ],
 )
-async def test_graph_runner_seeks_with_the_flags_the_operation_asked_for(
-    accurate: bool, expected_flags: int
-) -> None:
+async def test_graph_runner_seeks_with_the_flags_the_operation_asked_for(accurate: bool, expected_flags: int) -> None:
     """The two flag pairs are not interchangeable, so both directions need pinning here.
 
     `KEY_UNIT` snaps to the access point at or before the start and decodes forward, which is
@@ -671,9 +657,7 @@ async def test_graph_runner_seeks_with_the_flags_the_operation_asked_for(
     assert lifecycle == ["PLAYING", "NULL"]
     # A key-unit seek is aimed one lead early (`KEY_UNIT_SEEK_LEAD_NS`); an accurate one is not.
     issued_ns = 2_500_000_000 - (0 if accurate else KEY_UNIT_SEEK_LEAD_NS)
-    assert gst.pipeline.seeks == [
-        (1.0, "time", expected_flags, "set", issued_ns, "set", 3_500_000_000)
-    ]
+    assert gst.pipeline.seeks == [(1.0, "time", expected_flags, "set", issued_ns, "set", 3_500_000_000)]
     # PAUSED first so the seek has a pre-rolled pipeline to flush, then PLAYING, then the
     # controller's terminal transition.
     assert gst.pipeline.states_requested == [_PAUSED, _PLAYING, _NULL]
@@ -790,9 +774,7 @@ async def test_graph_runner_reports_what_the_seek_gate_dropped() -> None:
     pad = _FakePad()
     gst = _FakeGst(pad)
     gst.pipeline.after_seek = (1_066_666_666, (1_066_666_666, 2_000_000_000, 3_000_000_000))
-    operation = _RecordingOperation(
-        seek=SeekRequest(start_ns=3_000_000_000, stop_ns=None, accurate=False)
-    )
+    operation = _RecordingOperation(seek=SeekRequest(start_ns=3_000_000_000, stop_ns=None, accurate=False))
 
     outcome, lifecycle = await _run(gst, operation)
 
@@ -809,9 +791,7 @@ async def test_graph_runner_refuses_a_key_unit_seek_that_landed_after_its_instan
     pad = _FakePad()
     gst = _FakeGst(pad)
     gst.pipeline.after_seek = (3_066_666_666, (3_066_666_666,))
-    operation = _RecordingOperation(
-        seek=SeekRequest(start_ns=3_000_000_000, stop_ns=None, accurate=False)
-    )
+    operation = _RecordingOperation(seek=SeekRequest(start_ns=3_000_000_000, stop_ns=None, accurate=False))
     lifecycle: list[str] = []
 
     with pytest.raises(_StubError, match="without losing frames") as refused:
@@ -838,9 +818,7 @@ async def test_an_accurate_seek_gets_no_gate() -> None:
     pad = _FakePad()
     gst = _FakeGst(pad)
     gst.pipeline.after_seek = (3_066_666_666, (3_066_666_666,))
-    operation = _RecordingOperation(
-        seek=SeekRequest(start_ns=3_000_000_000, stop_ns=3_500_000_000, accurate=True)
-    )
+    operation = _RecordingOperation(seek=SeekRequest(start_ns=3_000_000_000, stop_ns=3_500_000_000, accurate=True))
 
     outcome, _ = await _run(gst, operation)
 
@@ -862,8 +840,6 @@ class _ErrorBus(_FakeBus):
 @pytest.mark.parametrize("code", [None, "MODEL_PROFILE_UNAVAILABLE"])
 async def test_a_bus_error_mid_run_carries_the_graphs_own_code(code) -> None:
     """Corrupt media by default; a graph that reads no media names its own stage's code instead."""
-    from dataclasses import replace
-
     gst = _FakeGst(_FakePad())
     gst.pipeline._bus = _ErrorBus()
     diagnostics = _DIAGNOSTICS if code is None else replace(_DIAGNOSTICS, bus_error_code=code)
@@ -878,8 +854,6 @@ async def test_a_bus_error_mid_run_carries_the_graphs_own_code(code) -> None:
 def test_the_event_analysis_graph_gates_its_lead_after_the_rate_converter_and_before_the_detector() -> None:
     """Gated where decoded frames enter, `videorate` would fill the lead with copies of the pre-roll
     frame, and every copy would still reach `gvadetect`. The capture graph has no rate converter."""
-    from media_mcp.pipelines.gst_events import _ANALYSIS_GRAPH, _CAPTURE_GRAPH
-
     order = [alias for alias, _ in _ANALYSIS_GRAPH.elements]
     assert _ANALYSIS_GRAPH.seek_gate_element == "detect"
     assert order.index("rate") < order.index("detect")
@@ -903,7 +877,7 @@ class _SinkBoundPipeline(_FakePipeline):
         super().__init__(journal)
         self.drained = False
 
-    def set_state(self, state: int):
+    def set_state(self, state: int) -> str:
         self.states_requested.append(state)
         if state != _PLAYING:
             self.state = state
@@ -968,7 +942,10 @@ async def _run_with_advancing_clock(
 
     def worker(toolkit, graph_operation, interruptions):
         return runner.run(
-            toolkit, graph_operation, stream_index=0, timeout_seconds=timeout_seconds,
+            toolkit,
+            graph_operation,
+            stream_index=0,
+            timeout_seconds=timeout_seconds,
             interruptions=interruptions,
         )
 
@@ -985,9 +962,7 @@ def _sink_bound_gst() -> tuple[_FakeGst, _SinkBoundPipeline, list[str]]:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    "seek", [None, SeekRequest(start_ns=3_000_000_000, stop_ns=None, accurate=False)]
-)
+@pytest.mark.parametrize("seek", [None, SeekRequest(start_ns=3_000_000_000, stop_ns=None, accurate=False)])
 async def test_the_sink_is_drained_while_the_pipeline_is_reaching_playing(seek) -> None:
     gst, pipeline, journal = _sink_bound_gst()
     operation = _PullingOperation(pipeline, seek=seek, journal=journal)
@@ -1042,9 +1017,7 @@ async def test_a_completion_seen_while_draining_still_meets_the_pumps_deadline_c
     runner = GraphRunner(_SPEC, _DIAGNOSTICS, clock=clock, observer=observe)
 
     def worker(toolkit, graph_operation, interruptions):
-        return runner.run(
-            toolkit, graph_operation, stream_index=0, timeout_seconds=2, interruptions=interruptions
-        )
+        return runner.run(toolkit, graph_operation, stream_index=0, timeout_seconds=2, interruptions=interruptions)
 
     with pytest.raises(_StubError, match="deadline"):
         await run_native(worker, gst, operation, interruptions=[])

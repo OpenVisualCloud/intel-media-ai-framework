@@ -37,10 +37,17 @@ async def _seed(conn):
         ("segment_other_tenant", "other", "transcript_segment", "other tenant speech"),
     ]
     for chunk_key, tenant, source_type, fused_text in rows:
-        await conn.execute(_INSERT_CHUNK_SQL, {
-            "source_id": _SOURCE_ID, "chunk_key": chunk_key, "tenant": tenant,
-            "source_type": source_type, "fused_text": fused_text, "classification": "internal",
-        })
+        await conn.execute(
+            _INSERT_CHUNK_SQL,
+            {
+                "source_id": _SOURCE_ID,
+                "chunk_key": chunk_key,
+                "tenant": tenant,
+                "source_type": source_type,
+                "fused_text": fused_text,
+                "classification": "internal",
+            },
+        )
 
 
 def _speech(moment: dict) -> set[str]:
@@ -51,9 +58,14 @@ async def test_overlapping_speech_is_scoped_to_the_callers_tenant(conn):
     await _seed(conn)
 
     moment = await retrieve.resolve_moment(
-        conn, _SOURCE_ID, "pts_0", "reader", allowed_classifications=["internal"],
+        conn,
+        _SOURCE_ID,
+        "pts_0",
+        "reader",
+        allowed_classifications=["internal"],
     )
 
+    assert moment is not None
     assert _speech(moment) == {"the reader's speech"}
 
 
@@ -61,18 +73,28 @@ async def test_speech_of_another_classification_cannot_sit_beside_a_moment(conn)
     await _seed(conn)
 
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
-        await conn.execute(_INSERT_CHUNK_SQL, {
-            "source_id": _SOURCE_ID, "chunk_key": "segment_restricted", "tenant": "reader",
-            "source_type": "transcript_segment", "fused_text": "restricted speech",
-            "classification": "restricted",
-        })
+        await conn.execute(
+            _INSERT_CHUNK_SQL,
+            {
+                "source_id": _SOURCE_ID,
+                "chunk_key": "segment_restricted",
+                "tenant": "reader",
+                "source_type": "transcript_segment",
+                "fused_text": "restricted speech",
+                "classification": "restricted",
+            },
+        )
 
 
 async def test_a_filter_excluding_the_asset_resolves_neither_the_moment_nor_its_speech(conn):
     await _seed(conn)
 
     moment = await retrieve.resolve_moment(
-        conn, _SOURCE_ID, "pts_0", "reader", allowed_classifications=["public"],
+        conn,
+        _SOURCE_ID,
+        "pts_0",
+        "reader",
+        allowed_classifications=["public"],
     )
 
     assert moment is None

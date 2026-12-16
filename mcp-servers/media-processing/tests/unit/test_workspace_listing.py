@@ -75,9 +75,7 @@ def test_directories_dotfiles_and_symlinks_are_not_listed(tmp_path: Path) -> Non
     (tmp_path / "inputs" / ".hidden.mp4").write_bytes(b"moov")
     (tmp_path / "inputs" / "nested").mkdir()
 
-    assert [source.uri for source in listing(tmp_path).sources] == [
-        "workspace://inputs/clip.mp4"
-    ]
+    assert [source.uri for source in listing(tmp_path).sources] == ["workspace://inputs/clip.mp4"]
 
 
 def test_an_absent_input_directory_lists_nothing_rather_than_failing(tmp_path: Path) -> None:

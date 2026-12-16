@@ -11,13 +11,13 @@ from pydantic import ValidationError
 
 from media_mcp.contracts.common import ExecutionRef, SourceIdentity
 from media_mcp.contracts.detections import (
+    MAX_DETECTIONS_PER_FRAME,
+    MAX_IMAGES_PER_REQUEST,
+    DetectedImage,
     DetectObjectsData,
     DetectObjectsMetrics,
     DetectObjectsResult,
-    DetectedImage,
     ImageDetection,
-    MAX_DETECTIONS_PER_FRAME,
-    MAX_IMAGES_PER_REQUEST,
     ModelLineage,
     NormalizedBox,
 )
@@ -168,23 +168,52 @@ def test_a_zero_area_box_is_legal_because_a_detector_may_report_one() -> None:
 def test_the_public_field_set_is_pinned() -> None:
     """A field added without updating this test is a contract change nobody reviewed."""
     assert set(DetectObjectsResult.model_fields) == {
-        "status", "operation_id", "source", "data", "artifacts",
-        "model", "pipeline", "warnings", "execution", "metrics", "error",
+        "status",
+        "operation_id",
+        "source",
+        "data",
+        "artifacts",
+        "model",
+        "pipeline",
+        "warnings",
+        "execution",
+        "metrics",
+        "error",
     }
     assert set(DetectedImage.model_fields) == {
-        "artifact_uri", "source_pts_ns", "width", "height", "truncated", "detections",
+        "artifact_uri",
+        "source_pts_ns",
+        "width",
+        "height",
+        "truncated",
+        "detections",
     }
     assert set(ImageDetection.model_fields) == {
-        "detection_id", "label", "label_id", "confidence", "box", "crop_artifact_id",
+        "detection_id",
+        "label",
+        "label_id",
+        "confidence",
+        "box",
+        "crop_artifact_id",
     }
     # Added here because it was the one caller-visible model in this contract that nothing pinned:
     # `detect_objects` has no generated schema block, since `publication/tool_surface.py` configures
     # no model cache, so widening this model would otherwise land completely invisible.
     assert set(ModelLineage.model_fields) == {
-        "profile_id", "profile_version", "model_family", "precision",
-        "network_sha256", "weights_sha256",
-        "post_processing", "model_proc_sha256", "device", "threshold",
-        "preprocessing_backend", "input_width", "input_height", "input_layout",
+        "profile_id",
+        "profile_version",
+        "model_family",
+        "precision",
+        "network_sha256",
+        "weights_sha256",
+        "post_processing",
+        "model_proc_sha256",
+        "device",
+        "threshold",
+        "preprocessing_backend",
+        "input_width",
+        "input_height",
+        "input_layout",
         "input_color_order",
     }
 
@@ -231,7 +260,11 @@ def test_lineage_still_requires_the_values_a_null_never_explains() -> None:
     post-processing came from would otherwise publish a null checksum with nothing to interpret it.
     """
     for absent in (
-        "post_processing", "preprocessing_backend", "input_layout", "device", "profile_version",
+        "post_processing",
+        "preprocessing_backend",
+        "input_layout",
+        "device",
+        "profile_version",
     ):
         payload = _lineage().model_dump()
         del payload[absent]

@@ -82,9 +82,7 @@ def _best(frame: ObservedFrame, label: str, min_confidence: float) -> Observatio
     return max(candidates, key=lambda observation: observation.confidence)
 
 
-def reduce_cooccurrences(
-    frames: tuple[ObservedFrame, ...], rule: CooccurrenceRule
-) -> tuple[DetectedEvent, ...]:
+def reduce_cooccurrences(frames: tuple[ObservedFrame, ...], rule: CooccurrenceRule) -> tuple[DetectedEvent, ...]:
     """Reduce ordered observations to debounced co-occurrence events.
 
     `frames` arrive ordered by source presentation timestamp. This decision only ever looks at the

@@ -12,9 +12,9 @@ import re
 
 import psycopg
 import pytest
-
 import schema_apply
 import vectors
+
 from search import config
 
 _SOURCE_ID = "b" * 64
@@ -31,7 +31,11 @@ VALUES (%(tenant)s, %(source_id)s, %(chunk_key)s, 'video_frame', %(time_span)s::
 """
 
 _CONFIGURATION_COLUMNS = (
-    "vector_namespace", "embed_model", "embed_dim", "embed_query_prefix", "embed_document_prefix",
+    "vector_namespace",
+    "embed_model",
+    "embed_dim",
+    "embed_query_prefix",
+    "embed_document_prefix",
     "embed_max_input_words",
 )
 
@@ -39,15 +43,23 @@ _CONFIGURATION_COLUMNS = (
 @pytest.fixture
 async def source(conn):
     await conn.execute(
-        "INSERT INTO source_asset (tenant, source_id, classification) VALUES (%s, %s, 'public')", (_TENANT, _SOURCE_ID),
+        "INSERT INTO source_asset (tenant, source_id, classification) VALUES (%s, %s, 'public')",
+        (_TENANT, _SOURCE_ID),
     )
 
 
 async def _insert_chunk(conn, embedding, embed_status="embedded", time_span="[0,1)", key="pts_0"):
-    await conn.execute(_INSERT_CHUNK_SQL, {
-        "tenant": _TENANT, "source_id": _SOURCE_ID, "chunk_key": key, "time_span": time_span,
-        "embedding": embedding, "embed_status": embed_status,
-    })
+    await conn.execute(
+        _INSERT_CHUNK_SQL,
+        {
+            "tenant": _TENANT,
+            "source_id": _SOURCE_ID,
+            "chunk_key": key,
+            "time_span": time_span,
+            "embedding": embedding,
+            "embed_status": embed_status,
+        },
+    )
 
 
 def _fresh_database(pg_container, name: str) -> str:
@@ -116,19 +128,24 @@ async def test_a_moment_without_a_vector_needs_no_configuration(conn, source):
 @pytest.mark.parametrize(
     "constraint",
     [
-        "fusion_chunk_embedded_has_vector", "fusion_chunk_nonempty_time_span",
-        "fusion_chunk_vector_has_configuration", "indexing_record_counts_fit",
+        "fusion_chunk_embedded_has_vector",
+        "fusion_chunk_nonempty_time_span",
+        "fusion_chunk_vector_has_configuration",
+        "indexing_record_counts_fit",
     ],
 )
 async def test_each_constraint_is_declared_validated(conn, constraint):
-    assert await _scalar(
-        conn, "SELECT convalidated FROM pg_constraint WHERE conname = %s", (constraint,),
-    ) is True
+    assert (
+        await _scalar(
+            conn,
+            "SELECT convalidated FROM pg_constraint WHERE conname = %s",
+            (constraint,),
+        )
+        is True
+    )
 
 
-_INSERT_RUN_SQL = (
-    "INSERT INTO reindex_run (tenant, target_namespace, status, job_id) VALUES (%s, 'ns', %s, %s)"
-)
+_INSERT_RUN_SQL = "INSERT INTO reindex_run (tenant, target_namespace, status, job_id) VALUES (%s, 'ns', %s, %s)"
 
 
 @pytest.mark.parametrize("status", ["running", "completed", "completed_with_errors", "superseded"])
@@ -195,7 +212,8 @@ async def test_a_new_reindex_run_starts_running_at_the_beginning(conn):
 # Objects the schema deliberately does not define
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "table", ["media_chunks", "ingest_job", "relationship", "image_embedding", "reindex_jobs"],
+    "table",
+    ["media_chunks", "ingest_job", "relationship", "image_embedding", "reindex_jobs"],
 )
 async def test_a_table_outside_the_design_is_absent(conn, table):
     assert await _scalar(conn, "SELECT to_regclass(%s)", (table,)) is None
@@ -218,19 +236,24 @@ async def test_a_table_outside_the_design_is_absent(conn, table):
     ],
 )
 async def test_a_column_outside_the_design_is_absent(conn, table, column):
-    assert await _scalar(
-        conn,
-        "SELECT count(*) FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
-        (table, column),
-    ) == 0
+    assert (
+        await _scalar(
+            conn,
+            "SELECT count(*) FROM information_schema.columns WHERE table_name = %s AND column_name = %s",
+            (table, column),
+        )
+        == 0
+    )
 
 
 async def test_no_index_on_observation_embeddings_remains(conn):
-    assert await _scalar(
-        conn,
-        "SELECT count(*) FROM pg_indexes WHERE tablename = 'text_observation' "
-        "AND indexname LIKE '%%embed%%'",
-    ) == 0
+    assert (
+        await _scalar(
+            conn,
+            "SELECT count(*) FROM pg_indexes WHERE tablename = 'text_observation' AND indexname LIKE '%%embed%%'",
+        )
+        == 0
+    )
 
 
 async def test_the_clip_artifact_kind_is_rejected(conn, source):
@@ -281,7 +304,8 @@ def test_an_empty_database_gets_the_schema_and_its_checksum(pg_container):
 
     assert exit_code == 0, output
     assert schema_apply.psql(pg_container, database, "SELECT checksum FROM schema_baseline") == (
-        0, f"{_CHECKSUM}\n",
+        0,
+        f"{_CHECKSUM}\n",
     )
 
 
@@ -308,7 +332,8 @@ def test_a_differing_checksum_stops_with_a_recreate_instruction(pg_container):
     assert "recreate the database" in output
     assert schema_apply.psql(pg_container, database, "SELECT to_regclass('baseline_extra')") == (0, "\n")
     assert schema_apply.psql(pg_container, database, "SELECT checksum FROM schema_baseline") == (
-        0, f"{_CHECKSUM}\n",
+        0,
+        f"{_CHECKSUM}\n",
     )
 
 

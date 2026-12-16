@@ -1,7 +1,6 @@
 import ast
 from pathlib import Path
 
-
 REPOSITORY_ROOT = Path(__file__).parents[2]
 PRODUCTION_ROOT = REPOSITORY_ROOT / "src" / "media_mcp"
 
@@ -21,9 +20,7 @@ def _imported_modules(path: Path) -> set[str]:
     point: an import that exists only for a type checker still inverts the dependency arrow.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    package = ".".join(
-        path.relative_to(PRODUCTION_ROOT.parent).with_suffix("").parts[:-1]
-    )
+    package = ".".join(path.relative_to(PRODUCTION_ROOT.parent).with_suffix("").parts[:-1])
     modules: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -63,9 +60,7 @@ def test_no_layer_below_the_transport_imports_the_transport() -> None:
                 for module in _imported_modules(path)
                 if module == TRANSPORT_PACKAGE or module.startswith(f"{TRANSPORT_PACKAGE}.")
             )
-            offenders.extend(
-                f"{path.relative_to(REPOSITORY_ROOT)} imports {module}" for module in forbidden
-            )
+            offenders.extend(f"{path.relative_to(REPOSITORY_ROOT)} imports {module}" for module in forbidden)
 
     assert inspected, "no modules were inspected; the production layout changed"
     assert not offenders, (

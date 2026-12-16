@@ -5,18 +5,18 @@ from pydantic import Field, model_validator
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.common import (
     ARTIFACTS_DESCRIPTION,
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.source import SourceRef
 
@@ -81,9 +81,7 @@ class ChunkVideoExecution(ContractModel):
 
 class ChunkVideoRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: ChunkVideoOptions = Field(default_factory=ChunkVideoOptions)
     execution: ChunkVideoExecution = Field(default_factory=ChunkVideoExecution)
@@ -115,9 +113,7 @@ class VideoChunkRecord(ContractModel):
             "bytes."
         ),
     )
-    index: int = Field(
-        ge=0, description="Position in the chunk set, from 0, in source order with no gaps."
-    )
+    index: int = Field(ge=0, description="Position in the chunk set, from 0, in source order with no gaps.")
     source_range: SourceTimeRange = Field(
         description=(
             "Which part of the source these bytes cover, measured from the pipeline. **The chunk's "
@@ -157,17 +153,13 @@ class ChunkVideoData(ContractModel):
     for the same reason `clip_video` does not: one video stream is copied.
     """
 
-    container: Literal["video/mp4"] = Field(
-        default="video/mp4", description="Always video/mp4, for every chunk."
-    )
+    container: Literal["video/mp4"] = Field(default="video/mp4", description="Always video/mp4, for every chunk.")
     video_codec: Literal["video/x-h264"] = Field(
         default="video/x-h264", description="Always H.264, copied from the source."
     )
     audio_included: Literal[False] = Field(
         default=False,
-        description=(
-            "Always false. Call extract_audio with a chunk's reported source range for its audio."
-        ),
+        description=("Always false. Call extract_audio with a chunk's reported source range for its audio."),
     )
     re_encoded: Literal[False] = Field(
         default=False,
@@ -218,22 +210,13 @@ class ChunkVideoData(ContractModel):
             raise ValueError("chunks must be indexed in order from zero")
         for earlier, later in zip(self.chunks, self.chunks[1:]):
             if earlier.source_range.end_ns != later.source_range.start_ns:
-                raise ValueError(
-                    "adjacent chunks must meet exactly: no source-time gap and no overlap"
-                )
+                raise ValueError("adjacent chunks must meet exactly: no source-time gap and no overlap")
         first, last = self.chunks[0].source_range, self.chunks[-1].source_range
-        if (
-            self.actual_source_range.start_ns != first.start_ns
-            or self.actual_source_range.end_ns != last.end_ns
-        ):
+        if self.actual_source_range.start_ns != first.start_ns or self.actual_source_range.end_ns != last.end_ns:
             raise ValueError("actual_source_range must span exactly the published chunks")
-        final_is_short = (
-            last.end_ns - last.start_ns
-        ) < self.requested_chunk_duration_ns
+        final_is_short = (last.end_ns - last.start_ns) < self.requested_chunk_duration_ns
         if self.final_chunk_is_short != final_is_short:
-            raise ValueError(
-                "final_chunk_is_short must be derived from the final chunk's measured duration"
-            )
+            raise ValueError("final_chunk_is_short must be derived from the final chunk's measured duration")
         return self
 
 
@@ -242,9 +225,7 @@ class ChunkPipelineLineage(ContractModel):
 
     image: str = Field(description="The container image the pipeline ran in.")
     gstreamer: str = Field(description="The GStreamer version inside that image.")
-    elements: list[str] = Field(
-        description="The pipeline elements, in order. Diagnostic — no caller may supply these."
-    )
+    elements: list[str] = Field(description="The pipeline elements, in order. Diagnostic — no caller may supply these.")
 
 
 class ChunkVideoMetrics(ExecutionMetrics):

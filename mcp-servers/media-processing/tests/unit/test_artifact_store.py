@@ -1,19 +1,24 @@
-from contextlib import AsyncExitStack
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import os
-from pathlib import PurePosixPath
+from contextlib import AsyncExitStack
 from hashlib import sha256
+from pathlib import PurePosixPath
 from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.artifacts.provenance import ArtifactOrigin
 from media_mcp.artifacts.workspace import (
+    PROVENANCE_DIRECTORY,
+    STAGING_DIRECTORY_MODE,
     ArtifactPublication,
     ArtifactStoreError,
     ArtifactUnreadableError,
-    PROVENANCE_DIRECTORY,
-    STAGING_DIRECTORY_MODE,
     WorkspaceArtifactStore,
     grants_consumer_access,
 )
@@ -92,9 +97,7 @@ async def test_artifact_finalization_is_atomic_and_immutable(tmp_path) -> None:
 
     async with store.stage(context) as staged:
         staged.path.write_bytes(artifact_bytes)
-        stored = await store.finalize(
-            context, staged, relative_path, _origin("artifact")
-        )
+        stored = await store.finalize(context, staged, relative_path, _origin("artifact"))
 
     assert stored.path.read_bytes() == artifact_bytes
     assert stored.sha256 == sha256(artifact_bytes).hexdigest()
@@ -105,17 +108,13 @@ async def test_artifact_finalization_is_atomic_and_immutable(tmp_path) -> None:
 
     async with store.stage(context) as staged:
         staged.path.write_bytes(artifact_bytes)
-        replay = await store.finalize(
-            context, staged, relative_path, _origin("artifact")
-        )
+        replay = await store.finalize(context, staged, relative_path, _origin("artifact"))
     assert replay == stored
 
     with pytest.raises(ArtifactStoreError):
         async with store.stage(context) as staged:
             staged.path.write_bytes(b"RIFF-conflicting-wave")
-            await store.finalize(
-                context, staged, relative_path, _origin("artifact")
-            )
+            await store.finalize(context, staged, relative_path, _origin("artifact"))
 
     assert stored.path.read_bytes() == artifact_bytes
     staging_root = workspace_root / "artifacts" / ".staging"
@@ -124,9 +123,7 @@ async def test_artifact_finalization_is_atomic_and_immutable(tmp_path) -> None:
 
 @pytest.mark.parametrize("operator_umask", [0o022, 0o077])
 @pytest.mark.anyio
-async def test_a_published_artifact_is_readable_by_a_process_that_does_not_own_it(
-    tmp_path, operator_umask
-) -> None:
+async def test_a_published_artifact_is_readable_by_a_process_that_does_not_own_it(tmp_path, operator_umask) -> None:
     """A consuming service mounting this workspace reads the bytes, whatever our umask was.
 
     We recommended volume-mounting the workspace to another team, which only works if a different UID
@@ -153,9 +150,7 @@ async def test_a_published_artifact_is_readable_by_a_process_that_does_not_own_i
                 staged.path.stat().st_mode & 0o777,
                 staged.path.parent.stat().st_mode & 0o777,
             )
-            stored = await store.finalize(
-                context, staged, relative_path, _origin("frame")
-            )
+            stored = await store.finalize(context, staged, relative_path, _origin("frame"))
     finally:
         os.umask(previous_umask)
 
@@ -168,9 +163,7 @@ async def test_a_published_artifact_is_readable_by_a_process_that_does_not_own_i
         artifact_root / PROVENANCE_DIRECTORY / "frames",
         artifact_root / PROVENANCE_DIRECTORY / "frames" / "nested",
     ]
-    record_path = (
-        artifact_root / PROVENANCE_DIRECTORY / f"{relative_path.as_posix()}.json"
-    )
+    record_path = artifact_root / PROVENANCE_DIRECTORY / f"{relative_path.as_posix()}.json"
     for directory in published_directories:
         assert directory.stat().st_mode & 0o777 == PUBLISHED_DIRECTORY_MODE, directory
     assert stored.path.stat().st_mode & 0o777 == PUBLISHED_FILE_MODE
@@ -200,9 +193,7 @@ def _published_paths(workspace_root, relative_path: PurePosixPath):
 
 @pytest.mark.parametrize("operator_umask", [0o022, 0o077])
 @pytest.mark.anyio
-async def test_publication_repairs_an_owner_only_tree_an_earlier_build_wrote(
-    tmp_path, operator_umask
-) -> None:
+async def test_publication_repairs_an_owner_only_tree_an_earlier_build_wrote(tmp_path, operator_umask) -> None:
     """Republishing repairs the modes of files an earlier build already published.
 
     An upgraded workspace holds artifacts written when the store published `0400` files inside `0700`
@@ -239,9 +230,7 @@ async def test_publication_repairs_an_owner_only_tree_an_earlier_build_wrote(
     try:
         async with store.stage(context) as staged:
             staged.path.write_bytes(artifact_bytes)
-            stored = await store.finalize(
-                context, staged, relative_path, _origin("frame")
-            )
+            stored = await store.finalize(context, staged, relative_path, _origin("frame"))
     finally:
         os.umask(previous_umask)
 
@@ -299,9 +288,7 @@ async def test_publication_tolerates_an_artifact_root_whose_mode_cannot_be_set(
     try:
         async with store.stage(context) as staged:
             staged.path.write_bytes(artifact_bytes)
-            stored = await store.finalize(
-                context, staged, relative_path, _origin("frame")
-            )
+            stored = await store.finalize(context, staged, relative_path, _origin("frame"))
     finally:
         os.umask(previous_umask)
 
@@ -318,9 +305,7 @@ async def test_publication_tolerates_an_artifact_root_whose_mode_cannot_be_set(
 
 
 @pytest.mark.anyio
-async def test_publication_refuses_a_root_that_is_neither_readable_nor_correctable(
-    tmp_path, monkeypatch
-) -> None:
+async def test_publication_refuses_a_root_that_is_neither_readable_nor_correctable(tmp_path, monkeypatch) -> None:
     """The other side of the tolerance: an artifact nobody can read is not published.
 
     Tolerating a failed `chmod` is only safe while the mode already on disk grants what a mounting
@@ -375,9 +360,7 @@ async def test_publication_refuses_a_root_that_is_neither_readable_nor_correctab
         (0o600, STAGING_DIRECTORY_MODE, True),
     ],
 )
-def test_an_existing_mode_is_tolerated_only_when_it_grants_what_the_policy_grants(
-    mode, policy_mode, granted
-) -> None:
+def test_an_existing_mode_is_tolerated_only_when_it_grants_what_the_policy_grants(mode, policy_mode, granted) -> None:
     """One rule decides tolerance for a file, a directory and a record alike.
 
     It asks only about the group and other bits the policy itself grants, which is read for a file and
@@ -388,9 +371,7 @@ def test_an_existing_mode_is_tolerated_only_when_it_grants_what_the_policy_grant
 
 
 @pytest.mark.anyio
-async def test_artifact_batch_finalization_rolls_back_new_files(
-    tmp_path, monkeypatch
-) -> None:
+async def test_artifact_batch_finalization_rolls_back_new_files(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     context = LocalExecutionContextProvider().provision(
@@ -430,9 +411,7 @@ async def test_artifact_batch_finalization_rolls_back_new_files(
 
 
 @pytest.mark.anyio
-async def test_concurrent_batch_cannot_accept_link_that_another_batch_rolls_back(
-    tmp_path, monkeypatch
-) -> None:
+async def test_concurrent_batch_cannot_accept_link_that_another_batch_rolls_back(tmp_path, monkeypatch) -> None:
     workspace_root = tmp_path / "workspace"
     workspace_root.mkdir()
     context = LocalExecutionContextProvider().provision(
@@ -475,12 +454,8 @@ async def test_concurrent_batch_cannot_accept_link_that_another_batch_rolls_back
                 await store.finalize_many(
                     context,
                     (
-                        _publication(
-                            first_shared, PurePosixPath("frames", "shared.jpg")
-                        ),
-                        _publication(
-                            first_later, PurePosixPath("frames", "later.jpg")
-                        ),
+                        _publication(first_shared, PurePosixPath("frames", "shared.jpg")),
+                        _publication(first_later, PurePosixPath("frames", "later.jpg")),
                     ),
                 )
             first_failed.set()
@@ -489,11 +464,7 @@ async def test_concurrent_batch_cannot_accept_link_that_another_batch_rolls_back
             competing_result.extend(
                 await store.finalize_many(
                     context,
-                    (
-                        _publication(
-                            competing_shared, PurePosixPath("frames", "shared.jpg")
-                        ),
-                    ),
+                    (_publication(competing_shared, PurePosixPath("frames", "shared.jpg")),),
                 )
             )
 
@@ -501,10 +472,10 @@ async def test_concurrent_batch_cannot_accept_link_that_another_batch_rolls_back
             task_group.start_soon(finalize_first_batch)
             # Bounded only as a deadlock breaker. Unbounded, a publication that fails before
             # reaching `os.link` at all hangs this test instead of failing it.
-            await anyio.to_thread.run_sync(first_linked.wait, 30)
+            await to_thread.run_sync(first_linked.wait, 30)
             assert first_linked.is_set(), "the first batch never reached its link"
             task_group.start_soon(finalize_competing_batch)
-            await anyio.to_thread.run_sync(competing_link_attempted.wait, 0.1)
+            await to_thread.run_sync(competing_link_attempted.wait, 0.1)
             release_first_batch.set()
 
         assert first_failed.is_set()

@@ -96,7 +96,7 @@ def _person(item: MetadataObject) -> PersonMetadata:
     points[:, 2] = keypoints.confidence
     vector = np.asarray(reid.data, np.float64)
     length = float(np.linalg.norm(vector))
-    if not length > 0:
+    if not length > 0:  # pylint: disable=unnecessary-negation  # NaN must be refused too, and `length <= 0` would admit it
         raise ValueError("a re-ID vector has no direction")
     return PersonMetadata(
         box=np.array([x, y, w, h], np.float64),

@@ -8,6 +8,8 @@ refuses to start, and one tiny detection would then fail the whole call and lose
 detection with it.
 """
 
+from pathlib import Path
+
 import pytest
 
 from media_mcp.pipelines.detections import CropRequest
@@ -15,8 +17,6 @@ from media_mcp.pipelines.gst_detections import crop_insets
 
 
 def _request(x_min: float, y_min: float, x_max: float, y_max: float) -> CropRequest:
-    from pathlib import Path
-
     return CropRequest(
         image_path=Path("/unused.jpg"),
         output_path=Path("/unused-crop.jpg"),

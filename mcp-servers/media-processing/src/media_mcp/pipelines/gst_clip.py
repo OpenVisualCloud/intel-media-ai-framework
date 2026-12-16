@@ -26,7 +26,6 @@ from pathlib import Path
 from time import monotonic_ns
 from typing import Any
 
-from media_mcp.pipelines.mp4_timestamps import normalise_mp4_timestamps
 from media_mcp.pipelines.clip import (
     ClipPlan,
     ClipWindow,
@@ -52,6 +51,7 @@ from media_mcp.pipelines.gst_support import (
     run_native,
 )
 from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
+from media_mcp.pipelines.mp4_timestamps import normalise_mp4_timestamps
 
 VIDEO_ENCODER_ELEMENT = "openh264enc"
 _MISSING_VIDEO_MESSAGE = "The media source does not contain a video stream to clip."
@@ -130,9 +130,7 @@ _REENCODE_GRAPH = GraphSpec(
     ),
     demux_media_prefix="video/",
     demux_downstream="decoder",
-    decoded=DecodedBranch(
-        decoder="decoder", media_prefix="video/x-raw", downstream="convert"
-    ),
+    decoded=DecodedBranch(decoder="decoder", media_prefix="video/x-raw", downstream="convert"),
 )
 _DIAGNOSTICS = GraphDiagnostics(
     state_wait=_STATE_WAIT,
@@ -349,8 +347,7 @@ class ClipGate:
 
         decode_ns = unit.pts_ns if unit.dts_ns is None else unit.dts_ns
         if self._previous_decode_ns is not None and (
-            unit.discontinuity
-            or (decode_ns is not None and decode_ns <= self._previous_decode_ns)
+            unit.discontinuity or (decode_ns is not None and decode_ns <= self._previous_decode_ns)
         ):
             self.discontinuous = True
         if decode_ns is not None:
@@ -386,18 +383,14 @@ class _ClipSurveyReader:
         self._gst: Any = None
         self.survey = ClipSourceSurvey(window.start_ns)
 
-    def configure(self, gst: Any, elements: dict[str, Any]) -> None:
+    def configure(self, gst: Any, elements: dict[str, Any]) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         elements["source"].set_property("location", str(self._source_path))
         elements["sink"].set_property("sync", False)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
         self._gst = gst
         parse_pad = elements["parse"].get_static_pad("src")
-        lifecycle.track_probe(
-            parse_pad, parse_pad.add_probe(gst.PadProbeType.BUFFER, self._observe)
-        )
+        lifecycle.track_probe(parse_pad, parse_pad.add_probe(gst.PadProbeType.BUFFER, self._observe))
 
     def _observe(self, _pad: Any, info: Any) -> Any:
         gst = self._gst
@@ -406,7 +399,7 @@ class _ClipSurveyReader:
             self.survey.observe(access_unit(gst, buffer))
         return gst.PadProbeReturn.OK
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """The requested range, snapped back to the access point at or before its start.
 
         The window is the range the copying pass is about to write, and not a narrower one, because
@@ -430,7 +423,7 @@ class _ClipSurveyReader:
     def reset(self) -> None:
         self.survey.reset()
 
-    def consume(self, slice_ns: int) -> Consumption:
+    def consume(self, slice_ns: int) -> Consumption:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         return READ_THE_BUS
 
     def end_of_stream(self) -> None:
@@ -476,21 +469,17 @@ class _ClipWriter:
             reordered=reordered,
         )
 
-    def configure(self, gst: Any, elements: dict[str, Any]) -> None:
+    def configure(self, gst: Any, elements: dict[str, Any]) -> None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         elements["source"].set_property("location", str(self._plan.source_path))
         elements["sink"].set_property("location", str(self._plan.output_path))
         elements["sink"].set_property("sync", False)
         if self._plan.encoder is not None:
             elements["encoder"].set_property("bitrate", self._plan.encoder.bitrate_bps)
 
-    def attach(
-        self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle
-    ) -> None:
+    def attach(self, gst: Any, elements: dict[str, Any], lifecycle: GstPipelineLifecycle) -> None:
         self._gst = gst
         gate_pad = elements[self._gate_element].get_static_pad("src")
-        lifecycle.track_probe(
-            gate_pad, gate_pad.add_probe(gst.PadProbeType.BUFFER, self._gate)
-        )
+        lifecycle.track_probe(gate_pad, gate_pad.add_probe(gst.PadProbeType.BUFFER, self._gate))
 
     def _gate(self, _pad: Any, info: Any) -> Any:
         gst = self._gst
@@ -500,7 +489,7 @@ class _ClipWriter:
         admitted = self.gate.admit(access_unit(gst, buffer))
         return gst.PadProbeReturn.OK if admitted else gst.PadProbeReturn.DROP
 
-    def seek(self, gst: Any) -> SeekRequest | None:
+    def seek(self, gst: Any) -> SeekRequest | None:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Never. Both graphs end in a muxer, and a seek there corrupts the container."""
 
         return None
@@ -508,7 +497,7 @@ class _ClipWriter:
     def reset(self) -> None:
         self.gate.reset()
 
-    def consume(self, slice_ns: int) -> Consumption:
+    def consume(self, slice_ns: int) -> Consumption:  # pylint: disable=unused-argument  # GraphOperation's hook signature
         """Nothing to take: the probe above already ran on the streaming thread."""
 
         return READ_THE_BUS
@@ -579,24 +568,17 @@ class GstVideoClipper:
         clock: Callable[[], int] = monotonic_ns,
     ) -> None:
         self._clock = clock
-        self._locate_runner = GraphRunner(
-            _LOCATE_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
-        self._remux_runner = GraphRunner(
-            _REMUX_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
-        self._reencode_runner = GraphRunner(
-            _REENCODE_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer
-        )
+        self._locate_runner = GraphRunner(_LOCATE_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
+        self._remux_runner = GraphRunner(_REMUX_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
+        self._reencode_runner = GraphRunner(_REENCODE_GRAPH, _DIAGNOSTICS, clock=clock, observer=lifecycle_observer)
 
     async def clip(self, plan: ClipPlan) -> VideoClip:
         interruptions: list[VideoClipCancelled] = []
         return await run_native(self._clip_sync, plan, interruptions=interruptions)
 
-    def _clip_sync(
-        self, plan: ClipPlan, interruptions: list[VideoClipCancelled]
-    ) -> VideoClip:
+    def _clip_sync(self, plan: ClipPlan, interruptions: list[VideoClipCancelled]) -> VideoClip:
         initialize_gst()
+        # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, after `initialize_gst`
         import gi
 
         gi.require_version("Gst", "1.0")
@@ -604,15 +586,11 @@ class GstVideoClipper:
 
         began_ns = self._clock()
         remuxing = plan.window.align_start_to_access_point
-        surveyed = (
-            self._survey_source(Gst, plan, interruptions) if remuxing else None
-        )
+        surveyed = self._survey_source(Gst, plan, interruptions) if remuxing else None
         writer = _ClipWriter(
             plan,
             gate_element="parse" if remuxing else "convert",
-            open_at_ns=(
-                plan.window.start_ns if surveyed is None else surveyed.open_at_ns
-            ),
+            open_at_ns=(plan.window.start_ns if surveyed is None else surveyed.open_at_ns),
             # A re-encode gates decoded frames, which arrive in presentation order however the
             # source was encoded, so its end stays frame-exact on a reordered source too.
             reordered=surveyed is not None and surveyed.reordered,
@@ -633,9 +611,7 @@ class GstVideoClipper:
         normalise_mp4_timestamps(plan.output_path)
         return self._observed_clip(plan, writer, outcome)
 
-    def _survey_source(
-        self, gst: Any, plan: ClipPlan, interruptions: list[VideoClipCancelled]
-    ) -> _SurveyedSource:
+    def _survey_source(self, gst: Any, plan: ClipPlan, interruptions: list[VideoClipCancelled]) -> _SurveyedSource:
         reader = _ClipSurveyReader(plan.source_path, plan.window)
         outcome = self._locate_runner.run(
             gst,
@@ -655,9 +631,7 @@ class GstVideoClipper:
             outcome=outcome,
         )
 
-    def _remaining_seconds(
-        self, plan: ClipPlan, began_ns: int, surveyed: _SurveyedSource | None
-    ) -> float:
+    def _remaining_seconds(self, plan: ClipPlan, began_ns: int, surveyed: _SurveyedSource | None) -> float:
         """What is left of the caller's budget once the first phase has spent part of it.
 
         Both phases are the caller's one deadline, so the second cannot start with a fresh copy of
@@ -684,9 +658,7 @@ class GstVideoClipper:
             # `finish` already raised for every route that admits no frame, so this is a
             # contradiction rather than an outcome, and it must not reach a caller as a range.
             raise _DIAGNOSTICS.incomplete()
-        if plan.window.align_start_to_access_point and (
-            actual_start_ns > plan.window.start_ns
-        ):
+        if plan.window.align_start_to_access_point and (actual_start_ns > plan.window.start_ns):
             # The located access point was not where the copying pass found one, so this clip would
             # begin after the range the caller asked for. A remux may only ever start early.
             raise VideoClipError(

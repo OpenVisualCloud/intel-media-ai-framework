@@ -7,21 +7,15 @@ where Postgres often prefers a seq scan regardless of what indexes exist.
 
 
 async def test_btree_gist_extension_and_composite_index_exist(conn):
-    cursor = await conn.execute(
-        "SELECT 1 FROM pg_extension WHERE extname = 'btree_gist'"
-    )
+    cursor = await conn.execute("SELECT 1 FROM pg_extension WHERE extname = 'btree_gist'")
     ext = await cursor.fetchone()
     assert ext is not None
 
-    cursor = await conn.execute(
-        "SELECT 1 FROM pg_indexes WHERE indexname = 'fusion_chunk_source_time_idx'"
-    )
+    cursor = await conn.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'fusion_chunk_source_time_idx'")
     idx = await cursor.fetchone()
     assert idx is not None
 
-    cursor = await conn.execute(
-        "SELECT 1 FROM pg_indexes WHERE indexname = 'fusion_chunk_time_span_idx'"
-    )
+    cursor = await conn.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'fusion_chunk_time_span_idx'")
     dropped = await cursor.fetchone()
     assert dropped is None
 

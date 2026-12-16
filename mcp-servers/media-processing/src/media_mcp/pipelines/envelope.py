@@ -21,9 +21,7 @@ MAX_VIDEO_FRAME_RATE = 60
 UNSUPPORTED_VIDEO_MESSAGE = "The selected video stream is not supported."
 
 
-def validate_video_envelope(
-    stream: DiscoveredVideoStream, error_type: type[MediaOperationError]
-) -> tuple[int, int]:
+def validate_video_envelope(stream: DiscoveredVideoStream, error_type: type[MediaOperationError]) -> tuple[int, int]:
     """Refuse a video stream outside the frozen dimension and frame-rate bounds.
 
     An absent frame rate means variable rather than a usable number, so the rate bound applies only
@@ -44,9 +42,9 @@ def validate_video_envelope(
         raise error_type("UNSUPPORTED_MEDIA", UNSUPPORTED_VIDEO_MESSAGE)
     if (
         stream.frame_rate_numerator is not None
-        and stream.frame_rate_denominator not in {None, 0}
-        and stream.frame_rate_numerator / stream.frame_rate_denominator
-        > MAX_VIDEO_FRAME_RATE
+        and stream.frame_rate_denominator is not None
+        and stream.frame_rate_denominator != 0
+        and stream.frame_rate_numerator / stream.frame_rate_denominator > MAX_VIDEO_FRAME_RATE
     ):
         raise error_type("UNSUPPORTED_MEDIA", UNSUPPORTED_VIDEO_MESSAGE)
     return stream.width, stream.height

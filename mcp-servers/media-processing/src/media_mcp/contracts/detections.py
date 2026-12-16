@@ -11,18 +11,18 @@ from pydantic import Field, model_validator
 
 from media_mcp.contracts.artifact import ArtifactRef
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.constraints import WORKSPACE_ARTIFACT_URI_PATTERN
 
@@ -52,18 +52,10 @@ class NormalizedBox(ContractModel):
     pixels. Both axes are ordered, so `x_min` never exceeds `x_max`.
     """
 
-    x_min: float = Field(
-        ge=0, le=1, description="Left edge, 0 to 1, and never greater than x_max."
-    )
-    y_min: float = Field(
-        ge=0, le=1, description="Top edge, 0 to 1, and never greater than y_max."
-    )
-    x_max: float = Field(
-        ge=0, le=1, description="Right edge, 0 to 1, and never less than x_min."
-    )
-    y_max: float = Field(
-        ge=0, le=1, description="Bottom edge, 0 to 1, and never less than y_min."
-    )
+    x_min: float = Field(ge=0, le=1, description="Left edge, 0 to 1, and never greater than x_max.")
+    y_min: float = Field(ge=0, le=1, description="Top edge, 0 to 1, and never greater than y_max.")
+    x_max: float = Field(ge=0, le=1, description="Right edge, 0 to 1, and never less than x_min.")
+    y_max: float = Field(ge=0, le=1, description="Bottom edge, 0 to 1, and never less than y_min.")
 
     @model_validator(mode="after")
     def validate_axis_order(self) -> Self:
@@ -155,9 +147,7 @@ class ModelLineage(ContractModel):
         contract named for a width with no height.
         """
         if (self.post_processing == "model_proc") != (self.model_proc_sha256 is not None):
-            raise ValueError(
-                "model_proc_sha256 must be present exactly when post_processing is model_proc"
-            )
+            raise ValueError("model_proc_sha256 must be present exactly when post_processing is model_proc")
         if (self.input_width is None) != (self.input_height is None):
             raise ValueError("input_width and input_height are dynamic or static together")
         return self
@@ -226,10 +216,7 @@ class DetectObjectsOptions(ContractModel):
     )
     detection_profile_version: int = Field(
         ge=1,
-        description=(
-            "The profile version, from 1. An integer rather than a string, matching "
-            "detect_video_events."
-        ),
+        description=("The profile version, from 1. An integer rather than a string, matching detect_video_events."),
     )
     min_confidence: float | None = Field(
         default=None,
@@ -267,9 +254,7 @@ class DetectObjectsExecution(ContractModel):
 
 class DetectObjectsRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     images: list[DetectionImageRef] = Field(
         min_length=1,
         max_length=MAX_IMAGES_PER_REQUEST,
@@ -295,13 +280,9 @@ class ImageDetection(ContractModel):
             "contract, and the idempotency key alongside it."
         ),
     )
-    label: str = Field(
-        min_length=1, description="The detected class, from the profile's own closed label set."
-    )
+    label: str = Field(min_length=1, description="The detected class, from the profile's own closed label set.")
     label_id: int = Field(description="The numeric class identifier in that set.")
-    confidence: float = Field(
-        ge=0, le=1, description="The model's own confidence, between 0 and 1."
-    )
+    confidence: float = Field(ge=0, le=1, description="The model's own confidence, between 0 and 1.")
     box: NormalizedBox
     crop_artifact_id: str | None = Field(
         default=None,
@@ -329,7 +310,7 @@ class DetectedImage(ContractModel):
     truncated: Literal[False] = Field(
         default=False,
         description=(
-            'Always false. An image holding more detections than the per-image bound admits is '
+            "Always false. An image holding more detections than the per-image bound admits is "
             "refused with UNSUPPORTED_MEDIA rather than shortened, so a returned list is never a "
             "prefix. The field exists so a caller reading a stored result never has to wonder."
         ),
@@ -349,28 +330,20 @@ class DetectObjectsData(ContractModel):
     detection_profile_id: str = Field(description="The profile used, echoed back.")
     detection_profile_version: int = Field(description="The profile version used, echoed back.")
     min_confidence: float | None = Field(
-        description=(
-            "The filter applied, echoed back, so a sparse result is explicable. Null when none was "
-            "applied."
-        )
+        description=("The filter applied, echoed back, so a sparse result is explicable. Null when none was applied.")
     )
     image_count: int = Field(ge=1, description="How many images were analysed.")
     images: list[DetectedImage] = Field(
         min_length=1,
         max_length=MAX_IMAGES_PER_REQUEST,
-        description=(
-            "One entry per submitted image, in submitted order, so a caller can index into their own "
-            "list."
-        ),
+        description=("One entry per submitted image, in submitted order, so a caller can index into their own list."),
     )
 
 
 class DetectObjectsMetrics(ExecutionMetrics):
     """What the run cost and how the last pipeline ended. For your logs rather than your logic."""
 
-    analysed_image_count: int = Field(
-        default=0, ge=0, description="How many images reached the detector."
-    )
+    analysed_image_count: int = Field(default=0, ge=0, description="How many images reached the detector.")
     bus_outcome: Literal["eos", "error", "cancelled"] | None = Field(
         default=None,
         description=(
@@ -381,8 +354,7 @@ class DetectObjectsMetrics(ExecutionMetrics):
     pipeline_final_state: Literal["NULL"] | None = Field(
         default=None,
         description=(
-            'Always "NULL" when a pipeline ran, which is the evidence it was torn down. Null when '
-            "none was built."
+            'Always "NULL" when a pipeline ran, which is the evidence it was torn down. Null when none was built.'
         ),
     )
 
@@ -403,15 +375,11 @@ class DetectObjectsResult(ResultContractModel):
     )
     model: ModelLineage | None = Field(
         default=None,
-        description=(
-            "Which model answered. Null when the call failed before a profile was resolved."
-        ),
+        description=("Which model answered. Null when the call failed before a profile was resolved."),
     )
     pipeline: PipelineLineage | None = Field(
         default=None,
-        description=(
-            "Which media runtime ran the detector. Null when no pipeline was built."
-        ),
+        description=("Which media runtime ran the detector. Null when no pipeline was built."),
     )
     warnings: WarningsField
     execution: ExecutionField

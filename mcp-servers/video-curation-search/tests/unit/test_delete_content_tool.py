@@ -6,11 +6,11 @@ real PostgreSQL in tests/integration/test_delete_content.py.
 
 import psycopg
 import pytest
-
 from fakes import FakeConnection, fake_acquire, handler
+
 from search import delete, search_server
 
-DELETE_CONTENT = handler(search_server.delete_content)
+DELETE_CONTENT = handler(search_server.delete_content)  # pylint: disable=invalid-name  # a module constant: the one handler under test
 CONTENT_ID = "c" * 64
 
 
@@ -23,8 +23,12 @@ def storage(monkeypatch):
         return {
             "record_id": "rec-1",
             "deleted": {
-                "source_asset": 1, "artifact": 4, "fusion_chunk": 3, "text_observation": 5,
-                "detection": 2, "video_event": 1,
+                "source_asset": 1,
+                "artifact": 4,
+                "fusion_chunk": 3,
+                "text_observation": 5,
+                "detection": 2,
+                "video_event": 1,
             },
         }
 
@@ -35,23 +39,37 @@ def storage(monkeypatch):
 
 async def test_the_call_reaches_storage_with_its_asset_kind_and_job(storage):
     await DELETE_CONTENT(
-        content_id=CONTENT_ID, tenant="acme", source_type="transcript_segment", job_id="job-7",
+        content_id=CONTENT_ID,
+        tenant="acme",
+        source_type="transcript_segment",
+        job_id="job-7",
     )
 
-    assert storage == [{
-        "tenant": "acme", "source_id": CONTENT_ID, "source_type": "transcript_segment",
-        "job_id": "job-7",
-    }]
+    assert storage == [
+        {
+            "tenant": "acme",
+            "source_id": CONTENT_ID,
+            "source_type": "transcript_segment",
+            "job_id": "job-7",
+        }
+    ]
 
 
 async def test_the_counts_are_reported_by_kind_without_storage_names(storage):
     result = await DELETE_CONTENT(content_id=CONTENT_ID, tenant="acme")
 
     assert result.model_dump() == {
-        "record_id": "rec-1", "content_id": CONTENT_ID, "tenant": "acme", "source_type": None,
+        "record_id": "rec-1",
+        "content_id": CONTENT_ID,
+        "tenant": "acme",
+        "source_type": None,
         "job_id": None,
         "deleted": {
-            "assets": 1, "artifacts": 4, "moments": 3, "observations": 5, "detections": 2,
+            "assets": 1,
+            "artifacts": 4,
+            "moments": 3,
+            "observations": 5,
+            "detections": 2,
             "events": 1,
         },
     }
@@ -78,7 +96,8 @@ async def test_an_asset_not_found_is_still_recorded_with_zero_counts(monkeypatch
     result = await DELETE_CONTENT(content_id=CONTENT_ID, tenant="acme")
 
     assert result.deleted.model_dump() == dict.fromkeys(
-        ("assets", "moments", "artifacts", "observations", "detections", "events"), 0,
+        ("assets", "moments", "artifacts", "observations", "detections", "events"),
+        0,
     )
     record = connection.params_of(2)
     assert record["exists_in_other_tenant"] is True
@@ -87,5 +106,10 @@ async def test_an_asset_not_found_is_still_recorded_with_zero_counts(monkeypatch
 
 def test_every_table_beneath_an_asset_is_counted():
     assert set(delete.DELETED_TABLES) == {
-        "source_asset", "artifact", "fusion_chunk", "text_observation", "detection", "video_event",
+        "source_asset",
+        "artifact",
+        "fusion_chunk",
+        "text_observation",
+        "detection",
+        "video_event",
     }

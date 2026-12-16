@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """Teardown claims about `track_objects`' graph, against real media and both real models.
 
 The graph is the first here with two inference elements and a buffer-dropping probe ahead of them, and
@@ -6,6 +7,13 @@ sibling graphs' teardown evidence says nothing about this one. Every case pairs 
 healthy one in the same process, and adds the one observation the lifecycle controller cannot author:
 the native state of every pipeline still alive after a forced collection.
 """
+
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
 
 import gc
 import json
@@ -16,6 +24,7 @@ from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.contracts.tracks import TrackObjectsRequest
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
@@ -44,11 +53,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick
-        for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 class StartupGateClock:
@@ -90,13 +95,9 @@ class OutcomeRecordingAnalyzer:
             self.outcomes.append(("cancelled", None, error.bus_outcome, error.pipeline_final_state))
             raise
         except TrackingError as error:
-            self.outcomes.append(
-                ("error", error.code, error.bus_outcome, error.pipeline_final_state)
-            )
+            self.outcomes.append(("error", error.code, error.bus_outcome, error.pipeline_final_state))
             raise
-        self.outcomes.append(
-            ("ok", None, analysis.bus_outcome, analysis.pipeline_final_state)
-        )
+        self.outcomes.append(("ok", None, analysis.bus_outcome, analysis.pipeline_final_state))
         return analysis
 
 
@@ -128,9 +129,7 @@ def _repeated_pts() -> bytes:
 
 
 def _resolver(profile_id: str) -> ModelProfileResolver:
-    return ModelProfileResolver(
-        manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE
-    )
+    return ModelProfileResolver(manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE)
 
 
 def _provision(tmp_path: Path, payload: bytes, name: str = FIXTURE.name):
@@ -210,9 +209,7 @@ async def test_cancelled_tracking_reaches_null_and_publishes_nothing(tmp_path: P
     release_after_cancellation = Event()
     lifecycle: list[str] = []
     analyzer = OutcomeRecordingAnalyzer(
-        GstTrackingAnalyzer(
-            lifecycle.append, clock=StartupGateClock(entered_startup, release_after_cancellation)
-        )
+        GstTrackingAnalyzer(lifecycle.append, clock=StartupGateClock(entered_startup, release_after_cancellation))
     )
     service = _service(context, analyzer)
     cancelled_exc_class = anyio.get_cancelled_exc_class()
@@ -234,7 +231,7 @@ async def test_cancelled_tracking_reaches_null_and_publishes_nothing(tmp_path: P
     async with anyio.create_task_group() as task_group:
         task_group.start_soon(run)
         await scope_ready.wait()
-        await anyio.to_thread.run_sync(entered_startup.wait, 60)
+        await to_thread.run_sync(entered_startup.wait, 60)
         assert entered_startup.is_set(), "the adapter never reached its startup wait"
         assert cancel_scope is not None
         cancel_scope.cancel()

@@ -1,3 +1,11 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
+
 import gc
 from hashlib import sha256
 from pathlib import Path
@@ -6,17 +14,18 @@ from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.artifacts.workspace import WorkspaceArtifactStore
 from media_mcp.contracts.frames import SampleFramesRequest
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
+from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.frames import (
     FrameSamplingCancelled,
     FrameSamplingError,
     frame_selection,
 )
-from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.gst_discover import GstPbutilsMediaDiscoverer
 from media_mcp.pipelines.gst_frames import GstFrameSampler
 from media_mcp.pipelines.sample_frames import SampleFramesService
@@ -59,11 +68,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick
-        for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 def _fail_the_running_pipeline_on_the_bus() -> None:
@@ -90,14 +95,13 @@ def _fail_the_running_pipeline_on_the_bus() -> None:
     running = [
         pipeline
         for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-        and pipeline.current_state == Gst.State.PLAYING
+        if isinstance(pipeline, Gst.Pipeline) and pipeline.current_state == Gst.State.PLAYING
     ]
     assert len(running) == 1
-    assert running[0].get_bus().post(
-        Gst.Message.new_error(
-            running[0], GLib.Error("injected element failure"), "fault injection"
-        )
+    assert (
+        running[0]
+        .get_bus()
+        .post(Gst.Message.new_error(running[0], GLib.Error("injected element failure"), "fault injection"))
     )
 
 
@@ -168,13 +172,11 @@ async def _cancel_a_running_sample(tmp_path, prefix: str, selection):
     sampler = GstFrameSampler(observe_lifecycle)
     scope_ready = anyio.Event()
     finished = anyio.Event()
-    cancel_scope: anyio.CancelScope | None = None
+    cancel_scope = anyio.CancelScope()
     cancellation_errors: list[FrameSamplingCancelled] = []
 
     async def run_sampling() -> None:
-        nonlocal cancel_scope
-        with anyio.CancelScope() as scope:
-            cancel_scope = scope
+        with cancel_scope:
             scope_ready.set()
             try:
                 await _sample(sampler, tmp_path, prefix, selection)
@@ -191,7 +193,7 @@ async def _cancel_a_running_sample(tmp_path, prefix: str, selection):
             # missing element, a caps failure, a bus error, a missing binding — would
             # otherwise block this thread forever, and because anyio runs the wait
             # non-cancellably the task group could never unwind.
-            assert await anyio.to_thread.run_sync(started.wait, 30)
+            assert await to_thread.run_sync(started.wait, 30)
             assert cancel_scope is not None
             cancel_scope.cancel()
         finally:
@@ -262,16 +264,12 @@ def _provision_service(tmp_path, sampler, idempotency_key: str):
 @pytest.mark.anyio
 async def test_sample_frames_releases_pipeline_resources(tmp_path) -> None:
     success_lifecycle: list[str] = []
-    success = await _sample(
-        GstFrameSampler(success_lifecycle.append), tmp_path, "success"
-    )
+    success = await _sample(GstFrameSampler(success_lifecycle.append), tmp_path, "success")
     assert success.bus_outcome == "eos"
     assert success.pipeline_final_state == "NULL"
     assert success_lifecycle == ["PLAYING", "NULL"]
 
-    timeout_error, timeout_lifecycle = await _time_out_a_running_sample(
-        tmp_path, "timeout", SELECTION
-    )
+    timeout_error, timeout_lifecycle = await _time_out_a_running_sample(tmp_path, "timeout", SELECTION)
     assert timeout_error.code == "DEADLINE_EXCEEDED"
     assert timeout_error.bus_outcome is None
     assert timeout_error.pipeline_final_state == "NULL"
@@ -280,17 +278,13 @@ async def test_sample_frames_releases_pipeline_resources(tmp_path) -> None:
     after_timeout = await _sample(GstFrameSampler(), tmp_path, "after-timeout")
     assert after_timeout.pipeline_final_state == "NULL"
 
-    cancellation_errors, cancellation_lifecycle = await _cancel_a_running_sample(
-        tmp_path, "cancelled", SELECTION
-    )
+    cancellation_errors, cancellation_lifecycle = await _cancel_a_running_sample(tmp_path, "cancelled", SELECTION)
     assert len(cancellation_errors) == 1
     assert cancellation_errors[0].bus_outcome is None
     assert cancellation_errors[0].pipeline_final_state == "NULL"
     assert cancellation_lifecycle == ["PLAYING", "NULL"]
 
-    after_cancellation = await _sample(
-        GstFrameSampler(), tmp_path, "after-cancellation"
-    )
+    after_cancellation = await _sample(GstFrameSampler(), tmp_path, "after-cancellation")
     assert after_cancellation.pipeline_final_state == "NULL"
 
     # A failure clears its traceback frames on the worker thread (`gst_support.run_native`), so no
@@ -388,9 +382,7 @@ async def test_sample_frames_reports_a_bus_error_after_the_running_state_as_corr
     late still released the watchers and reached the terminal state.
     """
 
-    bus_error, lifecycle = await _fail_a_running_sample_on_the_bus(
-        tmp_path, "bus-error", SELECTION
-    )
+    bus_error, lifecycle = await _fail_a_running_sample_on_the_bus(tmp_path, "bus-error", SELECTION)
 
     assert bus_error.code == "MEDIA_CORRUPT"
     assert bus_error.retryable is False
@@ -481,7 +473,7 @@ async def test_sample_frames_service_replays_real_pipeline_cancellation_diagnost
             await scope_ready.wait()
             # A generous deadline is a deadlock breaker, not a promptness bound — see the
             # cancellation wait in `_cancel_a_running_sample`.
-            assert await anyio.to_thread.run_sync(started.wait, 30)
+            assert await to_thread.run_sync(started.wait, 30)
             assert cancel_scope is not None
             cancel_scope.cancel()
         finally:

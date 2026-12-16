@@ -8,17 +8,10 @@ candidate has been compared with its committed document.
 from pathlib import Path
 from typing import Callable
 
-from media_mcp.assets.admission import (
-    AdmittedAssetSpec,
-    AssetAdmissionError,
-    ExternalAssetImporter,
-)
-from media_mcp.pipelines.models import ModelProfile
-
 from acquisition.candidates import (
     Candidate,
-    candidate_fingerprint,
     candidate_files,
+    candidate_fingerprint,
     candidate_input,
     divergence,
     propose,
@@ -30,6 +23,12 @@ from acquisition.derived_networks import derive_candidate
 from acquisition.direct import acquire
 from acquisition.installation import published_directory, remove_and_reimport
 from acquisition.recipes import AcquisitionRecipe
+from media_mcp.assets.admission import (
+    AdmittedAssetSpec,
+    AssetAdmissionError,
+    ExternalAssetImporter,
+)
+from media_mcp.pipelines.models import ModelProfile
 
 #: What publication is, as a collaborator, so that a test can prove refusal happens first.
 Publisher = Callable[[ModelProfile, dict[str, Path], Path], None]

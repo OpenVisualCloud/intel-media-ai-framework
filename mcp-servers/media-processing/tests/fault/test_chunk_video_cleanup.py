@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """What a failed or cancelled chunking run leaves behind, which must be nothing at all.
 
 Four things are asserted for every abnormal path, because each catches a different failure: the bus
@@ -12,6 +13,13 @@ idempotency key repeats the whole operation; there is no per-chunk resumption, a
 result pretends otherwise.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+# `gi.require_version` has to run before each `gi.repository` import, so the imports sit in the
+# helpers that need them.
+# pylint: disable=import-outside-toplevel
+
 import gc
 from hashlib import sha256
 from pathlib import Path
@@ -20,6 +28,7 @@ from threading import Event
 
 import anyio
 import pytest
+from anyio import to_thread
 
 from media_mcp.artifacts.workspace import ArtifactStoreError, WorkspaceArtifactStore
 from media_mcp.contracts.chunk import ChunkVideoRequest
@@ -49,11 +58,7 @@ def _live_pipeline_states() -> list[str]:
     from gi.repository import Gst
 
     gc.collect()
-    return [
-        pipeline.current_state.value_nick
-        for pipeline in gc.get_objects()
-        if isinstance(pipeline, Gst.Pipeline)
-    ]
+    return [pipeline.current_state.value_nick for pipeline in gc.get_objects() if isinstance(pipeline, Gst.Pipeline)]
 
 
 def _provision(tmp_path, chunker, idempotency_key: str, artifact_store=None):
@@ -121,9 +126,7 @@ async def _opens_as_chunks(plan: ChunkPlan, chunking: VideoChunking) -> None:
 
     assert chunking.chunks
     for chunk in chunking.chunks:
-        opened = await GstPbutilsMediaDiscoverer().discover(
-            plan.output_paths[chunk.output_index], 20
-        )
+        opened = await GstPbutilsMediaDiscoverer().discover(plan.output_paths[chunk.output_index], 20)
         assert opened.container is not None
         assert "video/quicktime" in opened.container
         assert len(opened.video_streams) == 1
@@ -132,7 +135,7 @@ async def _opens_as_chunks(plan: ChunkPlan, chunking: VideoChunking) -> None:
 
 @pytest.mark.integration
 @pytest.mark.anyio
-async def test_failed_or_cancelled_chunking_publishes_no_chunk(tmp_path) -> None:
+async def test_failed_or_cancelled_chunking_publishes_no_chunk(tmp_path) -> None:  # pylint: disable=too-many-statements  # one node walks every abnormal exit in order, each followed by a healthy run
     """A write failure and a cancellation, each leaving `NULL`, no staging file, and no chunk.
 
     The two share one node because they share the claim: the muxer really did write bytes into the
@@ -207,7 +210,7 @@ async def test_failed_or_cancelled_chunking_publishes_no_chunk(tmp_path) -> None
             # A generous deadline is a deadlock breaker, not a promptness bound: `started` is set
             # only from the PLAYING callback, so a pipeline that never starts would otherwise block
             # this thread forever and the task group could never unwind.
-            assert await anyio.to_thread.run_sync(started.wait, 30)
+            assert await to_thread.run_sync(started.wait, 30)
             assert cancel_scope is not None
             cancel_scope.cancel()
         finally:

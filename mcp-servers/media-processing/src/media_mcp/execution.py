@@ -26,9 +26,7 @@ class LocalExecutionContext:
 
 
 class LocalExecutionContextProvider:
-    def provision(
-        self, identity: VerifiedIdentity, workspace_root: Path
-    ) -> LocalExecutionContext:
+    def provision(self, identity: VerifiedIdentity, workspace_root: Path) -> LocalExecutionContext:
         return LocalExecutionContext(
             identity=identity,
             workspace_handle=WorkspaceHandle(workspace_id=token_urlsafe(32)),

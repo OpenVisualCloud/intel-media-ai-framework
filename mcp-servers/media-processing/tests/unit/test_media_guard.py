@@ -8,11 +8,14 @@ unignored at the server root, one `git add .` away from a commit. These checks m
 and described by a sidecar that `test_media_fixtures.py` holds to its checksum.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import hashlib
 import json
 import subprocess
 from pathlib import Path
-
 
 ROOT = Path(__file__).parents[2]
 FIXTURES = "tests/media/"
@@ -22,10 +25,40 @@ FIXTURES = "tests/media/"
 # `favicon.svg` are drawings, not captured media, so they are absent.
 MEDIA_SUFFIXES = frozenset(
     {
-        ".mp4", ".m4v", ".mkv", ".mov", ".webm", ".avi", ".flv", ".wmv", ".mpg", ".mpeg",
-        ".ts", ".m2ts", ".mts", ".h264", ".h265", ".hevc", ".ivf", ".y4m", ".yuv",
-        ".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif", ".tif", ".tiff",
-        ".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus",
+        ".mp4",
+        ".m4v",
+        ".mkv",
+        ".mov",
+        ".webm",
+        ".avi",
+        ".flv",
+        ".wmv",
+        ".mpg",
+        ".mpeg",
+        ".ts",
+        ".m2ts",
+        ".mts",
+        ".h264",
+        ".h265",
+        ".hevc",
+        ".ivf",
+        ".y4m",
+        ".yuv",
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".bmp",
+        ".webp",
+        ".gif",
+        ".tif",
+        ".tiff",
+        ".wav",
+        ".mp3",
+        ".m4a",
+        ".aac",
+        ".flac",
+        ".ogg",
+        ".opus",
     }
 )
 
@@ -42,9 +75,7 @@ ACCIDENTAL_MEDIA = (
 
 
 def _git(*arguments: str, cwd: Path) -> list[str]:
-    completed = subprocess.run(
-        ["git", *arguments, "-z"], cwd=cwd, capture_output=True, check=True, text=True
-    )
+    completed = subprocess.run(["git", *arguments, "-z"], cwd=cwd, capture_output=True, check=True, text=True)
     return [entry for entry in completed.stdout.split("\0") if entry]
 
 
@@ -59,6 +90,7 @@ def _ignored(paths: list[str]) -> set[str]:
         cwd=ROOT,
         input="\0".join(paths) + "\0",
         capture_output=True,
+        check=False,  # the exit status is asserted below
         text=True,
     )
     # Exit 1 means nothing matched, which is an answer; anything above it is a broken invocation.
@@ -126,9 +158,7 @@ def test_the_manifest_check_flags_a_committed_reel_and_accepts_a_described_one(
     described.parent.mkdir()
     described.write_bytes(b"not really a diagram")
     (tmp_path / "docs" / "diagram.json").write_text(
-        json.dumps(
-            {"file": "diagram.png", "sha256": hashlib.sha256(described.read_bytes()).hexdigest()}
-        ),
+        json.dumps({"file": "diagram.png", "sha256": hashlib.sha256(described.read_bytes()).hexdigest()}),
         encoding="utf-8",
     )
     subprocess.run(["git", "add", "--force", "."], cwd=tmp_path, check=True)

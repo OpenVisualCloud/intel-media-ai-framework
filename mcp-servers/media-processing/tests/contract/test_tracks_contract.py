@@ -7,6 +7,7 @@ more of anything is refused.
 """
 
 import json
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -20,26 +21,26 @@ from media_mcp.contracts.tracks import (
     MAX_KEYPOINT_SAMPLES,
     MAX_KEYPOINT_SPAN_NS,
     MAX_STRIPE_ENERGY,
+    MAX_TORSO_FRAMES,
+    MAX_TORSO_SAMPLES,
     MAX_TRACK_FRAMES,
     MAX_TRACK_ID,
     MAX_TRACK_RANGE_NS,
     MAX_TRACK_SAMPLES,
     MAX_TRACKLETS,
-    MAX_TORSO_FRAMES,
-    MAX_TORSO_SAMPLES,
     MIN_TORSO_EVERY_FRAMES,
     TORSO_BYTE_BUDGET,
     TORSO_KEYPOINTS,
     TRACK_PEOPLE_PER_FRAME,
     TRACK_RANGE_BYTE_BUDGET,
-    TrackObjectsRequest,
-    TrackObjectsResult,
     WORST_CAMERA_FRAME_BYTES,
     WORST_KEYPOINT_SAMPLE_BYTES,
     WORST_SAMPLE_BYTES,
     WORST_TORSO_SAMPLE_BYTES,
     WORST_TORSO_TRACKLET_BYTES,
     WORST_TRACKLET_BYTES,
+    TrackObjectsRequest,
+    TrackObjectsResult,
 )
 from media_mcp.transcripts import MAX_TIME_NS
 
@@ -64,11 +65,11 @@ LONG_COMPONENT = -127
 LONG_SCALE = 2.2250738585072014e-308
 
 
-def _range(start_ns: int, end_ns: int) -> dict[str, object]:
+def _range(start_ns: int, end_ns: int) -> dict[str, Any]:
     return {"start_ns": start_ns, "end_ns": end_ns}
 
 
-def _request(**options: object) -> dict[str, object]:
+def _request(**options: object) -> dict[str, Any]:
     return {
         "workspace_id": "workspace-1",
         "idempotency_key": "attempt-1",
@@ -84,11 +85,11 @@ def _request(**options: object) -> dict[str, object]:
     }
 
 
-def _vector() -> dict[str, object]:
+def _vector() -> dict[str, Any]:
     return {"scale": LONG_SCALE, "values": [LONG_COMPONENT] * APPEARANCE_DIMENSIONS}
 
 
-def _colour(sample_count: int) -> dict[str, object]:
+def _colour(sample_count: int) -> dict[str, Any]:
     return {
         "sample_count": sample_count,
         "hsv_histogram": [LONG_LOW_COORDINATE] * COLOUR_HISTOGRAM_BINS,
@@ -98,7 +99,7 @@ def _colour(sample_count: int) -> dict[str, object]:
     }
 
 
-def _keypoints(pts_ns: int) -> dict[str, object]:
+def _keypoints(pts_ns: int) -> dict[str, Any]:
     return {
         "source_pts_ns": pts_ns,
         "x": [LONG_LOW_COORDINATE] * KEYPOINT_COUNT,
@@ -111,7 +112,7 @@ def _frame_pts(frame: int) -> int:
     return LATEST_START_NS + frame * FRAME_PERIOD_NS
 
 
-def _torso(frames: range, every: int) -> dict[str, object]:
+def _torso(frames: range, every: int) -> dict[str, Any]:
     strided = [frame for frame in frames if frame % every == 0]
     four = [LONG_LOW_COORDINATE] * len(TORSO_KEYPOINTS)
     return {
@@ -128,7 +129,7 @@ def _track(
     keypoint_frames: range = range(0),
     *,
     torso_every: int | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     count = len(frames)
     return {
         "track_id": track_id,
@@ -155,7 +156,7 @@ def _maximal_tracks(
     tracklets: int = MAX_TRACKLETS,
     samples: int = MAX_TRACK_SAMPLES,
     keypoint_samples: int = MAX_KEYPOINT_SAMPLES,
-) -> list[dict[str, object]]:
+) -> list[dict[str, Any]]:
     """`tracklets` tracks sharing `samples` samples as evenly as frames allow, and the keypoints.
 
     Each track is a contiguous run of frames from the range's start, so the early frames are dense —
@@ -175,12 +176,12 @@ def _maximal_tracks(
 
 
 def _result(
-    tracks: list[dict[str, object]],
+    tracks: list[dict[str, Any]],
     *,
-    keypoint_ranges: list[dict[str, object]] | None = None,
+    keypoint_ranges: list[dict[str, Any]] | None = None,
     camera_frames: int = MAX_TRACK_FRAMES,
     torso_every: int | None = None,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     whole = _range(LATEST_START_NS, LATEST_START_NS + MAX_TRACK_RANGE_NS)
     if torso_every is not None:
         keypoint_ranges = []
@@ -231,7 +232,7 @@ def _result(
     }
 
 
-def _serialized_bytes(payload: dict[str, object]) -> int:
+def _serialized_bytes(payload: dict[str, Any]) -> int:
     return len(TrackObjectsResult.model_validate(payload).model_dump_json().encode("utf-8"))
 
 
@@ -266,16 +267,10 @@ def test_the_per_item_costs_the_bound_was_derived_from_are_true() -> None:
     shorter = _track(MAX_TRACK_ID, range(MAX_TRACK_FRAMES - 1))
     sample = base - _serialized_bytes(_result([shorter]))
     second = _track(MAX_TRACK_ID - 1, full)
-    tracklet = (
-        _serialized_bytes(_result([_track(MAX_TRACK_ID, full), second]))
-        - base
-        - MAX_TRACK_FRAMES * sample
-    )
+    tracklet = _serialized_bytes(_result([_track(MAX_TRACK_ID, full), second])) - base - MAX_TRACK_FRAMES * sample
     # A frame of camera motion, priced where the analysed-frame count keeps its digit count.
     one = [_track(MAX_TRACK_ID, range(1))]
-    frame = _serialized_bytes(_result(one, camera_frames=3)) - _serialized_bytes(
-        _result(one, camera_frames=2)
-    )
+    frame = _serialized_bytes(_result(one, camera_frames=3)) - _serialized_bytes(_result(one, camera_frames=2))
     with_keypoint = _track(MAX_TRACK_ID, full, range(1))
     keypoint = _serialized_bytes(_result([with_keypoint])) - base
 
@@ -296,7 +291,7 @@ def test_the_torso_costs_the_stride_was_derived_from_are_true() -> None:
     """
     stride = MIN_TORSO_EVERY_FRAMES
 
-    def reply(*tracks: dict[str, object], torso: bool = True) -> int:
+    def reply(*tracks: dict[str, Any], torso: bool = True) -> int:
         return _serialized_bytes(_result(list(tracks), torso_every=stride if torso else None))
 
     full = range(MAX_TRACK_FRAMES)
@@ -323,16 +318,13 @@ def test_the_torso_stride_bound_is_the_smallest_the_remainder_carries() -> None:
 
     def cost(stride: int) -> int:
         frames = -(-MAX_TRACK_FRAMES // stride)
-        return (
-            frames * TRACK_PEOPLE_PER_FRAME * WORST_TORSO_SAMPLE_BYTES
-            + MAX_TRACKLETS * WORST_TORSO_TRACKLET_BYTES
-        )
+        return frames * TRACK_PEOPLE_PER_FRAME * WORST_TORSO_SAMPLE_BYTES + MAX_TRACKLETS * WORST_TORSO_TRACKLET_BYTES
 
     assert (MIN_TORSO_EVERY_FRAMES, MAX_TORSO_FRAMES, MAX_TORSO_SAMPLES) == (3, 80, 1_360)
     assert cost(MIN_TORSO_EVERY_FRAMES) <= TORSO_BYTE_BUDGET < cost(MIN_TORSO_EVERY_FRAMES - 1)
 
 
-def _maximal_torso_tracks(torso_samples: int = MAX_TORSO_SAMPLES) -> list[dict[str, object]]:
+def _maximal_torso_tracks(torso_samples: int = MAX_TORSO_SAMPLES) -> list[dict[str, Any]]:
     """The maximal tracks, each with torso points on, placed so `torso_samples` land on strides.
 
     Every tracklet runs the same number of contiguous frames, from frame 0 or from frame 1; a run
@@ -352,7 +344,7 @@ def _maximal_torso_tracks(torso_samples: int = MAX_TORSO_SAMPLES) -> list[dict[s
     ]
 
 
-def _torso_count(tracks: list[dict[str, object]]) -> int:
+def _torso_count(tracks: list[dict[str, Any]]) -> int:
     return sum(len(track["torso"]["source_pts_ns"]) for track in tracks)  # type: ignore[index]
 
 
@@ -367,9 +359,7 @@ def test_a_maximal_torso_reply_stays_inside_the_response_ceiling() -> None:
 
 
 def test_one_more_torso_sample_than_the_bound_is_refused() -> None:
-    TrackObjectsResult.model_validate(
-        _result(_maximal_torso_tracks(), torso_every=MIN_TORSO_EVERY_FRAMES)
-    )
+    TrackObjectsResult.model_validate(_result(_maximal_torso_tracks(), torso_every=MIN_TORSO_EVERY_FRAMES))
     past = _maximal_torso_tracks(MAX_TORSO_SAMPLES + 1)
     assert _torso_count(past) == MAX_TORSO_SAMPLES + 1
     with pytest.raises(ValidationError, match="torso samples, above MAX_TORSO_SAMPLES"):
@@ -383,9 +373,7 @@ def test_a_torso_stride_below_the_bound_or_beside_keypoint_ranges_is_refused() -
 
     ranges = [_range(0, MAX_KEYPOINT_SPAN_NS)]
     with pytest.raises(ValidationError, match="cannot both be set"):
-        TrackObjectsRequest.model_validate(
-            _request(torso_every_frames=MIN_TORSO_EVERY_FRAMES, keypoint_ranges=ranges)
-        )
+        TrackObjectsRequest.model_validate(_request(torso_every_frames=MIN_TORSO_EVERY_FRAMES, keypoint_ranges=ranges))
 
     payload = _result([_track(1, range(3), torso_every=MIN_TORSO_EVERY_FRAMES)], torso_every=3)
     TrackObjectsResult.model_validate(payload)
@@ -467,9 +455,7 @@ def test_one_more_sample_than_the_bound_is_refused() -> None:
 def test_a_range_past_the_bound_is_refused_on_both_sides() -> None:
     TrackObjectsRequest.model_validate(_request())
     with pytest.raises(ValidationError, match="MAX_TRACK_RANGE_NS"):
-        TrackObjectsRequest.model_validate(
-            _request(source_range=_range(0, MAX_TRACK_RANGE_NS + 1))
-        )
+        TrackObjectsRequest.model_validate(_request(source_range=_range(0, MAX_TRACK_RANGE_NS + 1)))
 
     payload = _result([_track(1, range(1))])
     payload["data"]["requested_source_range"] = _range(0, MAX_TRACK_RANGE_NS + 1)
@@ -506,9 +492,7 @@ def test_one_more_camera_motion_frame_than_the_bound_is_refused() -> None:
         "track-id-past-bound",
     ],
 )
-def test_a_value_longer_than_the_arithmetic_assumed_is_refused(
-    path: tuple[object, ...], value: object
-) -> None:
+def test_a_value_longer_than_the_arithmetic_assumed_is_refused(path: tuple[object, ...], value: object) -> None:
     """The byte arithmetic assumed a longest serialization for each number; a longer one is refused.
 
     Without these, the counts would bound nothing: one coordinate printed to 17 digits costs twice what
@@ -564,11 +548,11 @@ def _thirty_fps(frame: int) -> int:
 
 def _timeline_result(
     instants: list[int],
-    requested: dict[str, object],
+    requested: dict[str, Any],
     actual_end_ns: int,
-    tracks: list[dict[str, object]],
-    keypoint_ranges: list[dict[str, object]] | None = None,
-) -> dict[str, object]:
+    tracks: list[dict[str, Any]],
+    keypoint_ranges: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """A reply over real frame instants rather than the maximal builder's evenly spaced ones."""
     payload = _result(tracks, keypoint_ranges=keypoint_ranges or [])
     payload["data"].update(
@@ -581,7 +565,7 @@ def _timeline_result(
     return payload
 
 
-def _person(track_id: int, instants: list[int], keypoint_instants: list[int] | tuple[int, ...] = ()) -> dict[str, object]:
+def _person(track_id: int, instants: list[int], keypoint_instants: list[int] | tuple[int, ...] = ()) -> dict[str, Any]:
     count = len(instants)
     return {
         "track_id": track_id,
@@ -603,14 +587,15 @@ def test_a_29_97_fps_result_at_the_range_bound_is_accepted() -> None:
     past the request. The actual range clamps to the request, as every sampling result's does
     (`docs/using/contract-semantics.md`); unclamped it would be refused for exceeding the bound.
     """
-    period = lambda frame: frame * 1001 * 1_000_000_000 // 30000  # noqa: E731
+
+    def period(frame: int) -> int:
+        return frame * 1001 * 1_000_000_000 // 30000
+
     instants = [period(frame) for frame in range(MAX_TRACK_FRAMES)]
     assert period(MAX_TRACK_FRAMES) > MAX_TRACK_RANGE_NS > instants[-1]
     requested = _range(0, MAX_TRACK_RANGE_NS)
 
-    TrackObjectsResult.model_validate(
-        _timeline_result(instants, requested, MAX_TRACK_RANGE_NS, [_person(1, instants)])
-    )
+    TrackObjectsResult.model_validate(_timeline_result(instants, requested, MAX_TRACK_RANGE_NS, [_person(1, instants)]))
     with pytest.raises(ValidationError, match="inside the requested range"):
         TrackObjectsResult.model_validate(
             _timeline_result(instants, requested, period(MAX_TRACK_FRAMES), [_person(1, instants)])
@@ -637,9 +622,7 @@ def test_four_keypoint_ranges_that_each_round_up_fit_the_keypoint_cap() -> None:
     TrackObjectsRequest.model_validate(_request(keypoint_ranges=ranges))
 
     instants = [_thirty_fps(frame) for frame in range(MAX_TRACK_FRAMES)]
-    covered = [
-        pts for pts in instants if any(r["start_ns"] <= pts < r["end_ns"] for r in ranges)
-    ]
+    covered = [pts for pts in instants if any(r["start_ns"] <= pts < r["end_ns"] for r in ranges)]
     assert len(covered) == 18
     people = [_person(index + 1, instants, covered) for index in range(17)]
     TrackObjectsResult.model_validate(
@@ -686,9 +669,7 @@ def test_an_instant_that_was_not_analysed_is_refused(part: str) -> None:
 
 
 def test_the_schema_names_its_refusal_and_stays_domain_neutral() -> None:
-    text = json.dumps(
-        [TrackObjectsRequest.model_json_schema(), TrackObjectsResult.model_json_schema()]
-    ).lower()
+    text = json.dumps([TrackObjectsRequest.model_json_schema(), TrackObjectsResult.model_json_schema()]).lower()
     for word in ("game", "kit", "referee", "basket", "free throw", "court"):
         assert word not in text, word
     request = TrackObjectsRequest.model_json_schema()

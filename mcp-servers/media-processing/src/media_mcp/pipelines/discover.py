@@ -47,6 +47,4 @@ class MediaDiscoveryError(Exception):
 
 
 class MediaDiscoverer(Protocol):
-    async def discover(
-        self, source_path: Path, timeout_seconds: float
-    ) -> DiscoveredMedia: ...
+    async def discover(self, source_path: Path, timeout_seconds: float) -> DiscoveredMedia: ...

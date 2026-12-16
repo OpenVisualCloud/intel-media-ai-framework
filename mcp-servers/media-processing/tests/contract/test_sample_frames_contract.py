@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 import pytest
 from pydantic import ValidationError
 
@@ -20,9 +21,7 @@ def _request_payload() -> dict[str, object]:
     }
 
 
-def _result_payload(
-    *, status: str, has_data: bool, has_error: bool
-) -> dict[str, object]:
+def _result_payload(*, status: str, has_data: bool, has_error: bool) -> dict[str, object]:
     return {
         "status": status,
         "operation_id": "operation-1",
@@ -189,12 +188,8 @@ def test_sample_frames_rejects_discontinuous_or_extra_options() -> None:
         pytest.param("error", False, True, id="error"),
     ],
 )
-def test_sample_frames_result_accepts_consistent_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
-    result = SampleFramesResult.model_validate(
-        _result_payload(status=status, has_data=has_data, has_error=has_error)
-    )
+def test_sample_frames_result_accepts_consistent_status_states(status: str, has_data: bool, has_error: bool) -> None:
+    result = SampleFramesResult.model_validate(_result_payload(status=status, has_data=has_data, has_error=has_error))
 
     assert result.status == status
 
@@ -216,13 +211,9 @@ def test_sample_frames_result_accepts_consistent_status_states(
         pytest.param("error", True, True, id="error-with-data-and-error"),
     ],
 )
-def test_sample_frames_result_rejects_contradictory_status_states(
-    status: str, has_data: bool, has_error: bool
-) -> None:
+def test_sample_frames_result_rejects_contradictory_status_states(status: str, has_data: bool, has_error: bool) -> None:
     with pytest.raises(ValidationError):
-        SampleFramesResult.model_validate(
-            _result_payload(status=status, has_data=has_data, has_error=has_error)
-        )
+        SampleFramesResult.model_validate(_result_payload(status=status, has_data=has_data, has_error=has_error))
 
 
 def test_keyframe_mode_results_carry_nulls_where_no_instant_was_requested() -> None:

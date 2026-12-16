@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """`clip_video` against real media, where the artifact is proved by opening it.
 
 **A muxed file is only produced once something reads it back.** Every assertion about a clip here
@@ -8,6 +9,10 @@ write a plausible file of about 94 kB with a clean bus, and two of the three kee
 `ftyp` header. The keyframe clip this file asserts on is itself 94382 bytes, exactly the size of one
 of those broken files, which is what a byte-count gate would have called a pass.
 """
+
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
 
 from hashlib import sha256
 from pathlib import Path
@@ -59,11 +64,7 @@ def _server(context, lifecycle: list[str] | None = None):
         media_discoverer=GstPbutilsMediaDiscoverer(),
         artifact_store=WorkspaceArtifactStore(),
         idempotency_repository=InMemoryIdempotencyRepository(),
-        media_adapters=MediaAdapters(
-            video_clipper=GstVideoClipper(
-                None if lifecycle is None else lifecycle.append
-            )
-        ),
+        media_adapters=MediaAdapters(video_clipper=GstVideoClipper(None if lifecycle is None else lifecycle.append)),
     )
 
 
@@ -82,9 +83,7 @@ def _payload(context, digest, fixture: Path, **options) -> dict[str, object]:
 
 
 def _artifact_path(workspace_root: Path, result: ClipVideoResult) -> Path:
-    return workspace_root / "artifacts" / result.artifacts[0].uri.removeprefix(
-        "workspace://artifacts/"
-    )
+    return workspace_root / "artifacts" / result.artifacts[0].uri.removeprefix("workspace://artifacts/")
 
 
 async def _open_clip(path: Path) -> DiscoveredMedia:
@@ -140,9 +139,7 @@ async def test_clip_is_independently_playable_video_only_h264_mp4(tmp_path) -> N
     clip = await _open_clip(artifact_path)
     assert clip.container is not None
     assert "video/quicktime" in clip.container
-    assert clip.duration_ns == (
-        result.data.actual_source_range.end_ns - result.data.actual_source_range.start_ns
-    )
+    assert clip.duration_ns == (result.data.actual_source_range.end_ns - result.data.actual_source_range.start_ns)
     assert len(clip.video_streams) == 1
     assert "video/x-h264" in clip.video_streams[0].codec
     assert clip.video_streams[0].width == 320
@@ -187,9 +184,7 @@ async def test_a_keyframe_clip_starting_on_an_access_point_has_no_drift(tmp_path
     assert result.data.start_drift_ns == 0
 
     clip = await _open_clip(_artifact_path(workspace_root, result))
-    assert clip.duration_ns == (
-        result.data.actual_source_range.end_ns - result.data.actual_source_range.start_ns
-    )
+    assert clip.duration_ns == (result.data.actual_source_range.end_ns - result.data.actual_source_range.start_ns)
     assert clip.audio_streams == ()
 
 
@@ -431,9 +426,7 @@ async def test_clip_returns_a_stable_corrupt_media_error(tmp_path) -> None:
                     "uri": "workspace://inputs/truncated.mp4",
                     "expected_sha256": digest,
                 },
-                "options": {
-                    "source_range": {"start_ns": 0, "end_ns": 1_000_000_000}
-                },
+                "options": {"source_range": {"start_ns": 0, "end_ns": 1_000_000_000}},
                 "execution": {"timeout_seconds": 30},
             },
         )

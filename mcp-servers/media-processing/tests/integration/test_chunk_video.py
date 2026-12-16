@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each tool's tests keep their own fixtures, so sibling tools' modules share scaffolding
 """`chunk_video` against real media, where every chunk is proved by opening it.
 
 **A muxed file is only produced once something reads it back.** Every assertion about a chunk here
@@ -18,9 +19,14 @@ Measured in the pinned image on 2026-08-20: `h264-aac-2s.mp4` has access points 
 extent a measurement here rather than a copy of the source duration.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
+from typing import cast
 
 import pytest
 from mcp import Client
@@ -64,11 +70,7 @@ def _server(context, lifecycle: list[str] | None = None):
         media_discoverer=GstPbutilsMediaDiscoverer(),
         artifact_store=WorkspaceArtifactStore(),
         idempotency_repository=InMemoryIdempotencyRepository(),
-        media_adapters=MediaAdapters(
-            video_chunker=GstVideoChunker(
-                None if lifecycle is None else lifecycle.append
-            )
-        ),
+        media_adapters=MediaAdapters(video_chunker=GstVideoChunker(None if lifecycle is None else lifecycle.append)),
     )
 
 
@@ -115,9 +117,7 @@ async def test_chunks_are_independently_decodable(tmp_path) -> None:
     server = _server(context, lifecycle)
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "chunk_video", _payload(context, digest, FIXTURE, SECOND)
-        )
+        response = await client.call_tool("chunk_video", _payload(context, digest, FIXTURE, SECOND))
 
     result = ChunkVideoResult.model_validate(response.structured_content)
     assert response.result_type == "complete"
@@ -147,9 +147,7 @@ async def test_chunks_are_independently_decodable(tmp_path) -> None:
         # No encoder ran, so each chunk carries the source's own compressed frames.
         assert opened.audio_streams == ()
         # The reported range is the file's own extent, not the interval the request assigned it.
-        assert opened.duration_ns == (
-            chunk.source_range.end_ns - chunk.source_range.start_ns
-        )
+        assert opened.duration_ns == (chunk.source_range.end_ns - chunk.source_range.start_ns)
 
     # Two distinct artifacts, so no chunk can be mistaken for another.
     assert len({chunk.chunk_id for chunk in result.data.chunks}) == 2
@@ -184,9 +182,7 @@ async def test_chunk_ranges_cover_source_without_gap_or_overlap(tmp_path) -> Non
     server = _server(context)
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "chunk_video", _payload(context, digest, FIXTURE, SECOND)
-        )
+        response = await client.call_tool("chunk_video", _payload(context, digest, FIXTURE, SECOND))
 
     result = ChunkVideoResult.model_validate(response.structured_content)
     assert result.status == "ok"
@@ -213,7 +209,8 @@ async def test_chunk_ranges_cover_source_without_gap_or_overlap(tmp_path) -> Non
         for chunk in result.data.chunks
     ]
     # The two files together really do hold the covered extent, with nothing counted twice.
-    assert sum(durations) == VIDEO_EXTENT_NS
+    assert None not in durations
+    assert sum(cast(list[int], durations)) == VIDEO_EXTENT_NS
 
 
 @pytest.mark.integration
@@ -237,12 +234,8 @@ async def test_a_requested_duration_the_source_cannot_serve_is_reported_as_measu
     server = _server(context)
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        coarse = await client.call_tool(
-            "chunk_video", _payload(context, digest, FIXTURE, 1_900_000_000)
-        )
-        longer_than_source = await client.call_tool(
-            "chunk_video", _payload(context, digest, FIXTURE, 3 * SECOND)
-        )
+        coarse = await client.call_tool("chunk_video", _payload(context, digest, FIXTURE, 1_900_000_000))
+        longer_than_source = await client.call_tool("chunk_video", _payload(context, digest, FIXTURE, 3 * SECOND))
 
     result = ChunkVideoResult.model_validate(coarse.structured_content)
     assert result.status == "ok"
@@ -267,9 +260,7 @@ async def test_a_requested_duration_the_source_cannot_serve_is_reported_as_measu
     assert short.data.chunks[0].source_range.end_ns == VIDEO_EXTENT_NS
     # A short final chunk is published rather than dropped or padded, so the tail of the source is
     # still covered.
-    short_opened = await _open_chunk(
-        _artifact_path(workspace_root, short.data.chunks[0].artifact.uri)
-    )
+    short_opened = await _open_chunk(_artifact_path(workspace_root, short.data.chunks[0].artifact.uri))
     assert short_opened.duration_ns == VIDEO_EXTENT_NS
     # The requested duration takes part in artifact identity, so the same bytes under a different
     # request are a different artifact rather than one artifact with two histories.
@@ -285,9 +276,7 @@ async def test_chunking_refuses_a_source_with_no_video_stream(tmp_path) -> None:
     server = _server(context, lifecycle)
 
     async with Client(server, mode=PROTOCOL_VERSION) as client:
-        response = await client.call_tool(
-            "chunk_video", _payload(context, digest, AUDIO_ONLY_FIXTURE, SECOND)
-        )
+        response = await client.call_tool("chunk_video", _payload(context, digest, AUDIO_ONLY_FIXTURE, SECOND))
 
     result = ChunkVideoResult.model_validate(response.structured_content)
     assert result.status == "error"

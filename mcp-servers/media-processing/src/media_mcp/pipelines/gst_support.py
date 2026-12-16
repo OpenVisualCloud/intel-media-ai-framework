@@ -15,11 +15,11 @@ element graph — element sets are pinned per operation and asserted as lineage,
 adapter constructs its own.
 """
 
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from itertools import count
 from threading import Lock
-import traceback
 from types import MappingProxyType
 from typing import Any, TypeVar, get_args
 
@@ -53,12 +53,11 @@ class InferenceThreads:
         unknown = sorted(set(self.counts) - set(INFERENCE_ROLES))
         if unknown:
             raise ValueError(
-                f"names an unknown model role ({', '.join(unknown)}); "
-                f"the roles are {', '.join(INFERENCE_ROLES)}"
+                f"names an unknown model role ({', '.join(unknown)}); the roles are {', '.join(INFERENCE_ROLES)}"
             )
         for role, threads in self.counts.items():
             # `bool` is an `int`, and `True` threads is a typo rather than a count.
-            if type(threads) is not int or threads <= 0:
+            if type(threads) is not int or threads <= 0:  # pylint: disable=unidiomatic-typecheck  # isinstance would admit a bool
                 raise ValueError(f"needs a positive integer thread count for {role}")
         object.__setattr__(self, "counts", MappingProxyType(dict(self.counts)))
 
@@ -83,9 +82,7 @@ class InferenceThreads:
         return self.counts.get(role)
 
 
-def inference_engine_config(
-    threads: int | None, *, precision: InferencePrecision | None = None
-) -> str | None:
+def inference_engine_config(threads: int | None, *, precision: InferencePrecision | None = None) -> str | None:
     """The `ie-config` value for one inference element, or None to leave the element's default.
 
     **CPU pinning is always switched off with a thread count, and is not a knob.** Measured in the
@@ -179,6 +176,7 @@ def _load_native_bindings() -> Any:
     a stand-in `gi.repository` that is a plain module rather than a package has its attributes read and
     nothing imported, and a missing typelib in the real one raises rather than being skipped.
     """
+    # pylint: disable=import-outside-toplevel  # the bindings load only on the native thread, never at import
     import gi
 
     for namespace, version in NATIVE_NAMESPACES.items():
@@ -235,9 +233,7 @@ async def run_native(
     native reference its traceback held; that function says why the thread matters.
     """
     try:
-        return await to_thread.run_sync(
-            _released_on_failure, worker, *args, interruptions, abandon_on_cancel=False
-        )
+        return await to_thread.run_sync(_released_on_failure, worker, *args, interruptions, abandon_on_cancel=False)
     except get_cancelled_exc_class() as cancelled:
         if not interruptions:
             raise
@@ -330,9 +326,7 @@ def access_unit(gst: Any, buffer: Any) -> AccessUnit:
     return AccessUnit(
         pts_ns=None if buffer.pts == gst.CLOCK_TIME_NONE else int(buffer.pts),
         dts_ns=None if buffer.dts == gst.CLOCK_TIME_NONE else int(buffer.dts),
-        duration_ns=(
-            None if buffer.duration == gst.CLOCK_TIME_NONE else int(buffer.duration)
-        ),
+        duration_ns=(None if buffer.duration == gst.CLOCK_TIME_NONE else int(buffer.duration)),
         access_point=not buffer.has_flags(gst.BufferFlags.DELTA_UNIT),
         discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT),
     )
@@ -354,9 +348,7 @@ class FrameTimestampTracker:
     previous_pts_ns: int | None = None
 
     def observe(self, pts_ns: int, *, discontinuity: bool = False) -> bool:
-        if self.previous_pts_ns is not None and (
-            discontinuity or pts_ns <= self.previous_pts_ns
-        ):
+        if self.previous_pts_ns is not None and (discontinuity or pts_ns <= self.previous_pts_ns):
             return False
         self.previous_pts_ns = pts_ns
         return True
@@ -405,9 +397,7 @@ class DecodedTimestampGuard:
         self._closed = pts_ns >= self._end_ns
 
 
-def track_timestamp_guard(
-    gst: Any, pad: Any, lifecycle: Any, guard: DecodedTimestampGuard
-) -> None:
+def track_timestamp_guard(gst: Any, pad: Any, lifecycle: Any, guard: DecodedTimestampGuard) -> None:
     """Probe `guard` onto `pad`, on the streaming thread, registered with the lifecycle.
 
     For an operation that reads decoded frames after a stage that thins or resamples them, which
@@ -429,9 +419,7 @@ def track_timestamp_guard(
             guard.observe(pts, discontinuity=buffer.has_flags(gst.BufferFlags.DISCONT))
         return gst.PadProbeReturn.OK
 
-    lifecycle.track_probe(
-        pad, pad.add_probe(gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_FLUSH, probe)
-    )
+    lifecycle.track_probe(pad, pad.add_probe(gst.PadProbeType.BUFFER | gst.PadProbeType.EVENT_FLUSH, probe))
 
 
 @dataclass(frozen=True)
@@ -444,7 +432,9 @@ class StateWaitDiagnostics:
 
     # A class, not merely a callable returning one: `GraphRunner` names it in an `except` clause,
     # and a factory that is not a class raises `TypeError` there instead of reporting the failure.
-    error_type: type[Exception]
+    # Typed `Any` because the operations' errors do not share a base class, only the constructor
+    # (`code`, `message`, `retryable=`) and the three diagnostic attributes set below.
+    error_type: type[Any]
     deadline_message: str
     startup_message: str
     missing_stream_code: str
@@ -457,33 +447,29 @@ class StateWaitDiagnostics:
     #: there is no outcome the run itself recorded — so the vocabulary stays where the contract is.
     reports_observed_bus_outcome: bool
 
-    def deadline(self) -> Exception:
-        return self.error_type(
-            "DEADLINE_EXCEEDED", self.deadline_message, retryable=True
-        )
+    def deadline(self) -> Any:
+        return self.error_type("DEADLINE_EXCEEDED", self.deadline_message, retryable=True)
 
-    def startup(self) -> Exception:
+    def startup(self) -> Any:
         return self.error_type("MEDIA_CORRUPT", self.startup_message)
 
-    def missing_stream(self) -> Exception:
+    def missing_stream(self) -> Any:
         return self.error_type(self.missing_stream_code, self.missing_stream_message)
 
-    def pipeline_ended(self, observed: str, *, requested_stream_absent: bool) -> Exception:
+    def pipeline_ended(self, observed: str, *, requested_stream_absent: bool) -> Any:
         """The failure for a pipeline that posted a message instead of reaching its state.
 
         `observed` is what the bus carried — an error, or an end of stream — and it decorates
         the failure only for an operation that reports it, because attaching it universally
         would change what four shipped tools publish for a startup failure.
         """
-        failure = (
-            self.missing_stream() if requested_stream_absent else self.startup()
-        )
+        failure = self.missing_stream() if requested_stream_absent else self.startup()
         if self.reports_observed_bus_outcome:
             failure.bus_outcome = observed
         return failure
 
 
-def wait_for_state(
+def wait_for_state(  # pylint: disable=too-many-arguments  # keyword-only collaborators, one per dependency
     pipeline,
     gst,
     target_state,
@@ -517,16 +503,12 @@ def wait_for_state(
         remaining_ns = max(0, deadline_ns - clock())
         if remaining_ns == 0:
             raise diagnostics.deadline()
-        state_change, current_state, _ = pipeline.get_state(
-            min(remaining_ns, gst.SECOND // 10)
-        )
+        state_change, current_state, _ = pipeline.get_state(min(remaining_ns, gst.SECOND // 10))
         if current_state == target_state:
             return
         observed = _pending_bus_outcome(bus, gst)
         if observed is not None:
-            raise diagnostics.pipeline_ended(
-                observed, requested_stream_absent=requested_stream_absent()
-            )
+            raise diagnostics.pipeline_ended(observed, requested_stream_absent=requested_stream_absent())
         if state_change == gst.StateChangeReturn.FAILURE:
             raise diagnostics.startup()
 

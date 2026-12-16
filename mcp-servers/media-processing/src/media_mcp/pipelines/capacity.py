@@ -10,7 +10,6 @@ from contextlib import asynccontextmanager
 
 from anyio import CapacityLimiter, WouldBlock
 
-
 #: One active pipeline per server unless the deployment configures more.
 DEFAULT_MEDIA_CAPACITY = 1
 

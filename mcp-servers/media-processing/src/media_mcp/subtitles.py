@@ -84,9 +84,7 @@ def cue_end_ns(start_ns: int, end_ns: int, next_start_ns: int | None = None) -> 
     rather than overlapping — a limit of millisecond precision, reachable only by two segments inside
     one millisecond of each other, which is finer than any speech model reports.
     """
-    displayable_end_ns = (
-        _floored_ns(start_ns) + NANOSECONDS_PER_MILLISECOND
-    )
+    displayable_end_ns = _floored_ns(start_ns) + NANOSECONDS_PER_MILLISECOND
     if _floored_ns(end_ns) >= displayable_end_ns:
         return end_ns
     if next_start_ns is not None and _floored_ns(next_start_ns) < displayable_end_ns:
@@ -120,12 +118,7 @@ def webvtt_document(transcript: TranscriptData) -> str:
     undisplayably short cue a duration without closing it over its neighbour.
     """
     segments = transcript.segments
-    following: list[int | None] = [
-        segment.evidence.source_range.start_ns for segment in segments[1:]
-    ]
+    following: list[int | None] = [segment.evidence.source_range.start_ns for segment in segments[1:]]
     following.append(None)
-    cues = "".join(
-        f"\n{_cue(segment, next_start_ns)}"
-        for segment, next_start_ns in zip(segments, following)
-    )
+    cues = "".join(f"\n{_cue(segment, next_start_ns)}" for segment, next_start_ns in zip(segments, following))
     return f"{WEBVTT_HEADER}\n{cues}"

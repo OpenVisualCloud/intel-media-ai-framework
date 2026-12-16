@@ -185,9 +185,7 @@ async def _listed(workspace_root: Path) -> tuple[AdvertisedTool, ...]:
         AdvertisedTool(
             name=tool.name,
             description=tool.description or "",
-            annotations=(
-                tool.annotations.model_dump(exclude_none=True) if tool.annotations else None
-            ),
+            annotations=(tool.annotations.model_dump(exclude_none=True) if tool.annotations else None),
             input_schema=tool.input_schema,
             output_schema=tool.output_schema,
         )

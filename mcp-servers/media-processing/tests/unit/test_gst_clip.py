@@ -27,6 +27,7 @@ from media_mcp.pipelines.gst_clip import (
 )
 from media_mcp.pipelines.gst_graph import GraphOutcome
 
+
 # A 30 fps timeline, as every committed fixture is, with an access point every second — the
 # `gop-size=30` the fixture manifests record. Timestamps are scaled from the frame index the way
 # GStreamer scales them rather than by a truncated frame duration, so frame 45 lands on exactly
@@ -187,15 +188,18 @@ def test_the_actual_end_reports_the_extent_of_the_copied_bytes() -> None:
     assert gate.actual_end_ns == 1_400_000_000 + FRAME_NS
 
     long_frame = _exact_gate(open_at_ns=0, stop_ns=1_500_000_000)
-    assert long_frame.admit(
-        AccessUnit(
-            pts_ns=1_400_000_000,
-            dts_ns=1_400_000_000,
-            duration_ns=133_333_333,
-            access_point=True,
-            discontinuity=False,
+    assert (
+        long_frame.admit(
+            AccessUnit(
+                pts_ns=1_400_000_000,
+                dts_ns=1_400_000_000,
+                duration_ns=133_333_333,
+                access_point=True,
+                discontinuity=False,
+            )
         )
-    ) is True
+        is True
+    )
     assert long_frame.actual_end_ns == 1_533_333_333
 
 
@@ -209,15 +213,18 @@ def test_an_unmeasurable_final_frame_is_recorded_rather_than_echoing_the_request
 
     gate = _exact_gate(open_at_ns=0, stop_ns=1_000_000_000)
 
-    assert gate.admit(
-        AccessUnit(
-            pts_ns=500_000_000,
-            dts_ns=500_000_000,
-            duration_ns=None,
-            access_point=True,
-            discontinuity=False,
+    assert (
+        gate.admit(
+            AccessUnit(
+                pts_ns=500_000_000,
+                dts_ns=500_000_000,
+                duration_ns=None,
+                access_point=True,
+                discontinuity=False,
+            )
         )
-    ) is True
+        is True
+    )
 
     assert gate.lost_unmeasured_frame is True
     assert gate.actual_end_ns != gate.stop_ns
@@ -405,35 +412,41 @@ def test_the_gate_reports_a_discontinuity_from_the_flag_and_from_decode_order() 
     """
 
     from_flag = _remux_gate(open_at_ns=0, stop_ns=SECOND)
-    first, second, *_ = _reordered_units()
+    first, *_ = _reordered_units()
     assert first.discontinuity is True
     assert from_flag.admit(first) is True
     assert from_flag.discontinuous is False
 
     backwards = _remux_gate(open_at_ns=0, stop_ns=10 * SECOND)
     assert backwards.admit(first) is True
-    assert backwards.admit(
-        AccessUnit(
-            pts_ns=SECOND,
-            dts_ns=0,
-            duration_ns=SECOND,
-            access_point=False,
-            discontinuity=False,
+    assert (
+        backwards.admit(
+            AccessUnit(
+                pts_ns=SECOND,
+                dts_ns=0,
+                duration_ns=SECOND,
+                access_point=False,
+                discontinuity=False,
+            )
         )
-    ) is True
+        is True
+    )
     assert backwards.discontinuous is True
 
     flagged = _remux_gate(open_at_ns=0, stop_ns=10 * SECOND)
     assert flagged.admit(first) is True
-    assert flagged.admit(
-        AccessUnit(
-            pts_ns=SECOND,
-            dts_ns=SECOND,
-            duration_ns=SECOND,
-            access_point=False,
-            discontinuity=True,
+    assert (
+        flagged.admit(
+            AccessUnit(
+                pts_ns=SECOND,
+                dts_ns=SECOND,
+                duration_ns=SECOND,
+                access_point=False,
+                discontinuity=True,
+            )
         )
-    ) is True
+        is True
+    )
     assert flagged.discontinuous is True
 
 
@@ -462,9 +475,7 @@ def _keyframe_plan(start_ns: int, stop_ns: int) -> ClipPlan:
     return ClipPlan(
         source_path=Path("source.mp4"),
         output_path=Path("clip.mp4"),
-        window=ClipWindow(
-            start_ns=start_ns, stop_ns=stop_ns, align_start_to_access_point=True
-        ),
+        window=ClipWindow(start_ns=start_ns, stop_ns=stop_ns, align_start_to_access_point=True),
         encoder=None,
         timeout_seconds=30,
     )
@@ -509,12 +520,8 @@ def test_a_clip_whose_two_phases_disagree_is_refused_as_corrupt() -> None:
     """
 
     plan = _keyframe_plan(1_000_000_000, 2_000_000_000)
-    outcome = GraphOutcome(
-        bus_outcome="eos", pipeline_final_state="NULL", gstreamer_version="1.28.2"
-    )
-    late = _ClipWriter(
-        plan, gate_element="parse", open_at_ns=1_500_000_000, reordered=False
-    )
+    outcome = GraphOutcome(bus_outcome="eos", pipeline_final_state="NULL", gstreamer_version="1.28.2")
+    late = _ClipWriter(plan, gate_element="parse", open_at_ns=1_500_000_000, reordered=False)
     assert late.gate.admit(_surveyed(1_500_000_000, True)) is True
 
     with pytest.raises(VideoClipError) as refusal:
@@ -524,9 +531,7 @@ def test_a_clip_whose_two_phases_disagree_is_refused_as_corrupt() -> None:
 
     # The same call on an agreeing pair returns a clip, which is what proves the guard above is
     # the assertion doing the work rather than the harness.
-    aligned = _ClipWriter(
-        plan, gate_element="parse", open_at_ns=1_000_000_000, reordered=False
-    )
+    aligned = _ClipWriter(plan, gate_element="parse", open_at_ns=1_000_000_000, reordered=False)
     assert aligned.gate.admit(_surveyed(1_000_000_000, True)) is True
 
     clipped = GstVideoClipper._observed_clip(plan, aligned, outcome)

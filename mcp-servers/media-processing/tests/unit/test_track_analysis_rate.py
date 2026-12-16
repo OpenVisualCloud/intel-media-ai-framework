@@ -1,10 +1,25 @@
 """Which decoded frames `track_objects` analyses: inside the range, and no denser than 30 a second."""
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
+
 import pytest
 
 from media_mcp.contracts.tracks import MAX_TRACK_FRAMES, MAX_TRACK_RANGE_NS
-from media_mcp.pipelines.gst_tracks import thinning_probe
-from media_mcp.pipelines.tracks import AnalysisRateGate, TrackingError
+from media_mcp.pipelines.gst_support import InferenceThreads
+from media_mcp.pipelines.gst_tracks import _TrackingOperation, thinning_probe
+from media_mcp.pipelines.lifecycle import GstPipelineLifecycle
+from media_mcp.pipelines.tracks import (
+    AnalysisRateGate,
+    InferenceStage,
+    TrackingAnalysisRequest,
+    TrackingError,
+)
 
 SECOND = 1_000_000_000
 
@@ -20,9 +35,7 @@ def test_every_frame_of_a_30_fps_source_with_rounded_timestamps_is_analysed() ->
         instants = [rounding(index * SECOND / 30) for index in range(300)]
         gate = AnalysisRateGate(0, MAX_TRACK_RANGE_NS)
 
-        assert _admitted(gate, instants, MAX_TRACK_RANGE_NS) == [
-            pts for pts in instants if pts < MAX_TRACK_RANGE_NS
-        ]
+        assert _admitted(gate, instants, MAX_TRACK_RANGE_NS) == [pts for pts in instants if pts < MAX_TRACK_RANGE_NS]
 
 
 def test_a_30_fps_source_fills_the_bounded_range_without_passing_the_frame_bound() -> None:
@@ -74,7 +87,6 @@ def test_a_reset_forgets_the_frames_seen_before_a_seek() -> None:
     gate.reset()
 
     assert gate.admit(200)
-
 
 
 def test_while_a_seek_is_pending_only_the_frame_the_pre_roll_needs_reaches_the_models() -> None:
@@ -144,9 +156,9 @@ def test_the_thinning_probe_forgets_pre_seek_frames_when_the_seeks_flush_reaches
 
 class _Pad:
     def __init__(self) -> None:
-        self.probes: list[tuple[int, object]] = []
+        self.probes: list[tuple[int, Callable[[Any, Any], Any]]] = []
 
-    def add_probe(self, mask, callback) -> int:
+    def add_probe(self, mask: int, callback: Callable[[Any, Any], Any]) -> int:
         self.probes.append((mask, callback))
         return 1
 
@@ -167,20 +179,20 @@ class _Lifecycle:
         self.tracked.append((pad, probe_id))
 
 
-def _operation(start_ns: int):
-    from pathlib import Path
-
-    from media_mcp.pipelines.gst_support import InferenceThreads
-    from media_mcp.pipelines.gst_tracks import _TrackingOperation
-    from media_mcp.pipelines.tracks import InferenceStage, TrackingAnalysisRequest
-
+def _operation(start_ns: int) -> _TrackingOperation:
     stage = InferenceStage(Path("/m.xml"), None, "CPU", "auto", None)
     request = TrackingAnalysisRequest(
-        source_path=Path("/s.mp4"), start_ns=start_ns, end_ns=start_ns + SECOND,
-        detector=stage, reid=stage, camera_motion_exclusions=(), colour_every=3,
-        corners_every=3, min_box_height_px=40.0,
+        source_path=Path("/s.mp4"),
+        start_ns=start_ns,
+        end_ns=start_ns + SECOND,
+        detector=stage,
+        reid=stage,
+        camera_motion_exclusions=(),
+        colour_every=3,
+        corners_every=3,
+        min_box_height_px=40.0,
     )
-    return _TrackingOperation(request, InferenceThreads(), None, None, None)
+    return _TrackingOperation(request, InferenceThreads(), *(cast(Any, None),) * 3)
 
 
 def test_the_adapter_wires_the_pending_seek_gate_onto_the_detector_with_flush_events() -> None:
@@ -191,10 +203,12 @@ def test_the_adapter_wires_the_pending_seek_gate_onto_the_detector_with_flush_ev
     operation = _operation(3 * SECOND)
 
     operation.attach(
-        _Gst, {"detect": _Element(pad), "convert": _Element(decoded), "sink": object()}, lifecycle
+        _Gst,
+        {"detect": _Element(pad), "convert": _Element(decoded), "sink": object()},
+        cast(GstPipelineLifecycle, lifecycle),
     )
 
-    ((mask, probe),) = pad.probes
+    ((mask, probe),) = pad.probes  # pylint: disable=unbalanced-tuple-unpacking  # the adapter adds exactly one
     assert mask & _Gst.PadProbeType.BUFFER and mask & _Gst.PadProbeType.EVENT_FLUSH
     # The timestamp guard sits ahead of the thinning, where decoded frames enter the chain.
     assert len(decoded.probes) == 1
@@ -211,10 +225,12 @@ def test_a_range_from_the_start_needs_no_seek_and_gates_normally_from_the_first_
     operation = _operation(0)
 
     operation.attach(
-        _Gst, {"detect": _Element(pad), "convert": _Element(_Pad()), "sink": object()}, _Lifecycle()
+        _Gst,
+        {"detect": _Element(pad), "convert": _Element(_Pad()), "sink": object()},
+        cast(GstPipelineLifecycle, _Lifecycle()),
     )
 
-    ((_, probe),) = pad.probes
+    ((_, probe),) = pad.probes  # pylint: disable=unbalanced-tuple-unpacking  # the adapter adds exactly one
     assert probe(pad, _Info(pts=0)) == "ok"
     assert probe(pad, _Info(pts=10_000_000)) == "drop"
     assert probe(pad, _Info(pts=33_333_333)) == "ok"
@@ -236,7 +252,9 @@ def _with_a_timestamp_defect(operation):
 def test_tracking_refuses_a_timestamp_defect_on_the_next_pull_and_when_the_source_runs_out() -> None:
     operation = _with_a_timestamp_defect(_operation(0))
     operation.attach(
-        _Gst, {"detect": _Element(_Pad()), "convert": _Element(_Pad()), "sink": _Sink()}, _Lifecycle()
+        _Gst,
+        {"detect": _Element(_Pad()), "convert": _Element(_Pad()), "sink": _Sink()},
+        cast(GstPipelineLifecycle, _Lifecycle()),
     )
 
     for step in (lambda: operation.consume(1_000), operation.end_of_stream):

@@ -3,22 +3,29 @@
 Every case is synthetic and committed, and needs nothing.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import itertools
+from collections.abc import Sequence
+from typing import cast
 
 import numpy as np
 import pytest
 
 from media_mcp.pipelines.tracker import (
-    assign_minimum_cost,
     FrameDetections,
     Tracker,
     TrackerParameters,
+    assign_minimum_cost,
 )
 
+
 def _frame(
-    boxes: list[list[float]],
-    confidences: list[float] | None = None,
-    embeddings: list[list[float]] | None = None,
+    boxes: Sequence[Sequence[float]],
+    confidences: Sequence[float] | None = None,
+    embeddings: Sequence[Sequence[float]] | None = None,
     groups: list[str | None] | None = None,
 ) -> FrameDetections:
     count = len(boxes)
@@ -149,17 +156,13 @@ def test_a_group_gate_refuses_a_detection_of_the_other_group() -> None:
     for frame in range(parameters.min_group_votes):
         tracker.step(frame, _frame([[100, 200, 50, 150]], groups=["A"]), None)
 
-    result = tracker.step(
-        parameters.min_group_votes, _frame([[100, 200, 50, 150]], groups=["B"]), None
-    )
+    result = tracker.step(parameters.min_group_votes, _frame([[100, 200, 50, 150]], groups=["B"]), None)
     assert _ids(result, 1) == [2]
 
     ungated = Tracker(TrackerParameters(group_gate=False))
     for frame in range(parameters.min_group_votes):
         ungated.step(frame, _frame([[100, 200, 50, 150]], groups=["A"]), None)
-    result = ungated.step(
-        parameters.min_group_votes, _frame([[100, 200, 50, 150]], groups=["B"]), None
-    )
+    result = ungated.step(parameters.min_group_votes, _frame([[100, 200, 50, 150]], groups=["B"]), None)
     assert _ids(result, 1) == [1]
 
 
@@ -179,9 +182,12 @@ def test_the_same_detections_give_the_same_tracks() -> None:
     generator = np.random.default_rng(11)
     frames = [
         _frame(
-            (generator.uniform(0, 1500, size=(6, 4)) * [1, 0.5, 0.05, 0.12] + [0, 0, 40, 120]).tolist(),
-            generator.uniform(0.25, 1, size=6).tolist(),
-            generator.normal(size=(6, 8)).tolist(),
+            cast(
+                list[list[float]],
+                (generator.uniform(0, 1500, size=(6, 4)) * [1, 0.5, 0.05, 0.12] + [0, 0, 40, 120]).tolist(),
+            ),
+            cast(list[float], generator.uniform(0.25, 1, size=6).tolist()),
+            cast(list[list[float]], generator.normal(size=(6, 8)).tolist()),
         )
         for _ in range(30)
     ]
@@ -191,4 +197,3 @@ def test_the_same_detections_give_the_same_tracks() -> None:
         return [tracker.step(index, frame, None) for index, frame in enumerate(frames)]
 
     assert run() == run()
-

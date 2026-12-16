@@ -8,11 +8,16 @@ The describe container is faked on the module that calls it, because the claim h
 does with a description, and the container's own output is covered where `describe_network` is.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import hashlib
 import json
 import os
-from pathlib import Path
 import stat
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -63,7 +68,7 @@ def _expected_id(name: str, document: dict[str, object]) -> str:
     return f"operator.{name}-{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:16]}"
 
 
-def _describe(tmp_path: Path, cache_root: Path, **decisions: object) -> Path:
+def _describe(tmp_path: Path, cache_root: Path, **decisions: Any) -> Path:
     return describe_model(
         OperatorModel(name="mine", role="object_detection", **decisions),
         cache_root=cache_root,
@@ -238,9 +243,7 @@ def test_describe_model_refuses_weights_that_do_not_share_the_networks_stem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cache_root = _cache(tmp_path)
-    (cache_root / "mine" / "detector" / "model.bin").rename(
-        cache_root / "mine" / "detector" / "other.bin"
-    )
+    (cache_root / "mine" / "detector" / "model.bin").rename(cache_root / "mine" / "detector" / "other.bin")
     seen = _fake_describe(monkeypatch, _description())
 
     with pytest.raises(RuntimeError, match="stem"):
@@ -275,9 +278,7 @@ def test_the_command_defaults_its_output_to_the_operator_profile_root(
     assert json.loads(written.read_text(encoding="utf-8"))["inference"]["threshold"] == 0.3
 
 
-def test_the_command_refuses_to_guess_an_output_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_command_refuses_to_guess_an_output_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MEDIA_MCP_OPERATOR_PROFILE_ROOT", raising=False)
     seen = _fake_describe(monkeypatch, _description())
 

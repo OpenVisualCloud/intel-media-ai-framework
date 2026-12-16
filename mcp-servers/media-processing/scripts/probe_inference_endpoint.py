@@ -72,9 +72,7 @@ async def _probe(endpoint: InferenceEndpoint, *, call_model: bool) -> list[str]:
             lines.append(f"GET models: served, advertising {len(report.models)}")
             lines.extend(f"  - {name}" for name in report.models)
             if report.missing_models:
-                lines.append(
-                    "  CONFIGURED BUT NOT ADVERTISED: " + ", ".join(report.missing_models)
-                )
+                lines.append("  CONFIGURED BUT NOT ADVERTISED: " + ", ".join(report.missing_models))
         else:
             lines.append(f"GET models: NOT served — {report.notes[0] if report.notes else 'no detail'}")
 

@@ -23,8 +23,8 @@ claim to be someone else by passing a different value.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from media_mcp.composition import build_server, provision_context
 from media_mcp.configuration import (

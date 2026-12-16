@@ -8,7 +8,8 @@ from search import db, search_server
 
 
 async def test_connections_are_available_while_the_application_is_up_and_not_after(
-    pg_container, monkeypatch,
+    pg_container,
+    monkeypatch,
 ):
     pool = db.SearchConnectionPool(pg_container.get_connection_url(driver=None), min_size=1, max_size=2)
     monkeypatch.setattr(db, "pool", pool)

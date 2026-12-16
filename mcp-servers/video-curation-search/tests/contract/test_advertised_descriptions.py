@@ -85,10 +85,7 @@ def _description(prop: dict, defs: dict) -> str:
 def test_every_advertised_argument_carries_a_description(name):
     schema = TOOLS[name].input_schema
     defs = schema.get("$defs", {})
-    undescribed = [
-        arg for arg, prop in schema.get("properties", {}).items()
-        if not _description(prop, defs)
-    ]
+    undescribed = [arg for arg, prop in schema.get("properties", {}).items() if not _description(prop, defs)]
     assert not undescribed, f"{name} advertises arguments with no description: {undescribed}"
 
 
@@ -113,6 +110,7 @@ def test_every_tool_describes_itself(name):
     assert (tool.description or "").strip(), f"{name} has no description"
     assert (tool.title or "").strip(), f"{name} has no title"
 
+    assert tool.description is not None
     leaked = [term for term in INTERNAL_IDENTIFIERS if term in tool.description]
     assert not leaked, f"{name} leaks storage vocabulary into its description: {leaked}"
 
@@ -131,7 +129,8 @@ def test_nanosecond_arguments_advertise_their_unit(name):
     schema = TOOLS[name].input_schema
     defs = schema.get("$defs", {})
     silent = [
-        arg for arg, prop in schema.get("properties", {}).items()
+        arg
+        for arg, prop in schema.get("properties", {}).items()
         if arg.endswith("_ns") and "nanosecond" not in _description(prop, defs).lower()
     ]
     assert not silent, f"{name} advertises time arguments without their unit: {silent}"
@@ -171,6 +170,7 @@ def _matched_on_text_descriptions() -> dict[str, str]:
     found = {}
     for tool_name, field in fields.items():
         tool = TOOLS[tool_name]
+        assert tool.output_schema is not None
         payload = _unwrap_output(tool.output_schema)
         payload.setdefault("$defs", tool.output_schema.get("$defs", {}))
         properties = _described_properties(payload)
@@ -183,12 +183,9 @@ def _matched_on_text_descriptions() -> dict[str, str]:
 @pytest.mark.parametrize("tool_name", ("search", "retrieve_evidence"))
 def test_the_matched_on_text_is_not_advertised_as_containing_speech(tool_name):
     description = _matched_on_text_descriptions()[tool_name].lower()
-    claimed = [
-        phrase for phrase in SPEECH_FUSED_INTO_VISUAL_TEXT_CLAIMS if phrase in description
-    ]
+    claimed = [phrase for phrase in SPEECH_FUSED_INTO_VISUAL_TEXT_CLAIMS if phrase in description]
     assert not claimed, (
-        f"{tool_name} advertises speech as part of a moment's fused text, which fusion does not "
-        f"produce: {claimed}"
+        f"{tool_name} advertises speech as part of a moment's fused text, which fusion does not produce: {claimed}"
     )
     stated = [wording for wording in SPEECH_EXCLUDED_WORDINGS if wording in description]
     assert stated, (
@@ -221,6 +218,7 @@ def test_instructions_route_a_question_about_speech_to_transcript_segment_moment
     """The empty-result guidance tells a caller to report content as not found. Without the
     transcript_segment route stated alongside it, a question about what was said takes that path and
     is answered "not in the video" while the words sit in the index."""
+
     async def instructions():
         async with Client(search_server.mcp) as client:
             return client.instructions
@@ -278,7 +276,10 @@ def _content_id_argument_descriptions() -> dict[str, str]:
 
 def test_the_content_id_arguments_are_the_tools_that_address_one_asset():
     assert sorted(_content_id_argument_descriptions()) == [
-        "delete_content", "get_index_state", "retrieve_evidence", "search",
+        "delete_content",
+        "get_index_state",
+        "retrieve_evidence",
+        "search",
     ]
 
 
@@ -286,8 +287,7 @@ def test_the_content_id_arguments_are_the_tools_that_address_one_asset():
 def test_every_content_id_argument_names_the_upstream_field_it_is_copied_from(name):
     description = _content_id_argument_descriptions()[name]
     assert CONTENT_ID_ORIGIN in description and "probe_video" in description, (
-        f"{name} describes content_id without naming media-processing's {CONTENT_ID_ORIGIN}: "
-        f"{description!r}"
+        f"{name} describes content_id without naming media-processing's {CONTENT_ID_ORIGIN}: {description!r}"
     )
 
 
@@ -301,8 +301,7 @@ def test_no_advertised_text_makes_search_the_only_source_of_a_content_id():
     texts.update({f"{name} description": _flat(tool.description) for name, tool in TOOLS.items()})
     texts.update({f"{name} content_id": text for name, text in _content_id_argument_descriptions().items()})
     offenders = {
-        where: [claim for claim in CONTENT_ID_FROM_SEARCH_ONLY_CLAIMS if claim in text]
-        for where, text in texts.items()
+        where: [claim for claim in CONTENT_ID_FROM_SEARCH_ONLY_CLAIMS if claim in text] for where, text in texts.items()
     }
     offenders = {where: claims for where, claims in offenders.items() if claims}
     assert not offenders, f"advertised text sends a caller to search for a content_id: {offenders}"

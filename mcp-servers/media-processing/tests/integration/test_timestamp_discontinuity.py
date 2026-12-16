@@ -73,7 +73,7 @@ AFTER_THE_REPEAT = (SECOND, SECOND + SECOND // 2)
 CLEAN_AFTER_A_SEEK = ((SECOND // 5, 7 * SECOND // 10), (SECOND // 2, SECOND))
 
 
-def _box_body(data: bytes, path: tuple[bytes, ...]) -> int:
+def _box_body(data: bytes | bytearray, path: tuple[bytes, ...]) -> int:
     """The offset of the body of the box at `path`, walking each level's boxes by their sizes."""
     start, end = 0, len(data)
     for kind in path:
@@ -106,9 +106,7 @@ def _repeated_pts(directory: Path) -> Path:
 
 
 def _resolver(profile_id: str) -> ModelProfileResolver:
-    return ModelProfileResolver(
-        manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE
-    )
+    return ModelProfileResolver(manifest_path=profiles_directory() / f"{profile_id}.json", cache_root=MODEL_CACHE)
 
 
 def _provision(tmp_path: Path, source: Path):
@@ -190,7 +188,8 @@ async def _read(tmp_path: Path, source: Path, instants_ns: list[int]):
     return await service.read(request), lifecycle
 
 
-@dataclass(frozen=True)
+# Not frozen: the `AnalysisProfile` port declares plain, writable attributes, which a frozen dataclass cannot satisfy.
+@dataclass
 class _DetectorProfile:
     """An analysis profile over the committed COCO detector at the source's own rate and size."""
 
@@ -214,10 +213,12 @@ class _DetectorProfile:
 
 async def _detector_profile() -> _DetectorProfile:
     resolved = await _resolver(DETECTOR_ID).resolve(DETECTOR_ID, profile_version=1)
+    threshold = resolved.manifest.inference.threshold
+    assert threshold is not None
     return _DetectorProfile(
         network_path=resolved.network_path,
         model_proc_path=resolved.model_proc_path,
-        threshold=resolved.manifest.inference.threshold,
+        threshold=threshold,
         labels=tuple(resolved.manifest.fingerprint.labels),
     )
 
@@ -232,9 +233,7 @@ def _assert_refused(error, lifecycle: list[str]) -> None:
 async def test_sample_frames_refuses_the_repeated_timestamp(tmp_path: Path) -> None:
     """The reference refusal: the code and message the other three tools must match."""
     source = _repeated_pts(tmp_path)
-    selection = frame_selection(
-        mode="interval", start_ns=0, end_ns=SECOND, interval_ns=SECOND // 4, max_frames=4
-    )
+    selection = frame_selection(mode="interval", start_ns=0, end_ns=SECOND, interval_ns=SECOND // 4, max_frames=4)
     lifecycle: list[str] = []
 
     with pytest.raises(FrameSamplingError) as refused:
@@ -319,9 +318,7 @@ async def test_detect_video_events_refuses_the_repeated_timestamp(tmp_path: Path
     lifecycle: list[str] = []
 
     with pytest.raises(VideoEventAnalysisError) as refused:
-        await GstVideoEventAnalyzer(lifecycle.append).analyze(
-            _repeated_pts(tmp_path), profile, 0, SECOND, 60
-        )
+        await GstVideoEventAnalyzer(lifecycle.append).analyze(_repeated_pts(tmp_path), profile, 0, SECOND, 60)
 
     assert (refused.value.code, str(refused.value)) == ("UNSUPPORTED_MEDIA", DISCONTINUITY)
     assert refused.value.pipeline_final_state == "NULL"
@@ -345,9 +342,7 @@ async def test_detect_video_events_refuses_the_repeated_timestamp_reached_throug
 async def test_detect_video_events_analyses_every_frame_of_the_committed_clip() -> None:
     lifecycle: list[str] = []
 
-    analysis = await GstVideoEventAnalyzer(lifecycle.append).analyze(
-        FIXTURE, await _detector_profile(), 0, SECOND, 60
-    )
+    analysis = await GstVideoEventAnalyzer(lifecycle.append).analyze(FIXTURE, await _detector_profile(), 0, SECOND, 60)
 
     times = [frame.source_pts_ns for frame in analysis.frames]
     assert times == sorted(set(times))
@@ -361,7 +356,7 @@ async def test_detect_video_events_analyses_every_frame_of_the_committed_clip() 
 
 
 @pytest.mark.parametrize("source_range", CLEAN_AFTER_A_SEEK)
-async def test_detect_video_events_accepts_the_committed_clip_after_a_seek(source_range) -> None:
+async def test_detect_video_events_accepts_the_committed_clip_after_a_seek(source_range: tuple[int, int]) -> None:
     """Without the guard's reset at the seek's flush, measured: both ranges refused, the clip clean."""
     lifecycle: list[str] = []
 

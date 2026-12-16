@@ -138,9 +138,7 @@ class InputGeometry:
     height: int
 
 
-def _region_plan(
-    region: OcrRegion, width: int, height: int, geometry: InputGeometry
-) -> OcrRegionPlan:
+def _region_plan(region: OcrRegion, width: int, height: int, geometry: InputGeometry) -> OcrRegionPlan:
     """One region in pixels, or UNSUPPORTED_MEDIA when it is too small to read once converted."""
     box = pixel_box(region.box, width, height)
     if box is None:
@@ -173,9 +171,7 @@ def plan_reads(
         )
         for instant in instants
     )
-    pixels = sum(
-        region.box.width * region.box.height for instant in planned for region in instant.regions
-    )
+    pixels = sum(region.box.width * region.box.height for instant in planned for region in instant.regions)
     if pixels > MAX_OCR_CROP_PIXELS:
         raise FrameOcrError(
             "UNSUPPORTED_MEDIA",
@@ -197,11 +193,7 @@ def recognition_alphabet(model_proc: bytes) -> CtcAlphabet:
     """
     try:
         document = json.loads(model_proc.decode("utf-8"))
-        (converter,) = [
-            entry
-            for entry in document["output_postproc"]
-            if entry.get("converter") == CTC_CONVERTER
-        ]
+        (converter,) = [entry for entry in document["output_postproc"] if entry.get("converter") == CTC_CONVERTER]
         symbols = converter["character_dict"]
         space = converter[SPACE_CHARACTER_KEY]
     except (KeyError, TypeError, ValueError, AttributeError) as error:
@@ -256,9 +248,7 @@ def read_region_tensor(values: np.ndarray, dims: Sequence[int], spec: Recogniser
     """
     shape = tuple(int(dimension) for dimension in dims)
     if len(shape) != 3 or shape[0] != 1:
-        raise FrameOcrError(
-            "MODEL_PROFILE_UNAVAILABLE", f"The recogniser returned a tensor shaped {shape}."
-        )
+        raise FrameOcrError("MODEL_PROFILE_UNAVAILABLE", f"The recogniser returned a tensor shaped {shape}.")
     try:
         rows = np.asarray(values, dtype=np.float32).reshape(shape[1:])
         return ctc_decode(rows, spec.alphabet, mode=spec.mode)

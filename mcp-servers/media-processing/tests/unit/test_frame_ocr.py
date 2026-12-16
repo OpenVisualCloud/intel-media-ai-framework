@@ -1,17 +1,35 @@
 """The decisions `run_frame_ocr` makes before and around its pipelines, on a bare host."""
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import json
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from media_mcp.composition import frame_ocr_dependencies
 from media_mcp.contracts.detections import NormalizedBox
-from media_mcp.contracts.ocr import OcrInstant
+from media_mcp.contracts.ocr import OcrInstant, OcrMode
 from media_mcp.pipelines.ctc import CtcAlphabet
-from media_mcp.pipelines.models import ModelProfile, profiles_directory
-from media_mcp.pipelines.ocr_canvas import grey_canvas
+from media_mcp.pipelines.gst_ocr import (
+    GstFrameRecogniser,
+    _configure_recogniser,
+    _DecodeRegions,
+    _FrameSelector,
+)
+from media_mcp.pipelines.gst_support import InferenceThreads
+from media_mcp.pipelines.models import (
+    InstalledProfiles,
+    ModelProfile,
+    ModelProfileResolver,
+    StaticInputShape,
+    profiles_directory,
+)
 from media_mcp.pipelines.ocr import (
     MAX_OCR_CROP_PIXELS,
     MIN_MOSAIC_HEIGHT,
@@ -27,7 +45,9 @@ from media_mcp.pipelines.ocr import (
     plan_reads,
     read_region_tensor,
     recognition_alphabet,
+    serves_mode,
 )
+from media_mcp.pipelines.ocr_canvas import grey_canvas
 
 
 def _box(x_min: float, y_min: float, x_max: float, y_max: float) -> NormalizedBox:
@@ -40,7 +60,7 @@ def _model_proc(**converter) -> bytes:
     return json.dumps({"json_schema_version": "2.2.0", "input_preproc": [], "output_postproc": [entry]}).encode()
 
 
-def _spec(symbols: str = "0123456789AB", mode: str = "text") -> RecogniserSpec:
+def _spec(symbols: str = "0123456789AB", mode: OcrMode = "text") -> RecogniserSpec:
     return RecogniserSpec(
         network_path=Path("model.xml"),
         model_proc_path=Path("model-proc.json"),
@@ -168,10 +188,7 @@ def test_canvases_pack_in_order_on_shelves_without_overlapping() -> None:
             for b in frame:
                 if a.slot < b.slot:
                     apart = (
-                        a.x + a.width <= b.x
-                        or b.x + b.width <= a.x
-                        or a.y + a.height <= b.y
-                        or b.y + b.height <= a.y
+                        a.x + a.width <= b.x or b.x + b.width <= a.x or a.y + a.height <= b.y or b.y + b.height <= a.y
                     )
                     assert apart, (a, b)
 
@@ -239,19 +256,28 @@ def test_the_committed_recogniser_normalises_as_paddleocr_does() -> None:
         {"format": "image", "layer_name": "x", "params": {"color_space": "BGR", "range": [-1.0, 1.0]}}
     ]
     assert document.inference.preprocessing_backend == "ie"
+    assert isinstance(document.input, StaticInputShape)
     assert (document.input.width, document.input.height, document.input.color_order) == (192, 48, "BGR")
 
 
 def test_the_decode_probe_passes_the_pre_roll_and_drops_frames_no_instant_wants() -> None:
-    from media_mcp.pipelines.gst_ocr import _FrameSelector
-
     selector = _FrameSelector([3_000, 3_200], seeking=True)
     # Before the seek, the pre-roll reaches the sink untouched and is not counted.
     assert selector.passes(0, False) and selector.decoded_frame_count == 0
     selector.reset()
     # After it: the seek's own first frame passes, frames before an instant are dropped, the answering
     # frames pass, and once every instant is answered nothing more is converted.
-    verdicts = [selector.passes(pts, discont) for pts, discont in ((1_000, True), (2_966, False), (3_000, False), (3_100, False), (3_233, False), (3_266, False))]
+    verdicts = [
+        selector.passes(pts, discont)
+        for pts, discont in (
+            (1_000, True),
+            (2_966, False),
+            (3_000, False),
+            (3_100, False),
+            (3_233, False),
+            (3_266, False),
+        )
+    ]
     assert verdicts == [True, False, True, False, True, False]
     # Frames the decoder reads ahead after the last instant is answered are not counted, because how
     # many arrive before teardown varies between identical runs.
@@ -262,8 +288,6 @@ def test_the_decode_probe_passes_the_pre_roll_and_drops_frames_no_instant_wants(
 
 
 def test_the_decode_probe_records_a_timing_defect_for_the_pumping_thread() -> None:
-    from media_mcp.pipelines.gst_ocr import _FrameSelector
-
     selector = _FrameSelector([100, 300], seeking=False)
 
     assert selector.passes(100, False)
@@ -274,8 +298,6 @@ def test_the_decode_probe_records_a_timing_defect_for_the_pumping_thread() -> No
 
 def test_the_decode_probe_judges_timestamps_from_the_first_instant_as_the_range_tools_do() -> None:
     """A break in the lead a seek decodes before the first instant is not one any read crosses."""
-    from media_mcp.pipelines.gst_ocr import _FrameSelector
-
     selector = _FrameSelector([100, 300], seeking=False)
 
     assert selector.passes(50, False) and not selector.passes(40, False)
@@ -284,14 +306,11 @@ def test_the_decode_probe_judges_timestamps_from_the_first_instant_as_the_range_
 
 
 def test_an_installed_recognition_profile_wires_run_frame_ocr_with_its_thread_count(tmp_path) -> None:
-    from media_mcp.composition import frame_ocr_dependencies
-    from media_mcp.pipelines.gst_ocr import GstFrameRecogniser
-    from media_mcp.pipelines.gst_support import InferenceThreads
-    from media_mcp.pipelines.models import InstalledProfiles, ModelProfileResolver
-
     path = profiles_directory() / "text-recognition-v1.json"
     committed = ModelProfile.model_validate_json(path.read_text(encoding="utf-8"))
-    detector = ModelProfile.model_validate_json((profiles_directory() / "text-detection-v1.json").read_text(encoding="utf-8"))
+    detector = ModelProfile.model_validate_json(
+        (profiles_directory() / "text-detection-v1.json").read_text(encoding="utf-8")
+    )
     resolver = ModelProfileResolver(manifest_path=path, cache_root=tmp_path)
     other = ModelProfileResolver(manifest_path=profiles_directory() / "text-detection-v1.json", cache_root=tmp_path)
     threads = InferenceThreads({"text_recognition": 4})
@@ -302,7 +321,7 @@ def test_an_installed_recognition_profile_wires_run_frame_ocr_with_its_thread_co
     # A text detector is not a recogniser, however present its bytes are.
     assert dict(wired.profiles) == {("text-recognition-v1", 1): resolver}
     assert isinstance(wired.recogniser, GstFrameRecogniser)
-    assert wired.recogniser.inference_threads is threads
+    assert wired.recogniser.inference_threads is threads  # pylint: disable=no-member  # narrowed by the isinstance above
     assert frame_ocr_dependencies(InstalledProfiles([(detector, other)]), threads) is None
 
 
@@ -313,11 +332,21 @@ def test_a_region_whose_canvas_the_recogniser_cannot_read_is_refused_before_any_
     refused as too small to read once converted to pixels, rather than failing the whole call later as
     a recogniser that returned nothing.
     """
+
     def one(width_px: int, height_px: int) -> list[OcrInstant]:
         box = _box(0.5, 0.5, 0.5 + width_px / 1920, 0.5 + height_px / 1080)
         normal = _box(0.1, 0.1, 0.2, 0.2)
-        return [OcrInstant.model_validate({"requested_pts_ns": 0, "regions": [
-            {"region_id": "normal", "box": normal.model_dump()}, {"region_id": "strip", "box": box.model_dump()}]})]
+        return [
+            OcrInstant.model_validate(
+                {
+                    "requested_pts_ns": 0,
+                    "regions": [
+                        {"region_id": "normal", "box": normal.model_dump()},
+                        {"region_id": "strip", "box": box.model_dump()},
+                    ],
+                }
+            )
+        ]
 
     with pytest.raises(FrameOcrError) as refused:
         plan_reads(one(4, 1), 1920, 1080, input_width=192, input_height=48)
@@ -332,10 +361,10 @@ def test_a_timing_defect_recorded_before_the_source_ends_is_reported_rather_than
     Reported as the defect it is, `UNSUPPORTED_MEDIA`, not as `FRAME_NOT_FOUND`, which would tell the
     caller a frame does not exist when the stream's timestamps are what failed.
     """
-    from media_mcp.pipelines.gst_ocr import _DecodeRegions
-
     instants = [
-        OcrInstant.model_validate({"requested_pts_ns": pts, "regions": [{"region_id": "a", "box": _box(0.1, 0.1, 0.2, 0.2).model_dump()}]})
+        OcrInstant.model_validate(
+            {"requested_pts_ns": pts, "regions": [{"region_id": "a", "box": _box(0.1, 0.1, 0.2, 0.2).model_dump()}]}
+        )
         for pts in (100, 300)
     ]
     decode = _DecodeRegions(Path("clip.mp4"), plan_reads(instants, 640, 360, input_width=192, input_height=48), "BGR")
@@ -359,11 +388,6 @@ class _RecordingElement:
 
 @pytest.mark.parametrize("precision", [None, "bf16", "f32"])
 def test_the_recogniser_compiles_with_the_profiles_precision_hint(precision) -> None:
-    from dataclasses import replace
-
-    from media_mcp.pipelines.gst_ocr import _configure_recogniser
-    from media_mcp.pipelines.gst_support import InferenceThreads
-
     element = _RecordingElement()
 
     _configure_recogniser(element, replace(_spec(), inference_precision=precision), InferenceThreads())
@@ -389,6 +413,4 @@ def test_the_recogniser_compiles_with_the_profiles_precision_hint(precision) -> 
 def test_a_profile_serves_a_mode_only_where_its_alphabet_can_read_it(symbols, mode, served) -> None:
     """A digits-only alphabet's last class stands for "anything else", which text mode would print as a
     space; and digits mode needs every digit."""
-    from media_mcp.pipelines.ocr import serves_mode
-
     assert serves_mode(CtcAlphabet(symbols=tuple(symbols)), mode) is served

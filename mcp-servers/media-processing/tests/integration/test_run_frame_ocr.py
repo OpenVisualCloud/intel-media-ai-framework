@@ -6,6 +6,10 @@ should read is its own manifest's record: the omz fixture's ground-truth words, 
 digits, words and recorded misreads for this profile.
 """
 
+# `== []` is kept over `not ...`: it also pins the type, so a stub that records into a tuple or a
+# generator cannot pass as empty, and pytest prints the unexpected entries on failure.
+# pylint: disable=use-implicit-booleaness-not-comparison
+
 import json
 from hashlib import sha256
 from pathlib import Path
@@ -13,9 +17,11 @@ from shutil import copyfile
 
 import pytest
 
+from media_mcp.contracts.detections import NormalizedBox
 from media_mcp.contracts.ocr import RunFrameOcrRequest, RunFrameOcrResult
 from media_mcp.execution import LocalExecutionContextProvider, VerifiedIdentity
 from media_mcp.idempotency.memory import InMemoryIdempotencyRepository
+from media_mcp.pipelines import gst_ocr
 from media_mcp.pipelines.capacity import MediaOperationCapacity
 from media_mcp.pipelines.gst_discover import GstPbutilsMediaDiscoverer
 from media_mcp.pipelines.gst_ocr import GstFrameRecogniser
@@ -26,6 +32,7 @@ from media_mcp.pipelines.models import (
     operator_profile_id,
     profiles_directory,
 )
+from media_mcp.pipelines.ocr import canvas_size, mosaic_size, pack_canvases, pixel_box
 from media_mcp.pipelines.run_frame_ocr import (
     FrameOcrDependencies,
     RunFrameOcrService,
@@ -146,12 +153,14 @@ async def test_text_mode_reads_the_fixtures_recorded_words(tmp_path) -> None:
     )
 
     assert result.status == "ok", result.error
+    assert result.data is not None
     assert _texts(result) == [[(name, "read", truth[name]) for name in OMZ_WORD_BOXES]]
     instant = result.data.instants[0]
     assert (instant.requested_pts_ns, instant.source_pts_ns) == (0, manifest["video"]["source_pts_ns"])
     assert (result.data.frame_width, result.data.frame_height) == (width, height)
     for region in instant.regions:
         assert region.confidence == min(region.character_confidences)
+        assert region.text is not None
         assert len(region.character_confidences) == len(region.text)
     lineage = result.lineage
     assert lineage is not None
@@ -171,8 +180,7 @@ async def test_a_drawn_single_digit_is_read_in_digits_mode(tmp_path) -> None:
     width, height = manifest["video"]["width"], manifest["video"]["height"]
     drawn = manifest["drawn"]
     regions = [
-        {"region_id": f"cell{index}", "box": _box(box, width, height)}
-        for index, box in enumerate(drawn["cell_boxes"])
+        {"region_id": f"cell{index}", "box": _box(box, width, height)} for index, box in enumerate(drawn["cell_boxes"])
     ] + [{"region_id": "pair", "box": _box(drawn["pair_box"], width, height)}]
     frames = drawn["frames"]
     # The second request falls between the frames, so the later frame must answer it.
@@ -219,9 +227,7 @@ async def test_text_mode_reads_the_drawn_words_and_digits_mode_refuses_a_trailin
         {"region_id": "word", "box": _box(drawn["word_box"], width, height)},
         {"region_id": "loose", "box": _box(drawn["loose_pair_box"], width, height)},
     ]
-    instants = [
-        {"requested_pts_ns": frame["source_pts_ns"], "regions": regions} for frame in drawn["frames"]
-    ]
+    instants = [{"requested_pts_ns": frame["source_pts_ns"], "regions": regions} for frame in drawn["frames"]]
     lifecycle: list[str] = []
     service = _service(context, lifecycle)
 
@@ -299,7 +305,9 @@ async def test_a_one_pixel_tall_strip_is_refused_before_any_pipeline_and_one_wid
 
     read = await service.read(
         RunFrameOcrRequest.model_validate(
-            _request(context, digest, DRAWN_FIXTURE, "digits", [{"requested_pts_ns": 0, "regions": [seven, strip(5)]}]).model_dump()
+            _request(
+                context, digest, DRAWN_FIXTURE, "digits", [{"requested_pts_ns": 0, "regions": [seven, strip(5)]}]
+            ).model_dump()
             | {"idempotency_key": "wider-strip"}
         )
     )
@@ -314,28 +322,19 @@ async def test_a_one_pixel_tall_strip_is_refused_before_any_pipeline_and_one_wid
 @pytest.mark.anyio
 async def test_canvases_spread_over_several_synthetic_frames_each_come_back_to_their_region(tmp_path) -> None:
     """More canvases than one synthetic frame holds, so the side table maps slots across frames."""
-    from media_mcp.pipelines.ocr import canvas_size, mosaic_size, pack_canvases, pixel_box
-    from media_mcp.contracts.detections import NormalizedBox
-
     context, digest = _provision(tmp_path, DRAWN_FIXTURE)
     manifest = _drawn()
     width, height = manifest["video"]["width"], manifest["video"]["height"]
     cells = manifest["drawn"]["cell_boxes"]
-    regions = [
-        {"region_id": f"r{slot:02d}", "box": _box(cells[slot % 10], width, height)} for slot in range(64)
+    regions = [{"region_id": f"r{slot:02d}", "box": _box(cells[slot % 10], width, height)} for slot in range(64)]
+    instants = [
+        {"requested_pts_ns": frame["source_pts_ns"], "regions": regions} for frame in manifest["drawn"]["frames"]
     ]
-    instants = [{"requested_pts_ns": frame["source_pts_ns"], "regions": regions} for frame in manifest["drawn"]["frames"]]
-    sizes = []
-    for instant in instants:
-        for region in instant["regions"]:
-            box = pixel_box(NormalizedBox.model_validate(region["box"]), width, height)
-            sizes.append(canvas_size(box.width, box.height, 192, 48))
+    sizes = _canvas_sizes(instants, width, height)
     assert len(pack_canvases(sizes, *mosaic_size(sizes))) > 1, "the regions no longer need two frames"
     lifecycle: list[str] = []
 
-    result = await _service(context, lifecycle).read(
-        _request(context, digest, DRAWN_FIXTURE, "digits", instants)
-    )
+    result = await _service(context, lifecycle).read(_request(context, digest, DRAWN_FIXTURE, "digits", instants))
 
     assert result.status == "ok", result.error
     assert result.data is not None and result.metrics.recognised_region_count == 128
@@ -367,26 +366,37 @@ async def test_identical_reads_report_the_same_decoded_frame_count(tmp_path) -> 
     assert len(set(counts)) == 1 and counts[0] > 0, counts
 
 
+def _canvas_sizes(instants: list[dict], width: int, height: int):
+    """The recogniser canvas each region needs, in request order."""
+    sizes = []
+    for instant in instants:
+        for region in instant["regions"]:
+            box = pixel_box(NormalizedBox.model_validate(region["box"]), width, height)
+            assert box is not None, "the region holds no whole pixel"
+            sizes.append(canvas_size(box.width, box.height, 192, 48))
+    return sizes
+
+
 def _gstgva_metadata_path():
     """The reference: the region metadata written by `gstgva.VideoFrame.add_region`, read by `regions()`.
 
     It is the path the adapter took before it wrote and read the metadata itself, kept here so the
     adapter's own path is held to the wrapper's results rather than to numbers recorded on one host.
     """
+    # Imported here: gi and gstgva are importable only in the pinned image, and this module is collected anywhere.
+    # pylint: disable=import-outside-toplevel
     import gi
 
     gi.require_version("GstVideo", "1.0")
-    from gi.repository import GstVideo
     import gstgva
+    from gi.repository import GstVideo
 
     def add_regions(_gst, buffer, placements, frame_width: int, frame_height: int) -> None:
         info = GstVideo.VideoInfo.new()
         info.set_format(GstVideo.VideoFormat.BGR, frame_width, frame_height)
         frame = gstgva.VideoFrame(buffer, video_info=info)
         for placement in placements:
-            frame.add_region(
-                placement.x, placement.y, placement.width, placement.height, label=str(placement.slot)
-            )
+            frame.add_region(placement.x, placement.y, placement.width, placement.height, label=str(placement.slot))
 
     def region_outputs(buffer) -> list:
         outputs = []
@@ -413,24 +423,15 @@ async def test_the_adapters_own_metadata_path_reads_exactly_what_gstgva_reads(tm
     `regions()` returns the same result as one through the adapter's path, so the regions it marks
     are read exactly as the wrapper's were. 128 regions span several synthetic frames and two instants.
     """
-    from media_mcp.contracts.detections import NormalizedBox
-    from media_mcp.pipelines import gst_ocr
-    from media_mcp.pipelines.ocr import canvas_size, mosaic_size, pack_canvases, pixel_box
-
     context, digest = _provision(tmp_path, DRAWN_FIXTURE)
     manifest = _drawn()
     width, height = manifest["video"]["width"], manifest["video"]["height"]
     cells = manifest["drawn"]["cell_boxes"]
     regions = [{"region_id": f"r{slot:02d}", "box": _box(cells[slot % 10], width, height)} for slot in range(64)]
-    instants = [{"requested_pts_ns": frame["source_pts_ns"], "regions": regions} for frame in manifest["drawn"]["frames"]]
-    sizes = [
-        canvas_size(box.width, box.height, 192, 48)
-        for box in (
-            pixel_box(NormalizedBox.model_validate(region["box"]), width, height)
-            for instant in instants
-            for region in instant["regions"]
-        )
+    instants = [
+        {"requested_pts_ns": frame["source_pts_ns"], "regions": regions} for frame in manifest["drawn"]["frames"]
     ]
+    sizes = _canvas_sizes(instants, width, height)
     assert len(pack_canvases(sizes, *mosaic_size(sizes))) > 1, "the regions no longer need two frames"
     add_regions, region_outputs = _gstgva_metadata_path()
     service = _service(context, [])
@@ -497,9 +498,7 @@ async def test_an_operator_profile_over_the_committed_bytes_reads_as_the_committ
         {"region_id": name, "box": _box((x, y, x + w, y + h), width, height)}
         for name, (x, y, w, h) in OMZ_WORD_BOXES.items()
     ]
-    request = _request(
-        context, fixture_digest, TEXT_FIXTURE, "text", [{"requested_pts_ns": 0, "regions": regions}]
-    )
+    request = _request(context, fixture_digest, TEXT_FIXTURE, "text", [{"requested_pts_ns": 0, "regions": regions}])
     request = request.model_copy(
         update={
             "options": request.options.model_copy(
@@ -512,11 +511,8 @@ async def test_an_operator_profile_over_the_committed_bytes_reads_as_the_committ
     result = await _service(context, lifecycle, profiles={key: resolvers[key]}).read(request)
 
     assert result.status == "ok", result.error
-    assert _texts(result) == [
-        [("pytorch", "read", "PyTorch"), ("openvino", "read", "OpenVINO")]
-    ]
+    assert _texts(result) == [[("pytorch", "read", "PyTorch"), ("openvino", "read", "OpenVINO")]]
     assert result.lineage is not None
     assert (result.lineage.profile_id, result.lineage.profile_version) == key
     assert result.lineage.alphabet_size == 6624
     _assert_torn_down(result, lifecycle)
-

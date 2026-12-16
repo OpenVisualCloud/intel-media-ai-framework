@@ -42,5 +42,6 @@ async def test_captions_come_back_in_time_and_rank_order_not_alphabetically(conn
 
     moment = await retrieve.resolve_moment(conn, source_id, chunk_key, "default", allowed_classifications=["public"])
 
+    assert moment is not None
     contents = [obs["content"] for obs in moment["observations"] if obs["modality"] != "detection"]
     assert contents == ["the whole frame", "first region", "second region"]

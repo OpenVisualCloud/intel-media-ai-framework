@@ -10,11 +10,9 @@ import ast
 import types
 import typing
 from pathlib import Path
+from typing import cast
 
 import pytest
-from pydantic import BaseModel, TypeAdapter
-
-from media_mcp.contracts import artifact, caption, common, detections, events, frames, transcript
 from media_payloads import (
     caption_of,
     detect_objects_of,
@@ -25,6 +23,9 @@ from media_payloads import (
     transcript_segment,
     video_event,
 )
+from pydantic import BaseModel, TypeAdapter
+
+from media_mcp.contracts import artifact, caption, common, detections, events, frames, transcript
 from search import config, contracts, upstream
 
 _UPSTREAM_MODULES = (artifact, caption, common, detections, events, frames, transcript)
@@ -38,9 +39,9 @@ UPSTREAM_MODELS = {
 }
 MIRRORS = sorted(
     (
-        cls for cls in vars(upstream).values()
-        if isinstance(cls, type) and issubclass(cls, upstream.UpstreamModel)
-        and cls is not upstream.UpstreamModel
+        cls
+        for cls in vars(upstream).values()
+        if isinstance(cls, type) and issubclass(cls, upstream.UpstreamModel) and cls is not upstream.UpstreamModel
     ),
     key=lambda cls: cls.__name__,
 )
@@ -79,12 +80,11 @@ def test_every_declared_field_matches_upstream(mirror):
         assert _constraints(field) == _constraints(theirs), where
         assert field.is_required() == theirs.is_required(), where
         if not field.is_required():
-            assert field.get_default(call_default_factory=True) == theirs.get_default(
-                call_default_factory=True
-            ), where
+            assert field.get_default(call_default_factory=True) == theirs.get_default(call_default_factory=True), where
 
 
 def test_the_bundle_source_restates_upstreams_source_identity_plus_a_duration():
+    # pylint: disable=not-an-iterable,unsubscriptable-object  # pydantic's `model_fields` is a dict; pylint infers it as a property
     theirs = common.SourceIdentity.model_fields
     ours = contracts.BundleSource.model_fields
     assert set(ours) == set(theirs) | {"duration_ns"}
@@ -116,13 +116,16 @@ def _upstream_tool_contract(pipeline: str) -> str:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "TOOL_CONTRACT" for target in node.targets
         ):
-            return node.value.value
+            return cast(str, cast(ast.Constant, node.value).value)
     raise AssertionError(f"{pipeline} declares no TOOL_CONTRACT")
 
 
 def test_the_default_allow_list_is_the_current_upstream_contracts():
     pipelines = (
-        "sample_frames", "detect_objects", "caption_image", "detect_video_events",
+        "sample_frames",
+        "detect_objects",
+        "caption_image",
+        "detect_video_events",
         "transcribe_audio",
     )
     assert config.ACCEPTED_TOOL_CONTRACTS == {_upstream_tool_contract(p) for p in pipelines}
@@ -133,11 +136,14 @@ def _upstream_built_bundles() -> list[dict]:
     event = video_event("evt_1", 0, 2_000_000_000)
     return [
         frame_bundle(
-            sampled, caption_of(sampled["artifact"], "A dog."),
+            sampled,
+            caption_of(sampled["artifact"], "A dog."),
             detect_objects_of(sampled["artifact"], "dog"),
         ),
         event_bundle(
-            event, caption_of(event["thumbnail"], "A cut."), detect_objects_of(event["thumbnail"], "car"),
+            event,
+            caption_of(event["thumbnail"], "A cut."),
+            detect_objects_of(event["thumbnail"], "car"),
         ),
         segment_bundle(transcript_segment("segment-0", "hello", "aud_1", 0, 1_000_000_000)),
     ]

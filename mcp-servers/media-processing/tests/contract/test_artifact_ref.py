@@ -70,12 +70,11 @@ def test_audio_artifact_has_checksum_time_range_and_lineage() -> None:
 
     result = ExtractAudioResult.model_validate(payload)
 
+    assert result.data is not None
     assert result.artifacts[0].sha256 == f"sha256:{artifact_digest}"
     assert result.artifacts[0].source_range == result.data.actual_source_range
     assert result.artifacts[0].access_class == "workspace"
-    assert result.execution.configuration == (
-        "pcm-s16le-mono-16000-finite-video-poc-v1"
-    )
+    assert result.execution.configuration == ("pcm-s16le-mono-16000-finite-video-poc-v1")
     assert result.pipeline is not None
     assert result.pipeline.gstreamer == "1.28.2"
 

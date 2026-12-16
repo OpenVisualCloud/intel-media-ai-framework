@@ -1,3 +1,4 @@
+# pylint: disable=duplicate-code  # each published contract spells out its own metric fields, so its JSON schema stands alone
 from typing import Literal, Self
 
 from pydantic import Field, model_validator
@@ -5,18 +6,18 @@ from pydantic import Field, model_validator
 from media_mcp.contracts.artifact import ArtifactRef, SourceTimeRange
 from media_mcp.contracts.common import (
     ARTIFACTS_DESCRIPTION,
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.source import SourceRef
 
@@ -88,9 +89,7 @@ class ClipVideoExecution(ContractModel):
 
 class ClipVideoRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: ClipVideoOptions
     execution: ClipVideoExecution = Field(default_factory=ClipVideoExecution)
@@ -115,34 +114,25 @@ class ClipVideoData(ContractModel):
     The clip carries no audio track by construction: `clip_video` cuts one video stream.
     """
 
-    container: Literal["video/mp4"] = Field(
-        default="video/mp4", description="Always video/mp4."
-    )
+    container: Literal["video/mp4"] = Field(default="video/mp4", description="Always video/mp4.")
     video_codec: Literal["video/x-h264"] = Field(
         default="video/x-h264", description="Always H.264, whether the clip was copied or re-encoded."
     )
     audio_included: Literal[False] = Field(
         default=False,
         description=(
-            "Always false. One artifact carries one stream; call extract_audio with this same range "
-            "for the audio."
+            "Always false. One artifact carries one stream; call extract_audio with this same range for the audio."
         ),
     )
-    start_alignment: StartAlignment = Field(
-        description="Which alignment was used, echoed back."
-    )
+    start_alignment: StartAlignment = Field(description="Which alignment was used, echoed back.")
     re_encoded: bool = Field(
         description=(
             "Whether the bytes were re-encoded. False for a keyframe-aligned copy, where the bytes "
             "are the source's own; true for a frame-exact cut."
         )
     )
-    frame_count: int = Field(
-        gt=0, description="How many video frames the clip holds."
-    )
-    requested_source_range: SourceTimeRange = Field(
-        description="The range you asked for, echoed back."
-    )
+    frame_count: int = Field(gt=0, description="How many video frames the clip holds.")
+    requested_source_range: SourceTimeRange = Field(description="The range you asked for, echoed back.")
     actual_source_range: SourceTimeRange = Field(
         description=(
             "The range the written bytes really cover, measured from the pipeline. **It is not "
@@ -164,9 +154,7 @@ class ClipVideoData(ContractModel):
     def validate_drift_matches_the_ranges(self) -> Self:
         expected = self.actual_source_range.start_ns - self.requested_source_range.start_ns
         if self.start_drift_ns != expected:
-            raise ValueError(
-                "start_drift_ns must be the measured actual start minus the requested start"
-            )
+            raise ValueError("start_drift_ns must be the measured actual start minus the requested start")
         if self.start_alignment == "keyframe" and self.start_drift_ns > 0:
             raise ValueError("a keyframe-aligned clip cannot start after the requested time")
         if self.start_alignment == "exact" and self.start_drift_ns < 0:
@@ -182,9 +170,7 @@ class ClipVideoEncoder(ContractModel):
     different artifacts rather than one artifact with two histories.
     """
 
-    element: Literal["openh264enc"] = Field(
-        description="Which encoder ran. Always openh264enc today."
-    )
+    element: Literal["openh264enc"] = Field(description="Which encoder ran. Always openh264enc today.")
     bitrate_bps: int = Field(
         gt=0,
         description=(
@@ -199,9 +185,7 @@ class ClipPipelineLineage(ContractModel):
 
     image: str = Field(description="The container image the pipeline ran in.")
     gstreamer: str = Field(description="The GStreamer version inside that image.")
-    elements: list[str] = Field(
-        description="The pipeline elements, in order. Diagnostic — no caller may supply these."
-    )
+    elements: list[str] = Field(description="The pipeline elements, in order. Diagnostic — no caller may supply these.")
     encoder: ClipVideoEncoder | None = None
 
 
@@ -230,9 +214,7 @@ class ClipVideoResult(ResultContractModel):
     operation_id: OperationIdField
     source: ResultSourceField
     data: ClipVideoData | None
-    artifacts: list[ArtifactRef] = Field(
-        default_factory=list, max_length=1, description=ARTIFACTS_DESCRIPTION
-    )
+    artifacts: list[ArtifactRef] = Field(default_factory=list, max_length=1, description=ARTIFACTS_DESCRIPTION)
     warnings: WarningsField
     execution: ExecutionField
     pipeline: ClipPipelineLineage | None

@@ -14,18 +14,18 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, Field, model_validator
 
 from media_mcp.contracts.common import (
+    IDEMPOTENCY_KEY_DESCRIPTION,
+    WORKSPACE_ID_DESCRIPTION,
     ContractModel,
     ErrorField,
     ExecutionField,
     ExecutionMetrics,
-    IDEMPOTENCY_KEY_DESCRIPTION,
     OperationIdField,
     ResultContractModel,
     ResultSourceField,
     StatusField,
-    validate_result_state,
     WarningsField,
-    WORKSPACE_ID_DESCRIPTION,
+    validate_result_state,
 )
 from media_mcp.contracts.detections import NormalizedBox, PipelineLineage
 from media_mcp.contracts.source import SourceRef
@@ -89,9 +89,7 @@ WORST_CHARACTER_BYTES = 13
 
 #: The arithmetic above, computed rather than restated, so a changed cost moves the bound with it.
 MAX_OCR_CHARACTERS = (
-    OCR_READ_BYTE_BUDGET
-    - MAX_OCR_INSTANTS * WORST_INSTANT_BYTES
-    - MAX_OCR_REGIONS * WORST_REGION_BYTES
+    OCR_READ_BYTE_BUDGET - MAX_OCR_INSTANTS * WORST_INSTANT_BYTES - MAX_OCR_REGIONS * WORST_REGION_BYTES
 ) // WORST_CHARACTER_BYTES
 
 #: The pixels one call may name as regions, 64 Mi: 4,096 regions of 128 x 128 each, which is every
@@ -231,9 +229,7 @@ class RunFrameOcrExecution(ContractModel):
 
 class RunFrameOcrRequest(ContractModel):
     workspace_id: str = Field(min_length=1, description=WORKSPACE_ID_DESCRIPTION)
-    idempotency_key: str = Field(
-        min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION
-    )
+    idempotency_key: str = Field(min_length=1, max_length=256, description=IDEMPOTENCY_KEY_DESCRIPTION)
     source: SourceRef
     options: RunFrameOcrOptions
     execution: RunFrameOcrExecution = Field(default_factory=RunFrameOcrExecution)
@@ -341,9 +337,7 @@ class RunFrameOcrData(ContractModel):
         _require_region_total(len(regions))
         characters = sum(len(region.text or "") for region in regions)
         if characters > MAX_OCR_CHARACTERS:
-            raise ValueError(
-                f"{characters} characters, above MAX_OCR_CHARACTERS, {MAX_OCR_CHARACTERS}"
-            )
+            raise ValueError(f"{characters} characters, above MAX_OCR_CHARACTERS, {MAX_OCR_CHARACTERS}")
         self._validate_mode(regions)
         return self
 
@@ -351,8 +345,7 @@ class RunFrameOcrData(ContractModel):
         if self.mode == "text" and any(region.status == "not_digits" for region in regions):
             raise ValueError("not_digits is a digits-mode status")
         if self.mode == "digits" and not all(
-            region.text is None or (region.text.isascii() and region.text.isdigit())
-            for region in regions
+            region.text is None or (region.text.isascii() and region.text.isdigit()) for region in regions
         ):
             raise ValueError("a digits-mode read holds only the digits 0 to 9")
 
@@ -360,16 +353,12 @@ class RunFrameOcrData(ContractModel):
 class OcrLineage(ContractModel):
     """What read the text. Store it beside the reads: any change here invalidates them."""
 
-    profile_id: str = Field(
-        min_length=1, max_length=128, description="The installed recognition profile resolved."
-    )
+    profile_id: str = Field(min_length=1, max_length=128, description="The installed recognition profile resolved.")
     profile_version: int = Field(ge=1, description="That profile's version, from 1.")
     model_family: str = Field(
         min_length=1, max_length=128, description="The recogniser's family name, from its profile."
     )
-    network_sha256: str = Field(
-        pattern=r"^[0-9a-f]{64}$", description="Checksum of the network topology file."
-    )
+    network_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="Checksum of the network topology file.")
     weights_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", description="Checksum of the weights.")
     alphabet_sha256: str = Field(
         pattern=r"^[0-9a-f]{64}$",
@@ -417,15 +406,13 @@ class RunFrameOcrMetrics(ExecutionMetrics):
     bus_outcome: Literal["eos", "error", "cancelled"] | None = Field(
         default=None,
         description=(
-            "How the pipeline finished: eos for a clean end, or error, or cancelled. Null when no "
-            "pipeline was built."
+            "How the pipeline finished: eos for a clean end, or error, or cancelled. Null when no pipeline was built."
         ),
     )
     pipeline_final_state: Literal["NULL"] | None = Field(
         default=None,
         description=(
-            'Always "NULL" when a pipeline ran, which is the evidence it was torn down. Null when '
-            "none was built."
+            'Always "NULL" when a pipeline ran, which is the evidence it was torn down. Null when none was built.'
         ),
     )
 
@@ -453,11 +440,7 @@ class RunFrameOcrResult(ResultContractModel):
         if self.data is not None and self.lineage is None:
             raise ValueError("a result carrying reads names its lineage")
         if self.lineage is not None and (
-            self.execution.reproducibility != "model_bound"
-            or self.execution.model_profile != self.lineage.profile_id
+            self.execution.reproducibility != "model_bound" or self.execution.model_profile != self.lineage.profile_id
         ):
-            raise ValueError(
-                "a result with lineage is model_bound, and execution.model_profile names its profile"
-            )
+            raise ValueError("a result with lineage is model_bound, and execution.model_profile names its profile")
         return self
-

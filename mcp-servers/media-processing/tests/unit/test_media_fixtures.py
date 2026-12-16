@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-
 MEDIA_ROOT = Path(__file__).parents[1] / "media"
 DESCRIPTORS = sorted(MEDIA_ROOT.glob("*.json"))
 
@@ -16,9 +15,7 @@ def _descriptor_ids() -> list[str]:
 def test_media_fixture_directory_is_described() -> None:
     assert DESCRIPTORS, f"no fixture descriptors found under {MEDIA_ROOT}"
 
-    described = {
-        json.loads(path.read_text(encoding="utf-8"))["file"] for path in DESCRIPTORS
-    }
+    described = {json.loads(path.read_text(encoding="utf-8"))["file"] for path in DESCRIPTORS}
     present = {path.name for path in MEDIA_ROOT.glob("*.mp4")}
 
     assert present - described == set(), "media fixture without a descriptor"

@@ -13,9 +13,7 @@ logger = logging.getLogger(__name__)
 
 _VECTOR_COLUMN_TYPE_RE = re.compile(r"vector\((\d+)\)")
 
-_DIMENSIONED_COLUMNS = (
-    ("fusion_chunk", "embedding"),
-)
+_DIMENSIONED_COLUMNS = (("fusion_chunk", "embedding"),)
 
 
 class EmbeddingDimensionMismatch(Exception):
