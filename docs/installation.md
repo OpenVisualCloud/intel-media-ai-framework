@@ -97,7 +97,34 @@ WAIT_SECS=10800 ./installation.sh
 7. **Wait for setup:** Wait for images and models to download and start. The first run **can take over an hour depending
     on your network speed**.
 
+   When the setup is complete, you should see a summary of the installed components and the endpoints,
+   and their corresponding credentials saved in different `.env` files.
+
+   The default username is `admin` for Control plane, Demo UI, LiteLLM, and Langflow, except pgAdmin, which uses
+   `admin@example.com`. You may refer to the table below for the corresponding credential variables and `.env` files.
+
+   | Application | Credential variable | File (relative to repo root) |
+   | :--- | :--- | :--- |
+   | Control plane | `IMF_CP_PASSWORD` | `ui/control-plane/.env` |
+   | Demo UI | `IMF_DEMO_PASSWORD` | `ui/demo/.env` |
+   | LiteLLM | `LITELLM_MASTER_KEY` | `enterprise-agent-toolkit/docker/.env` |
+   | Langflow | `LANGFLOW_SUPERUSER_PASSWORD` | `ui/langflow/.env` |
+   | pgAdmin | `PGADMIN_PASSWORD` | `ui/pgadmin/.env` |
+
    ![Installation Summary and Completed Endpoints](images/installation-9.png)
+
+   > **Note:** If setup stops at step 8/13 (Wait for models) because a model fails to start after 3 retries, check
+   > the free memory on NUMA node 0 with `numactl --hardware`. If `node 0 free` is below what the selected models
+   > need, NUMA node 0 does not have enough local memory for the model servers, even if total system memory is
+   > enough. This can happen on dual-socket systems where each socket has its own memory.
+   >
+   > Workaround: if your system has Sub-NUMA Clustering (SNC) enabled in BIOS, disable it, or add `numa=off` to the
+   > kernel command line (for example, add it to `GRUB_CMDLINE_LINUX` in `/etc/default/grub`, run
+   > `sudo update-grub`, and reboot). Then run the installer again.
+   >
+   > Tradeoff: with NUMA turned off, the kernel treats all memory as one pool, so processes often read memory from
+   > the other socket. This adds memory latency and lowers inference throughput. Use this only to get the stack
+   > running, and remove `numa=off` when node 0 has enough free memory.
 
 8. **Verify containers:** Check that the containers are running:
 
@@ -183,13 +210,17 @@ The uninstaller matches Docker items by name, so it works from any copy of the r
 - **Model caches (only with `--purge`):** `docker_vllm-model-cache-*`, `docker_vllm-models`,
   `docker_florence2-model-cache`, and the host model folder (`$IMF_HF_CACHE`, default `~/.cache/imf-models`). Without
   `--purge`, models are kept so reinstalls skip downloading them.
+- **Settings and secrets (only with `--purge`, after a second y/N prompt; `--purge --yes` deletes them):**
+  `enterprise-agent-toolkit/docker/vault.yml`, `docker/config.cfg` (Hugging Face token, proxy, no_proxy),
+  `docker/.env`, `mcp-servers/.env`, and `ui/{control-plane,demo,langflow,pgadmin}/.env`. The next install asks every
+  question again and makes new passwords.
 
 ### What is kept
 
 - **Container images:** Run `docker image prune -a` to delete unused images.
-- **Config files:** `enterprise-agent-toolkit/` (`docker/vault.yml`, `docker/config.cfg`, `docker/.env`),
-  `mcp-servers/.env`, `ui/control-plane/.env`, `ui/demo/.env`, and `mcp-servers/media-processing/.models`. A later run
-  reuses these files and passwords without prompts. Delete them to start fresh with all prompts.
+- **Settings and secrets**, unless `--purge` deleted them (see above). A later run reuses them without prompts.
+- **Other files:** the `enterprise-agent-toolkit/` checkout, `mcp-servers/media-processing/.models`, and the Docker
+  daemon proxy drop-in (`/etc/systemd/system/docker.service.d/imf-proxy.{conf,env}`).
 
 ## Expected results and notes
 

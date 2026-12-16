@@ -255,14 +255,30 @@ help_ok() { bash "$here/../../installation.sh" --help | sed -n 1p; }
 expect "--help prints the usage and exits 0" "Usage: $here/../../installation.sh [--models | --uninstall [--purge] [--yes] | --help]" help_ok
 HF_CACHE_ROOT=$scratch/imf-models
 mkdir -p "$HF_CACHE_ROOT/BAAI--bge-m3"
-uninstall no yes >/dev/null
+# The saved settings and secrets, in a scratch checkout: --purge must never touch this checkout's own.
+fresh=$scratch/fresh
+seed_settings() {
+  rm -rf "$fresh" && mkdir -p "$fresh"/tk/docker "$fresh"/mcp "$fresh"/cp "$fresh"/ui/{demo,langflow,pgadmin}
+  touch "$fresh"/tk/docker/{vault.yml,config.cfg,.env} "$fresh"/{mcp,cp}/.env "$fresh"/ui/{demo,langflow,pgadmin}/.env
+}
+settings_left() { find "$fresh" -type f | wc -l; }
+in_fresh() { TK=$fresh/tk MCP=$fresh/mcp CP=$fresh/cp ROOT=$fresh "$@"; }
+seed_settings
+in_fresh uninstall no yes >/dev/null
 expect "--uninstall: the host model downloads stay" "yes" sh -c "[ -d '$HF_CACHE_ROOT' ] && echo yes"
+expect "--uninstall: the saved settings and secrets stay" "8" settings_left
 : >"$calls"
-uninstall yes yes >/dev/null
+in_fresh uninstall yes yes >/dev/null
 expect "--uninstall --purge: the model caches too" \
   "docker volume rm docker_postgres-data imf-pgadmin_pgadmin-data docker_florence2-model-cache docker_vllm-model-cache-bge-m3 docker_vllm-models" \
   grep 'volume rm' "$calls"
 expect "--uninstall --purge: the host model downloads too" "gone" sh -c "[ -e '$HF_CACHE_ROOT' ] || echo gone"
+expect "--uninstall --purge --yes: the saved settings and secrets too" "0" settings_left
+seed_settings
+in_fresh uninstall yes no >/dev/null <<<$'y\nn'
+expect "--uninstall --purge, settings answered no: they stay" "8" settings_left
+in_fresh uninstall yes no >/dev/null <<<$'y\ny'
+expect "--uninstall --purge, settings answered yes: they go" "0" settings_left
 uninstall_unattended() { uninstall no no >/dev/null </dev/null; }
 uninstall_answered_y() { uninstall no no >/dev/null <<<y && grep 'volume rm' "$calls"; }
 : >"$calls"

@@ -169,13 +169,15 @@ nmap -Pn -p 2080-2089,4000,5050,5173,5432,6379,7860,8000,8080,8765,8766 <host>
 
 The LiteLLM master key grants full administrative control over the gateway and is provided only to the Control Plane
 (which reads LiteLLM admin routes). For all other components, `installation.sh` provisions dedicated LiteLLM virtual
-keys scoped to the models each component requires and replaces them on every run:
+keys scoped to the models each component requires and replaces them on every run. Langflow's key covers every model,
+including ones added later, so custom models appear in the Agent's model list, but only model routes such as
+`/v1/models` and `/v1/chat/completions`, never admin routes:
 
 | Component | Variable | Location | Key Scope |
 |---|---|---|---|
 | `media-processing` | `MEDIA_MCP_INFERENCE_API_KEY` | `mcp-servers/.env` | Selected VLM and ASR models |
 | `video-curation-search` | `LITELLM_API_KEY` | `mcp-servers/.env` | Selected embedding and reranker models |
-| Langflow | `VLLM_API_KEY` | Langflow provider settings | Selected reasoning models |
+| Langflow | `VLLM_API_KEY` | Langflow provider settings | All models; model routes only (`llm_api_routes`) |
 | Demo UI | `LITELLM_API_KEY` | `ui/demo/.env` | Selected models and `/v1/model/info` route only |
 | Control plane | `IMF_LITELLM_API_KEY` | `ui/control-plane/.env` | Unrestricted (master key) |
 
@@ -196,9 +198,9 @@ keys scoped to the models each component requires and replaces them on every run
   access is not required.
 - Keep `LANGFLOW_SSRF_ALLOWED_HOSTS` restricted to LiteLLM and the three MCP servers by container name (the default)
   so flows cannot target other internal addresses.
-- Langflow's LiteLLM key is automatically scoped to reasoning models
-  ([section 4](#restricted-keys-one-per-component)); expand it only if custom flows require additional models (re-runs
-  of `installation.sh` restore the default scope).
+- Langflow's LiteLLM key reaches every model but no admin route ([section 4](#restricted-keys-one-per-component)).
+  Each run of `installation.sh` ticks the Reasoning picks in Langflow's model list and unticks the other picks; tick
+  or untick models added later yourself.
 - Make persistent Langflow configuration changes directly in `ui/langflow/compose.yaml`.
 
 ## 6. AI agents and MCP clients
@@ -297,7 +299,7 @@ Verify the following settings after every `installation.sh` re-run:
 
 | Setting | Re-run Effect | Required Action |
 |---|---|---|
-| LiteLLM keys (`media-processing`, `video-curation-search`, Langflow, Demo UI) | Regenerated and scoped to selected models | None; manually broadened keys are re-scoped ([section 4](#restricted-keys-one-per-component)) |
+| LiteLLM keys (`media-processing`, `video-curation-search`, Langflow, Demo UI) | Regenerated and scoped to selected models (Langflow: all models, model routes only) | None; manually broadened keys are re-scoped ([section 4](#restricted-keys-one-per-component)) |
 | `enterprise-agent-toolkit/docker/postgres/init.sql` | Restricted to `0600` after DB start | Re-verify `0600` if `deploy.sh` is run standalone |
 | Toolkit LiteLLM `config.yaml` and patched files | Regenerated / reset | Re-apply custom changes |
 | Langflow container | Recreated from `ui/langflow/compose.yaml` | Maintain custom settings in `ui/langflow/compose.yaml` |

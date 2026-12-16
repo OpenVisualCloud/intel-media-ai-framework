@@ -171,11 +171,14 @@ proxy_differs() {
   warn "Docker reports another proxy than $1/imf-proxy.env sets, for example from a \"proxies\" entry in its daemon.json, which takes precedence; left as it is. Check: docker info | grep -i proxy"
 }
 # Prints a new LiteLLM virtual key named $1, limited to the models picked in categories $3... (0 Reasoning ...
-# 4 VLM) and, when $2 is not empty, to the routes in $2 (a JSON list). It replaces the key of that name from an
-# earlier run, so each component holds the narrowest key that works for it, never the master key.
+# 4 VLM; "all": every model LiteLLM serves, added later ones too) and, when $2 is not empty, to the routes in $2
+# (a JSON list). It replaces the key of that name from an earlier run, so each component holds the narrowest key
+# that works for it, never the master key.
 litellm_key() {
   local i models=() a
-  for i in "${@:3}"; do read -ra a <<<"${sel[i]}"; models+=("${a[@]}"); done
+  for i in "${@:3}"; do
+    if [[ $i == all ]]; then models+=(all-proxy-models); else read -ra a <<<"${sel[i]}"; models+=("${a[@]}"); fi
+  done
   LL_KEY=$KEY LL_ALIAS=$1 LL_ROUTES=$2 python3 - "${models[@]}" <<'PY' || die "LiteLLM did not create the $1 key"
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -582,7 +585,7 @@ DATA_VOLUMES="docker_postgres-data docker_redis-data docker_flowise-data docker_
 MODEL_VOLUMES='^docker_(vllm-models|vllm-model-cache-.+|florence2-model-cache)$'
 # $1 yes: the model caches go too. $2 yes: no question asked.
 uninstall() {
-  local purge=$1 yes=$2 v containers=() networks=() volumes=() dirs=()
+  local purge=$1 yes=$2 v containers=() networks=() volumes=() dirs=() settings=() del_settings=no
   command -v docker >/dev/null || die "Docker is not installed: there is nothing to uninstall"
   mapfile -t containers < <(docker ps -a --format '{{.Names}}' | grep -E "$UNINSTALL_CONTAINERS" | sort)
   for v in $UNINSTALL_NETWORKS; do docker network inspect "$v" >/dev/null 2>&1 && networks+=("$v"); done
@@ -590,23 +593,47 @@ uninstall() {
   [[ $purge != yes ]] || mapfile -t -O "${#volumes[@]}" volumes < <(docker volume ls -q | grep -E "$MODEL_VOLUMES" | sort)
   # The cache volumes only point at the host download; the weights themselves are here.
   [[ $purge != yes || ! -d $HF_CACHE_ROOT ]] || dirs=("$HF_CACHE_ROOT")
-  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} + ${#dirs[@]} == 0)); then ok "nothing to uninstall"; return; fi
+  # The saved answers and secrets: passwords and keys, the Hugging Face token, proxy and no_proxy, the model picks.
+  if [[ $purge == yes ]]; then
+    for v in "$TK/docker/vault.yml" "$TK/docker/config.cfg" "$TK/docker/.env" "$MCP/.env" "$CP/.env" \
+      "$ROOT/ui/demo/.env" "$ROOT/ui/langflow/.env" "$ROOT/ui/pgadmin/.env"; do
+      [[ ! -f $v ]] || settings+=("$v")
+    done
+  fi
+  [[ $yes != yes ]] || del_settings=yes
+  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} + ${#dirs[@]} + ${#settings[@]} == 0)); then
+    ok "nothing to uninstall"; return
+  fi
   say "This removes:"
   ((${#containers[@]})) && printf '  container  %s\n' "${containers[@]}"
   ((${#networks[@]})) && printf '  network    %s\n' "${networks[@]}"
   ((${#volumes[@]})) && printf '  volume     %s\n' "${volumes[@]}"
   ((${#dirs[@]})) && printf '  folder     %s\n' "${dirs[@]}"
+  [[ $del_settings != yes ]] || ((${#settings[@]} == 0)) || printf '  file       %s\n' "${settings[@]}"
   [[ $purge == yes ]] || say "The model caches stay (a reinstall does not download the models again); --purge removes them too."
   [[ $yes == yes ]] || ask "Delete all of this? The databases, Langflow flows and pgAdmin settings cannot be recovered. [y/N]" ||
     die "Uninstall cancelled; nothing removed. (Without a terminal, add --yes.)"
+  if [[ $del_settings != yes ]] && ((${#settings[@]})); then
+    say "Saved settings and secrets in this checkout (passwords and keys, Hugging Face token, proxy and no_proxy, model picks):"
+    printf '  file       %s\n' "${settings[@]}"
+    if ask "Delete these too, for a fresh start? The next install asks every question again and makes new passwords. [y/N]"; then
+      del_settings=yes
+    fi
+  fi
   # -v: also the anonymous volumes the containers own.
   ((${#containers[@]} == 0)) || docker rm -f -v "${containers[@]}" >/dev/null
   ((${#networks[@]} == 0)) || docker network rm "${networks[@]}" >/dev/null
   ((${#volumes[@]} == 0)) || docker volume rm "${volumes[@]}" >/dev/null
   # vLLM may write root-owned files into the bind mount.
   ((${#dirs[@]} == 0)) || rm -rf "${dirs[@]}" 2>/dev/null || sudo rm -rf "${dirs[@]}"
-  ok "removed ${#containers[@]} containers, ${#networks[@]} networks, ${#volumes[@]} volumes and ${#dirs[@]} folders"
-  say "Kept: the images (docker image prune -a frees them) and the settings and secrets in this checkout (vault.yml, config.cfg, .env files), which a reinstall reuses."
+  if [[ $del_settings == yes ]] && ((${#settings[@]})); then
+    rm -f "${settings[@]}"
+    ok "removed ${#containers[@]} containers, ${#networks[@]} networks, ${#volumes[@]} volumes, ${#dirs[@]} folders and ${#settings[@]} settings files"
+    say "Kept: the images (docker image prune -a frees them)."
+  else
+    ok "removed ${#containers[@]} containers, ${#networks[@]} networks, ${#volumes[@]} volumes and ${#dirs[@]} folders"
+    say "Kept: the images (docker image prune -a frees them) and the settings and secrets in this checkout (vault.yml, config.cfg, .env files), which a reinstall reuses."
+  fi
 }
 # Sourced by plugins/tests/test-installer-options.sh: the functions only.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
@@ -615,8 +642,9 @@ USAGE="Usage: $0 [--models | --uninstall [--purge] [--yes] | --help]
   (none)       install, or update an install: asks only what is not saved yet
   --models     choose the models again
   --uninstall  remove every container, network and data volume of the install; the model caches stay
-  --purge      with --uninstall: the model caches go too
-  --yes        with --uninstall: do not ask first
+  --purge      with --uninstall: the model caches go too, and it asks whether the saved settings and secrets
+               (vault.yml, config.cfg, .env files: passwords, Hugging Face token, proxy) go as well
+  --yes        with --uninstall: do not ask first (with --purge: the settings and secrets go too)
   -h, --help   show this help"
 REPICK=no UNINSTALL=no PURGE=no YES=no
 for a in "$@"; do
@@ -858,7 +886,6 @@ TRANSCRIBE_PROFILES=$(profiles_of "${sel[3]}") VISION_PROFILES=$(profiles_of "${
 MODELS=$(printf '%s\n' "${picks[@]}" | grep -vx microsoft/Florence-2-base | paste -sd,)
 FLORENCE=no; [[ " ${sel[4]} " == *" microsoft/Florence-2-base "* ]] && FLORENCE=yes
 if [[ $MODELS == *30B* ]]; then
-  say "A 30B model is about 60 GB to download; the wait for models is raised to 12 h."
   [[ -n $WAIT_SET ]] || WAIT_SECS=43200
 fi
 ok "models: ${picks[*]}"
@@ -1146,7 +1173,7 @@ done
 SEARCH_PORT=$(envval VIDEO_SEARCH_PORT) MEDIA_PORT=$(envval MEDIA_PROCESSING_PORT) CURATION_PORT=$(envval MEDIA_CURATION_PORT)
 
 # --- 8. Wait and validate models ---------------------------------------------------
-step "8/13 Wait for models (first run downloads them; can take an hour, a 30B model much longer)"
+step "8/13 Wait for models (first run downloads them)"
 fl=(); [[ $FLORENCE == yes ]] && fl=(agentic-florence2-base)
 wait_healthy agentic-postgres agentic-redis agentic-litellm "${vllm[@]}" "${fl[@]}"
 wait_http http://localhost:4000/health/liveliness
@@ -1248,7 +1275,10 @@ EOF
   docker compose -f "$ROOT/ui/langflow/compose.yaml" up -d
   wait_healthy imf-langflow
   # Defaults: the MCP servers and gateway variables are set every run; the flow is imported once (users may edit it).
-  LANGFLOW_KEY=$(litellm_key imf-langflow "" 0)   # the agent's model: Reasoning
+  # Every model, so ones added to LiteLLM later show in the Agent's dropdown; model calls only, no admin routes.
+  LANGFLOW_KEY=$(litellm_key imf-langflow '["llm_api_routes"]' all)
+  # Ticked in Langflow's model list: the Reasoning picks; the other picks are unticked (not chat models).
+  LF_TICK=${sel[0]} LF_PICKS=${picks[*]} \
   LF_MCP="mcp-search=http://video-curation-search:8000/mcp mcp-media=http://media-processing:8765/mcp media-curation=http://media-curation:8000/mcp" \
   LF_PW=$LF_PW LF_KEY=$LANGFLOW_KEY LF_MODEL=${prim[0]} LF_FLOW=$ROOT/ui/langflow/flows/Default_Media_Curation_Flow.json \
   LF_SELECTOR=$ROOT/ui/langflow/maif_model_selector.py python3 - <<'PY'
@@ -1297,6 +1327,11 @@ for name, value, kind in (("VLLM_API_BASE", "http://agentic-litellm:4000/v1", "G
         call("PATCH", f"/api/v1/variables/{have[name]}", {"id": have[name], "name": name, "value": value})
     else:
         call("POST", "/api/v1/variables/", {"name": name, "value": value, "type": kind, "default_fields": []})
+# The key lists every LiteLLM model and Langflow ticks new ones: tick the Reasoning picks, untick the other picks
+# (not chat models). Models added to LiteLLM later stay as Langflow shows them.
+tick = os.environ["LF_TICK"].split()
+call("POST", "/api/v1/models/enabled_models", [{"provider": "vLLM", "model_id": m, "enabled": m in tick}
+                                               for m in dict.fromkeys(tick + os.environ["LF_PICKS"].split())])
 # Default model for new components: the first Reasoning pick, unless the user already chose one.
 if not call("GET", "/api/v1/models/default_model?model_type=language").get("default_model"):
     call("POST", "/api/v1/models/default_model",

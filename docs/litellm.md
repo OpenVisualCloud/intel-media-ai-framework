@@ -48,6 +48,8 @@ server. Before proceeding, obtain the model’s endpoint, model identifier, and 
 
 6. Return to **Models & MCP** in the Control Plane and click **Refresh status** to verify the model appears in the
    catalog.
+7. In Langflow, click the refresh button of the Agent's model dropdown: the model appears there, ticked. Untick it in
+   Langflow's model settings if it is not a chat model.
 
 > **Note:** The endpoint must be reachable from within the LiteLLM container. In container environments, `localhost`
 refers to the container itself. Refer to [Endpoint Connectivity and Proxy

@@ -88,7 +88,7 @@ Run the following command to uninstall the Media AI Framework:
 
 ```bash
 ./installation.sh --uninstall
-# append --purge to also delete downloaded models and caches
+# append --purge to also delete downloaded models and caches (asks whether to delete settings and secrets too)
 # append --yes to skip confirmation
 ```
 
