@@ -33,6 +33,7 @@ Every commit is checked by [pre-commit](https://pre-commit.com/) hooks:
 | Dockerfile | hadolint |
 | Markdown | markdownlint |
 | Dependencies, deployment files | trivy (vulnerabilities, secrets, misconfigurations) |
+| Tests and requirements | requirements: every test module is listed in [requirements.md](requirements.md) |
 
 The hooks are declared in `.pre-commit-config.yaml` and every tool is configured in `.github/linters/`.
 Run them from the repository root without committing:

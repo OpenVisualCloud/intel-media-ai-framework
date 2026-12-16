@@ -5,10 +5,14 @@
 Media AI Framework provides video understanding for AI agents, running on Intel® Xeon® servers.
 
 This document aims to provide a high-level description of a validation approach and an overall framework that will drive
-the testing of the PVSDK project. The content is a list of areas/features to be tested, areas/features not to be tested,
+the testing of the Media AI Framework. The content is a list of areas/features to be tested, areas/features not to be tested,
 the reference environment, risks, and scope of test plans.
 
 ## References
+
+- [Requirements and traceability](requirements.md): every requirement and the tests that verify it
+- [Threat model](threat_model.md) and [security guide](security.md)
+- [Contributing](contributing.md): how to run the checks and the test suites
 
 ## Glossary
 
@@ -44,6 +48,12 @@ All work is done on a server, but SSH port forwarding may be necessary to view t
   gateway.
 - **Traceable results:** every answer points back to the exact source file (by SHA-256) and to the nanosecond.
 - **Easy to deploy:** a one-command installer for a single host, deployed with Docker Compose.
+
+## Requirement traceability
+
+[Requirements and traceability](requirements.md) takes the features above and the security objectives of the
+[threat model](threat_model.md) as the requirements, and lists every test module with the requirements it verifies.
+The `requirements` check keeps it in step with the test suites.
 
 ## Areas not covered
 
@@ -111,6 +121,7 @@ Each commit to a PR (pull request) is tested by:
 - `prettier`
 - `tsc`
 - `trivy`
+- `requirements`
 
 CI also runs `./check.sh --test`, then fuzzes every MCP server's harnesses for 10 s each (`./check.sh --fuzz 10`).
 

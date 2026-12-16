@@ -117,3 +117,21 @@ repos:
             | (^|/)(docker-)?compose[^/]*\.ya?ml$
             | ^\.github/linters/(trivy\.yaml|\.trivyignore|policies/[^/]+\.rego|bin/run-trivy\.sh)$
           )
+
+  # The requirement traceability matrix (docs/requirements.md): its test index lists every test module and every
+  # requirement has a test or a review. Reads the sources with the host's python3, so it needs no project environment.
+  - repo: local
+    hooks:
+      - id: requirements
+        name: requirements traceability
+        language: script
+        entry: .github/linters/bin/check_requirements.py
+        pass_filenames: false
+        files: >-
+          (?x)(
+            ^docs/requirements\.md$
+            | ^mcp-servers/[^/]+/tests/.*\.py$
+            | ^tests/scenarios/e2e/.*\.py$
+            | ^plugins/(.+/)?tests/
+            | ^\.github/linters/bin/check_requirements\.py$
+          )
