@@ -147,6 +147,7 @@ After installing the Media AI Framework, review the
 - [Model and MCP Server Management with LiteLLM](litellm.md): register custom model and MCP server endpoints
 - [Langflow Pipeline Designer Walkthrough](langflow.md): add a video, open and run the reference graph
 - [Video Curation, Search and Summarization Demo](demo-app.md): curate, search and summarize a video in the demo UI
+- [Video Walkthroughs](video-guide.md): short demo videos of installing, using and uninstalling the framework
 
 ## 4.0 Troubleshooting and Known Limitations
 

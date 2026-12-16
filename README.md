@@ -67,7 +67,7 @@ connectivity. When it finishes, open the services in your browser at the followi
 - **Control Plane:** <http://127.0.0.1:8080>
 - **Demo App UI:** <http://127.0.0.1:5173>
 - **Langflow:** <http://127.0.0.1:7860>
-- **LiteLLM:** <http://127.0.0.1:4000>
+- **LiteLLM:** <http://127.0.0.1:4000/ui>
 - **pgAdmin:** <http://127.0.0.1:5050>
 
 Please refer to the [Getting Started guide](docs/getting-started.md) for more detailed requirements and setup instructions.
@@ -96,6 +96,7 @@ Run the following command to uninstall the Media AI Framework:
 
 - [Architecture](docs/architecture.md): components, data flows, storage and deployment options
 - [Getting Started](docs/getting-started.md): step-by-step guide for setting up and using the Media AI Framework
+- [Video Walkthroughs](docs/video-guide.md): short demo videos of installing, using and uninstalling the framework
 
 ### Default MCP servers
 
