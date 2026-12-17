@@ -43,15 +43,17 @@ build:
 pull:
   - image: pgvector/pgvector:pg16
     used_by: mcp-servers/docker-compose.yaml (the MCP servers' database); the toolkit's Postgres runs the same tag
-  - image: nginx:1.29-alpine
+  - image: nginx:1.30-alpine
     used_by: ui/control-plane/compose.yaml (the optional edge profile)
   - image: langflowai/langflow:1.12.0
     used_by: ui/langflow/compose.yaml
-  - image: dpage/pgadmin4:9.18.0
+  - image: dpage/pgadmin4:9.20.0
     used_by: ui/pgadmin/compose.yaml
   - image: docker.litellm.ai/berriai/litellm-non_root:v1.83.14-stable.patch.2
-    used_by: plugins/enterprise-agentic-toolkit.patch, in place of the toolkit's root image, which no toolkit release ships
-  - image: alpine/socat:1.8.0.3
+    used_by: >-
+      plugins/enterprise-agentic-toolkit.patch, in place of the toolkit's root image: the toolkit's release, our variant.
+      Its version follows the toolkit's pin, and no toolkit release scans the non-root variant
+  - image: alpine/socat:1.8.1.3
     used_by: tests/src/maif_bench/contracts.yaml (the benchmark's relay; not part of the installed stack)
 
 skip:

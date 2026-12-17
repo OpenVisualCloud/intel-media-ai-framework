@@ -10,7 +10,7 @@ x-hardening: &hardening
 
 services:
   pgadmin:
-    image: dpage/pgadmin4:9.18.0
+    image: dpage/pgadmin4:9.20.0
     container_name: imf-pgadmin
     hostname: imf-pgadmin
     <<: *hardening
