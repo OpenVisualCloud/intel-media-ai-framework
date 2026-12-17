@@ -117,6 +117,11 @@ approved scanner for C and C++ binaries. trivy matches OS packages against the d
 and media-processing's DL Streamer, OpenVINO and GStreamer come from Intel's own apt repository, which that data
 does not cover. That is why `--bdba` saves media-processing for BDBA.
 
+The builds use the Docker CLI's current builder, so `BUILDX_BUILDER` picks another one, for example one capped
+in CPU and memory on a shared host. A `docker-container` builder does not inherit the daemon's proxy, so give it
+the proxy variables when you create it (`--driver-opt env.http_proxy=...`, quoted as `"env.no_proxy=a,b"` for a
+list), and `default-load=true` so the images reach the daemon that trivy reads.
+
 ## Server checks
 
 Packaging, the image and media-processing's integration and fault layers are not in CI.
