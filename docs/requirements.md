@@ -62,6 +62,7 @@ the trivy hook applies to every Compose file. Run commands for each suite are in
 | `test_compose_service` | F6 |
 | `test_composition` | F4, SO5 |
 | `test_configuration` | F1, F4, SO1, SO2, SO4, SO5, SO6, SO7 |
+| `test_configuration_artifact_store` | F6, SO7 |
 | `test_crop_geometry` | F1 |
 | `test_ctc_digits` | F1 |
 | `test_decoded_timestamp_guard` | F1, F5 |

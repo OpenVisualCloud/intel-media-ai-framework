@@ -223,7 +223,7 @@ carry any of these values.
 
 | Variable | Meaning |
 |---|---|
-| `MEDIA_MCP_WORKSPACE_ROOT` | required; the workspace this server serves. It reads sources from `inputs/` beneath it and writes artifacts beneath it. **Checked for writability at startup**, naming the uid, because every artifact-producing tool needs it and the alternative was `ARTIFACT_WRITE_FAILED` on a later call |
+| `MEDIA_MCP_WORKSPACE_ROOT` | required; the workspace this server serves. It reads sources from `inputs/` beneath it and writes artifacts beneath it. **Checked for writability at startup**, naming the uid, because every artifact-producing tool needs it and the alternative was `ARTIFACT_WRITE_FAILED` on a later call. So are the folders already at the top of its `artifacts/` store, because a folder Docker created for another container's bind mount belongs to the daemon's user (root, on a rootful daemon) and fails every write |
 | `MEDIA_MCP_SOURCE_STAGING_ROOT` | where verified source snapshots are staged; keep it private and writable. **Not validated at startup**, so a bad value first surfaces as `SOURCE_UNAVAILABLE` on a call. Defaults to the system temp directory |
 | `MEDIA_MCP_PRINCIPAL_ID`, `MEDIA_MCP_TENANT_ID` | the fixed development identity, never a tool argument |
 | `MEDIA_MCP_MAX_SOURCE_BYTES` | optional; overrides the source resolver's own ceiling |
@@ -324,7 +324,7 @@ envelope, and [Tool API Reference](tool-api.md) covers what each tool takes and 
 | HTTP `421` | the `Host` you dialed is not in the allowed list. `/health` applies the same rule, so it answers `421` too |
 | `SOURCE_CHECKSUM_MISMATCH` | a computed or edited digest; copy it from `list_workspace_inputs` |
 | `SOURCE_UNAVAILABLE` on every call | often `MEDIA_MCP_SOURCE_STAGING_ROOT` naming a directory the server cannot write |
-| `ARTIFACT_WRITE_FAILED` | under rootless Docker, the container user cannot write your workspace. See `--user 0:0` above |
+| `ARTIFACT_WRITE_FAILED` | the container user cannot write your workspace: under rootless Docker, see `--user 0:0` above. When the message says the artifact folder is not writable by the server's uid, a folder in the workspace belongs to another user (often one Docker created for a bind mount): `sudo chown -R` it to the user the server runs as. The server logs the folder and the errno |
 | `DEADLINE_EXCEEDED` or `EXTERNAL_UNAVAILABLE` on a hosted-model call | the container cannot reach the endpoint. It inherits none of your shell's proxy settings, so pass `http_proxy`, `https_proxy`, and `no_proxy` in; which code you get depends on how the connection fails |
 | `EXTERNAL_UNAVAILABLE` from a reachable gateway | the gateway answered but the model behind it did not. The [Failure Code Registry](error-codes.md#the-inference-endpoints-own-failures) records this as routine |
 | `CAPACITY_EXCEEDED` | every media slot is busy, one by default (`MEDIA_MCP_MEDIA_CAPACITY` above). The refusal leaves your idempotency key free to retry |

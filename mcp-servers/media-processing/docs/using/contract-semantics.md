@@ -63,6 +63,12 @@ get away with:
   `ARTIFACT_WRITE_FAILED`, rather than producing bytes nobody can read. Retrying a misconfigured volume
   spends a caller's budget on nothing, which is why this use of that code, like the artifact conflict
   below, is not retryable.
+- **A store the server may not write fails non-retryably too.** A folder of the store that another user
+  owns (typically one the Docker daemon created for another container's bind mount, owned by root on a
+  rootful daemon) or a read-only mount refuses staging and publication with `ARTIFACT_WRITE_FAILED`,
+  `retryable: false`, and a message naming the server's uid but no path. The server logs the folder and
+  the errno, and refuses to start when such a folder already sits at the top of the store. A full disk
+  keeps the retryable reading, because space can come back.
 - **An older tree is repaired opportunistically.** Any publication sets the mode on every directory it
   walks, and republishing an artifact repairs that artifact and its record, so a workspace written under
   an older mode heals as it is used. An artifact that is never republished keeps its old mode, and one

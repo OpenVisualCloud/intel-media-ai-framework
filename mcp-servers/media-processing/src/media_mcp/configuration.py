@@ -33,6 +33,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Literal
 
+from media_mcp.artifacts.workspace import ARTIFACT_STORE_DIRECTORY, PROVENANCE_DIRECTORY
 from media_mcp.contracts.caption import MAX_CAPTION_TIMEOUT_SECONDS
 from media_mcp.idempotency.memory import (
     DEFAULT_MAX_TERMINAL_RECORDS,
@@ -168,6 +169,7 @@ class ServerConfiguration:
     @classmethod
     def from_environment(cls, environment: Mapping[str, str]) -> "ServerConfiguration":
         workspace_root = _directory(environment, WORKSPACE_ROOT, required=True, writable=True)
+        _require_writable_artifact_store(workspace_root)
         model_cache_root = _optional_directory(environment, MODEL_CACHE_ROOT)
         endpoint = _inference_endpoint(environment)
         caption_concurrency, caption_profile_concurrency = _caption_concurrency(environment, endpoint)
@@ -216,6 +218,34 @@ def _directory(environment: Mapping[str, str], name: str, *, required: bool, wri
     if writable and not os.access(path, os.W_OK):
         raise ConfigurationError(f"{name} is not writable by uid {os.geteuid()}: {value}")
     return path.resolve()
+
+
+def _require_writable_artifact_store(workspace_root: Path) -> None:
+    """Refuse a workspace whose artifact store already holds a folder this process cannot write.
+
+    A writable root is not enough. Docker creates a missing bind-mount source itself, owned by the
+    daemon's user, so a demo UI that mounted `artifacts/frames` on a rootful daemon left root-owned
+    `artifacts/` and `artifacts/frames/` under a root the operator owns. Every frame then failed with a
+    retryable ARTIFACT_WRITE_FAILED while the server reported healthy, and nothing said why. Such a
+    folder sits at the top of the store, so the store and the folders directly in it (and in its
+    `.provenance/`) are checked; any folder created later is this process's own.
+    """
+    store = workspace_root / ARTIFACT_STORE_DIRECTORY
+    pending = [store]
+    while pending:
+        folder = pending.pop(0)
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        if not os.access(folder, os.W_OK | os.X_OK) or not os.access(folder, os.R_OK):
+            relative = folder.relative_to(workspace_root)
+            raise ConfigurationError(
+                f"{WORKSPACE_ROOT}/{relative} is not writable by uid {os.geteuid()}, so no artifact can be "
+                "saved there. Another user owns it, typically a folder Docker created for a bind mount; "
+                "give the workspace to the user this server runs as (on the host: "
+                "sudo chown -R <that uid>:<its gid> <the workspace>), then start the server again"
+            )
+        if folder in (store, store / PROVENANCE_DIRECTORY):
+            pending.extend(sorted(child for child in folder.iterdir() if child.is_dir()))
 
 
 def _optional_directory(environment: Mapping[str, str], name: str) -> Path | None:

@@ -5,6 +5,8 @@
 # generator cannot pass as empty, and pytest prints the unexpected entries on failure.
 # pylint: disable=use-implicit-booleaness-not-comparison
 
+import errno
+import logging
 import os
 from contextlib import AsyncExitStack
 from hashlib import sha256
@@ -20,8 +22,10 @@ from media_mcp.artifacts.workspace import (
     PROVENANCE_DIRECTORY,
     STAGING_DIRECTORY_MODE,
     ArtifactPublication,
+    ArtifactRefusal,
     ArtifactStoreError,
     ArtifactUnreadableError,
+    ArtifactUnwritableError,
     WorkspaceArtifactStore,
     grants_consumer_access,
 )
@@ -352,6 +356,100 @@ async def test_publication_refuses_a_root_that_is_neither_readable_nor_correctab
     assert failure.value.retryable is False
     assert str(tmp_path) not in str(failure.value)
     assert list(artifact_root.rglob("*.jpg")) == []
+
+
+@pytest.mark.anyio
+async def test_a_store_the_server_may_not_write_is_refused_for_good_and_logged(tmp_path, monkeypatch, caplog) -> None:
+    """A store folder this server may not write fails staging once, says what it is, and is logged.
+
+    Docker creates a missing bind-mount source owned by the daemon's user, so on a rootful daemon a
+    demo UI that mounted `artifacts/frames` left a root-owned `artifacts/` the server, running as the
+    user, could not stage into. That reached callers as the generic, retryable failure: media-curation
+    retried every frame window three times, and neither server logged a word.
+
+    `os.mkdir` is refused by monkeypatch, with the `EACCES` a folder another user owns answers: a single-
+    uid unit test cannot make one, and a read-only folder of this user's own has its mode corrected by
+    the store before it stages.
+    """
+
+    def refuse_the_folder(*_args, **_kwargs) -> None:
+        raise PermissionError(errno.EACCES, "Permission denied", ".staging")
+
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir()
+    context = LocalExecutionContextProvider().provision(
+        VerifiedIdentity(principal_id="developer", tenant_id="local"),
+        workspace_root,
+    )
+    store = WorkspaceArtifactStore()
+    monkeypatch.setattr(os, "mkdir", refuse_the_folder)
+
+    with caplog.at_level(logging.WARNING, logger="media_mcp.artifacts.workspace"):
+        with pytest.raises(ArtifactUnwritableError) as failure:
+            async with store.stage(context):
+                pass
+
+    assert failure.value.code == "ARTIFACT_WRITE_FAILED"
+    assert failure.value.retryable is False
+    assert f"uid {os.geteuid()}" in str(failure.value)
+    assert str(tmp_path) not in str(failure.value)
+    assert "staging an artifact failed with EACCES" in caplog.text
+
+
+@pytest.mark.anyio
+async def test_a_publication_the_store_may_not_link_is_refused_for_good(tmp_path, monkeypatch, caplog) -> None:
+    """The same refusal when the folder is found but the link into it is not allowed.
+
+    `os.link` is refused by monkeypatch: a folder another user owns cannot be made in a single-uid unit
+    test, and a read-only folder of this user's own would have its mode corrected by the store first.
+    """
+
+    def refuse_the_link(*_args, **_kwargs) -> None:
+        raise PermissionError(errno.EACCES, "Permission denied", "frame.jpg")
+
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir()
+    context = LocalExecutionContextProvider().provision(
+        VerifiedIdentity(principal_id="developer", tenant_id="local"),
+        workspace_root,
+    )
+    store = WorkspaceArtifactStore()
+    monkeypatch.setattr(os, "link", refuse_the_link)
+
+    with caplog.at_level(logging.WARNING, logger="media_mcp.artifacts.workspace"):
+        with pytest.raises(ArtifactUnwritableError) as failure:
+            async with store.stage(context) as staged:
+                staged.path.write_bytes(b"\xff\xd8\xff-a-frame-with-nowhere-to-go")
+                await store.finalize(context, staged, PurePosixPath("frames", "frame.jpg"), _origin("frame"))
+
+    assert failure.value.retryable is False
+    assert "publishing artifacts failed with EACCES on frame.jpg" in caplog.text
+
+
+@pytest.mark.anyio
+async def test_a_full_disk_stays_retryable_but_is_logged(tmp_path, monkeypatch, caplog) -> None:
+    """Space can come back, so `ENOSPC` keeps the generic, retryable failure; the log says which it was."""
+
+    def fill_the_disk(*_args, **_kwargs) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device", "frame.jpg")
+
+    workspace_root = tmp_path / "workspace"
+    workspace_root.mkdir()
+    context = LocalExecutionContextProvider().provision(
+        VerifiedIdentity(principal_id="developer", tenant_id="local"),
+        workspace_root,
+    )
+    store = WorkspaceArtifactStore()
+    monkeypatch.setattr(os, "link", fill_the_disk)
+
+    with caplog.at_level(logging.WARNING, logger="media_mcp.artifacts.workspace"):
+        with pytest.raises(ArtifactStoreError) as failure:
+            async with store.stage(context) as staged:
+                staged.path.write_bytes(b"\xff\xd8\xff-a-frame-on-a-full-disk")
+                await store.finalize(context, staged, PurePosixPath("frames", "frame.jpg"), _origin("frame"))
+
+    assert not isinstance(failure.value, ArtifactRefusal)
+    assert "publishing artifacts failed with ENOSPC" in caplog.text
 
 
 @pytest.mark.parametrize(

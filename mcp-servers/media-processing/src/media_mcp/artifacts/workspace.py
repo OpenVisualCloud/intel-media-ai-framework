@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
+import errno
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -19,6 +20,10 @@ from media_mcp.paths import (
     PUBLISHED_FILE_MODE,
     sha256_stream,
 )
+
+#: The artifact store's folder in the workspace. The server's startup check reads it too
+#: (`configuration.py`), to refuse a store with a folder it cannot write.
+ARTIFACT_STORE_DIRECTORY = "artifacts"
 
 #: Where provenance records live, as a dot-prefixed sibling of the published tree in the same way
 #: `.staging` is. Keeping them out of the artifact directories means the published tree still holds
@@ -78,6 +83,42 @@ class ArtifactConflictError(ArtifactRefusal):
 
     def __init__(self, relative_path: PurePosixPath) -> None:
         super().__init__(f"Different bytes are already published as {relative_path}.")
+
+
+class ArtifactUnwritableError(ArtifactRefusal):
+    """The store refuses this server's writes, and no retry changes that.
+
+    A folder of the store that another user owns, typically one the Docker daemon created for a bind
+    mount, or a read-only mount. As the generic, retryable write failure it would send media-curation
+    into three retries of every frame window and tell the operator nothing. The uid is named because it
+    is what the operator has to match; the path is not, because store errors reach callers verbatim. The
+    server logs the folder (`_store_failure`).
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"The workspace's artifact folder is not writable by this server (uid {os.geteuid()}); "
+            "the workspace has to belong to the user the server runs as."
+        )
+
+
+#: The errors that mean this server may not write the store at all, which no retry changes, unlike a
+#: full disk.
+_UNWRITABLE_ERRNOS = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
+
+
+def _store_failure(error: OSError, action: str, message: str) -> ArtifactStoreError:
+    """The store error for an `OSError`, logged with the cause the caller is not told."""
+
+    logger.warning(
+        "artifact store: %s failed with %s on %s",
+        action,
+        errno.errorcode.get(error.errno or 0, "no errno"),
+        error.filename or "an unnamed path",
+    )
+    if error.errno in _UNWRITABLE_ERRNOS:
+        return ArtifactUnwritableError()
+    return ArtifactStoreError(message)
 
 
 def grants_consumer_access(mode: int, *, policy_mode: int) -> bool:
@@ -192,11 +233,11 @@ class WorkspaceArtifactStore:
         try:
             staged = await to_thread.run_sync(
                 self._create_staged_file,
-                context.workspace_root / "artifacts",
+                context.workspace_root / ARTIFACT_STORE_DIRECTORY,
                 abandon_on_cancel=False,
             )
         except OSError as error:
-            raise ArtifactStoreError("The artifact could not be staged.") from error
+            raise _store_failure(error, "staging an artifact", "The artifact could not be staged.") from error
         try:
             yield staged
         finally:
@@ -228,7 +269,7 @@ class WorkspaceArtifactStore:
             self._validate_relative_path(publication.relative_path)
         if len({publication.relative_path for publication in artifacts}) != len(artifacts):
             raise ArtifactStoreError("Artifact paths must be unique.")
-        artifact_root = context.workspace_root / "artifacts"
+        artifact_root = context.workspace_root / ARTIFACT_STORE_DIRECTORY
         transaction_lock = self._transaction_locks.setdefault(artifact_root, Lock())
         try:
             async with transaction_lock:
@@ -238,7 +279,9 @@ class WorkspaceArtifactStore:
                     artifacts,
                     abandon_on_cancel=False,
                 )
-        except (OSError, ValueError) as error:
+        except OSError as error:
+            raise _store_failure(error, "publishing artifacts", "The artifacts could not be finalized.") from error
+        except ValueError as error:
             raise ArtifactStoreError("The artifacts could not be finalized.") from error
 
     @staticmethod
