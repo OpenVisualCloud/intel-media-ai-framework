@@ -18,15 +18,15 @@ import type { Connect, Plugin } from "vite";
  * `fusion_chunk` row of type `video_frame` per sampled frame, labelled with the
  * curation job that wrote it. The image itself is a workspace artifact,
  * `workspace://artifacts/frames/<artifact_id>.jpg`, read from the media
- * workspace mounted read-only (except `inputs/`, which takes uploads, and
- * `artifacts/frames/`, which Reset All empties).
+ * workspace mounted read-only (except `inputs/`, which takes uploads). The
+ * artifact store is media-processing's: the demo reads it and never writes it.
  *
  *   GET /frames/list[?since=<epoch_ms>]  -> frames written since then, else the latest job's
  *   GET /frames/img/<artifact_id>.jpg    -> the JPEG itself
  *   GET /video/info                      -> metadata for the input video
  *   GET /video/file                      -> the video stream, range-capable
  *   POST /video/upload?name=<file>.mp4   -> raw MP4 body, saved to inputs/ (becomes the input video)
- *   POST /reset[?video=1]                -> clears the tenant's search index and frame JPEGs (and the input videos)
+ *   POST /reset[?video=1]                -> clears the tenant's search index (and the input videos)
  *   GET /models                          -> every model LiteLLM serves, with its mode
  */
 export type DemoServerOptions = {
@@ -140,7 +140,7 @@ export function demoServerPlugin(options: DemoServerOptions): Plugin {
         return;
       }
       const withVideo = new URL(request.url ?? "/", "http://localhost").searchParams.get("video") === "1";
-      void resetAll(options.searchMcpUrl, options.tenant, framesDir, withVideo ? inputsDir : null)
+      void resetAll(options.searchMcpUrl, options.tenant, withVideo ? inputsDir : null)
         .then((body) => sendJson(response, 200, body))
         .catch((error: unknown) => sendJson(response, 502, { error: `Reset failed: ${message(error)}` }));
     });
@@ -412,11 +412,12 @@ async function saveUpload(request: IncomingMessage, inputsDir: string): Promise<
 }
 
 /**
- * Reset All: the index first, through the search server's own clear_index (the
- * demo's database session is read-only), then the frame JPEGs and, if asked,
- * the input videos.
+ * Reset All clears what the demo owns: the tenant's search index, through the search server's own clear_index (the
+ * demo's database session is read-only), and, if asked, the uploaded videos. The frame JPEGs stay: they belong to
+ * media-processing's artifact store, whose provenance records describe them, and with the index cleared no view
+ * lists them any more.
  */
-async function resetAll(mcpUrl: string, tenant: string, framesDir: string, inputsDir: string | null) {
+async function resetAll(mcpUrl: string, tenant: string, inputsDir: string | null) {
   const cleared = await callMcpTool(mcpUrl, "clear_index", { tenant, confirm_tenant: tenant });
   const deleteMatching = async (dir: string, keep: (name: string) => boolean) => {
     let count = 0;
@@ -428,9 +429,8 @@ async function resetAll(mcpUrl: string, tenant: string, framesDir: string, input
     }
     return count;
   };
-  const deletedFrames = await deleteMatching(framesDir, (name) => FRAME_FILE.test(name));
   const deletedVideos = inputsDir ? await deleteMatching(inputsDir, (name) => name.toLowerCase().endsWith(".mp4")) : 0;
-  return { cleared, deletedFrames, deletedVideos };
+  return { cleared, deletedVideos };
 }
 
 type JsonRpcReply = {

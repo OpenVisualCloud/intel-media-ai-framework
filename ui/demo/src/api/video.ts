@@ -59,7 +59,7 @@ export function uploadVideo(file: File, onProgress: (fraction: number) => void):
   });
 }
 
-/** Clears the tenant's search index and frame JPEGs, and the input videos if asked. */
+/** Clears the tenant's search index, and the input videos if asked. */
 export async function resetAll(deleteVideo: boolean): Promise<void> {
   const response = await fetch(`/reset${deleteVideo ? "?video=1" : ""}`, { method: "POST" });
   if (!response.ok) {

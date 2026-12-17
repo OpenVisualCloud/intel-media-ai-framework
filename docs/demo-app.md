@@ -72,10 +72,10 @@ Inspect extracted frames and JSON records under the **Extracted Frames** tab onc
 
 ## Replacing the Video
 
-Uploading a video while one is loaded asks first, then replaces it and runs **Reset All**: the search index, extracted
-frames, chat, results and trace are deleted. Audit records and the embedding model choice are kept. A rejected upload
-deletes nothing, and with no video loaded the upload does not ask. **Reset All** in the header does the same, with an
-option to keep the video. Curate the video again afterwards.
+Uploading a video while one is loaded asks first, then replaces it and runs **Reset All**: the search index, chat,
+results and trace are deleted. The extracted frame images, audit records and the embedding model choice are kept. A
+rejected upload deletes nothing, and with no video loaded the upload does not ask. **Reset All** in the header does the
+same, with an option to keep the video. Curate the video again afterwards.
 
 ## Reviewing Execution Traces and Starting a New Session
 

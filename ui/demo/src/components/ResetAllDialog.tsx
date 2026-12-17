@@ -65,7 +65,6 @@ export default function ResetAllDialog({ file, onClose, onDone }: ResetAllDialog
             </li>
           )}
           <li>The search index: frames, captions, detections and events</li>
-          <li>Extracted frame images</li>
           <li>This chat, its search results and execution trace</li>
         </ul>
         {!file && (
@@ -82,7 +81,9 @@ export default function ResetAllDialog({ file, onClose, onDone }: ResetAllDialog
         {progress !== null && (
           <progress value={progress} max={1} aria-label="Upload progress" className="mt-3 h-2 w-full accent-blue-600" />
         )}
-        <p className="mt-2 text-xs text-slate-500">Audit records and the embedding model choice are kept.</p>
+        <p className="mt-2 text-xs text-slate-500">
+          Frame images, audit records and the embedding model choice are kept.
+        </p>
         {error && (
           <p role="alert" className="mt-2 text-sm text-red-700">
             {error}

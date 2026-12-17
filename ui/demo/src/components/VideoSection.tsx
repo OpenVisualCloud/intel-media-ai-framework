@@ -82,7 +82,7 @@ export default function VideoSection({
             <span className="font-medium text-slate-700">Drop an MP4 here, or click to browse</span>
             <span className="text-xs text-slate-500">
               {videoInfo || videoError
-                ? "It replaces the current source video and resets the index, frames and chat (max 2 GiB)"
+                ? "It replaces the current source video and resets the index and chat (max 2 GiB)"
                 : "It becomes the source video (max 2 GiB)"}
             </span>
           </>

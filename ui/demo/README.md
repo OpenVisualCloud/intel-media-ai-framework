@@ -26,9 +26,9 @@ Langflow, LiteLLM and Postgres by container name, and is published on
 `127.0.0.1` only. Sign in as `admin` with `IMF_DEMO_PASSWORD` from `.env`. Reach
 it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
 media-processing workspace read-only at `/workspace`, except `inputs/` (video
-uploads) and `artifacts/frames/` (Reset All), which are writable
-(`MEDIA_WORKSPACE_HOST_PATH`, default `../../mcp-servers/media-processing/.workspace`).
-Replacing a video asks first, then also runs Reset All (index, frames, chat); with no video yet, it just uploads.
+uploads), which is writable (`MEDIA_WORKSPACE_HOST_PATH`, default
+`../../mcp-servers/media-processing/.workspace`).
+Replacing a video asks first, then also runs Reset All (index, chat); with no video yet, it just uploads.
 
 For development (Node 20.19+ or 22.12+):
 
@@ -67,8 +67,15 @@ Server routes (`vite-demo-server.ts`, mounted on both `vite` and
 | `/frames/img/<artifact_id>.jpg` | `<workspace>/artifacts/frames/` |
 | `/video/info`, `/video/file` | the newest `.mp4` in `<workspace>/inputs/` (range requests supported) |
 | `POST /video/upload?name=<file>.mp4` | raw MP4 body saved to `<workspace>/inputs/` (2 GiB cap, `ftyp` check); every other `.mp4` there is deleted, so it is the only input |
-| `POST /reset[?video=1]` | **Reset All**: the search server's `clear_index` for `DEMO_TENANT` (`SEARCH_MCP_URL`), the frame JPEGs, and with `video=1` every `.mp4` in `<workspace>/inputs/` |
+| `POST /reset[?video=1]` | **Reset All**: the search server's `clear_index` for `DEMO_TENANT` (`SEARCH_MCP_URL`), and with `video=1` every `.mp4` in `<workspace>/inputs/`. The frame JPEGs stay: they are media-processing's artifacts (see below) |
 | `/models` | LiteLLM `/v1/model/info`: every model and its mode |
+
+Reset All leaves the extracted frames in media-processing's artifact store,
+`<workspace>/artifacts/`, which only media-processing writes. To reclaim that
+disk space once nothing indexed still needs it, stop the MCP servers
+(`cd mcp-servers && docker compose down`), delete `<workspace>/artifacts/`, and
+start them again; media-processing recreates the store, and a curation job
+samples its frames anew.
 
 Search results come from the `search` tool's output. Langflow has no single
 place for a tool's return value: it arrives in the stream's tool log events

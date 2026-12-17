@@ -35,13 +35,12 @@ services:
       LITELLM_URL: http://agentic-litellm:4000
       PGHOST: agentic-postgres
       SEARCH_MCP_URL: http://video-curation-search:8000/mcp
+    # The workspace is media-processing's: the demo reads it, and writes only inputs/ (uploads).
     volumes:
       # The media-processing workspace: input video and extracted frames.
       - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}:/workspace:ro
       # Writable inputs/ only: the UI's video upload saves there.
       - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/inputs:/workspace/inputs
-      # Writable frame JPEGs: Reset All deletes them.
-      - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/artifacts/frames:/workspace/artifacts/frames
     # The workspace owner's uid (mcp-servers/.env, from up.sh), so the writable mounts above accept writes without caps.
     user: "${MEDIA_CONTAINER_UID:-1000}:${MEDIA_CONTAINER_GID:-1000}"
     tmpfs:
