@@ -12,7 +12,7 @@ of truth instead of duplicating details here.
   placement, verification, and uninstall.
 - [docs/test_plan.md](docs/test_plan.md): test strategy and per-suite commands.
 - [docs/branching-and-releases.md](docs/branching-and-releases.md): branches, `main` protection, version tags, and the
-  release and signing steps.
+  release steps.
 - [docs/security.md](docs/security.md) and [docs/threat_model.md](docs/threat_model.md): security model and hardening.
 
 ## Non-negotiable rules for agents
