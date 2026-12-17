@@ -41,8 +41,6 @@ build:
     dockerfile: ui/demo/Dockerfile
 
 pull:
-  - image: pgvector/pgvector:pg16
-    used_by: mcp-servers/docker-compose.yaml (the MCP servers' database); the toolkit's Postgres runs the same tag
   - image: nginx:1.30-alpine
     used_by: ui/control-plane/compose.yaml (the optional edge profile)
   - image: langflowai/langflow:1.12.0
@@ -57,6 +55,11 @@ pull:
     used_by: tests/src/maif_bench/contracts.yaml (the benchmark's relay; not part of the installed stack)
 
 skip:
+  - image: pgvector/pgvector:pg16
+    reason: >-
+      The toolkit's own image (its Postgres, which holds the search index in an installed stack), at the tag its
+      releases ship; the toolkit's release scans cover it. This repository runs the same tag, for the schema job's
+      psql, the MCP servers' standalone database and the integration tests (test_scan_images.py keeps it equal).
   - image: vllm/vllm-openai-cpu:v0.28.0
     reason: >-
       The toolkit's own image, at the tag its release-1.1.0 and release-2.0.0 ship; the toolkit's release scans

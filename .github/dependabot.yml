@@ -146,7 +146,8 @@ updates:
       prefix: build(deps)
 
   # External images in the Compose files (image:). Not ui/langflow, updated separately, and not the toolkit's
-  # images, which plugins/enterprise-agentic-toolkit.patch sets. pgvector's Postgres major stays a deliberate move.
+  # images, which plugins/enterprise-agentic-toolkit.patch sets. pgvector follows the toolkit's tag
+  # (tests/selftests/test_scan_images.py), so it moves only with the toolkit pin.
   - package-ecosystem: docker-compose
     directories:
       - /mcp-servers
@@ -159,7 +160,6 @@ updates:
       default-days: 7
     ignore:
       - dependency-name: pgvector/pgvector
-        update-types: [version-update:semver-major]
     commit-message:
       prefix: build(deps)
 
