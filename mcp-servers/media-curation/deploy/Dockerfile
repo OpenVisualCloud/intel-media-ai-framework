@@ -10,6 +10,12 @@ RUN pip install --no-cache-dir --prefix=/install --require-hashes --no-deps -r r
 
 FROM python:3.12-slim
 
+# Debian's security fixes released since the base image was built: the image scan finds them in the
+# current python:3.12-slim. --error-on=any: an update that reaches no mirror fails the build, not upgrades nothing.
+RUN apt-get update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd -r app --gid 1000 && useradd -r -g app --uid 1000 app
 
 WORKDIR /app
