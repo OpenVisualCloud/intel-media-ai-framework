@@ -16,10 +16,14 @@ import pytest
 import yaml
 
 
-def _compose_services() -> dict:
+def _compose() -> dict:
     compose = yaml.safe_load((Path(__file__).parents[3] / "docker-compose.yaml").read_text())
     assert isinstance(compose, dict), "docker-compose.yaml is not a YAML mapping"
-    return compose["services"]
+    return compose
+
+
+def _compose_services() -> dict:
+    return _compose()["services"]
 
 
 @pytest.mark.security
@@ -35,6 +39,23 @@ def test_the_compose_schema_container_runs_the_apply_script():
     assert server["depends_on"]["video-curation-search-schema"] == {
         "condition": "service_completed_successfully",
     }
+
+
+def test_the_stack_uses_the_toolkit_database():
+    """The index and the curation jobs live in the toolkit's agentdb, reached on its internal database
+    network: the schema job and both database clients dial agentic-postgres, and the stack keeps no
+    database or volume of its own."""
+    compose = _compose()
+    services = compose["services"]
+    entrypoint = services["video-curation-search-schema"]["entrypoint"]
+    hosts = {name: services[name]["environment"]["PGHOST"] for name in ("video-curation-search", "media-curation")}
+    hosts["video-curation-search-schema"] = entrypoint[entrypoint.index("-h") + 1]
+
+    assert set(hosts.values()) == {"agentic-postgres"}, hosts
+    assert all("db-net" in services[name]["networks"] for name in hosts)
+    assert compose["networks"]["db-net"] == {"name": "docker_db-net", "external": True}
+    assert compose["networks"]["agentic-net"] == {"name": "docker_agentic-net", "external": True}
+    assert not compose.get("volumes")
 
 
 @pytest.mark.security
