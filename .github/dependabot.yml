@@ -121,6 +121,48 @@ updates:
     commit-message:
       prefix: ci(deps)
 
+  # Base images in the Dockerfiles (FROM). Not media-processing's: its digest is repeated in the pipelines and
+  # model profiles (tests/unit/test_runtime_image_pin.py), so it is re-pinned by hand. Python stays on 3.12, as
+  # the projects require (florence2 on 3.11), and a new Node.js major is a deliberate move, not a weekly one.
+  # A rebuild picks up a floating tag's own updates (`scan-images.sh` pulls); these pull requests move the tag.
+  - package-ecosystem: docker
+    directories:
+      - /mcp-servers/video-curation-search/deploy
+      - /mcp-servers/media-curation/deploy
+      - /plugins/florence2
+      - /ui/control-plane
+      - /ui/demo
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: build(deps)
+
+  # External images in the Compose files (image:). Not ui/langflow, updated separately, and not the toolkit's
+  # images, which plugins/enterprise-agentic-toolkit.patch sets. pgvector's Postgres major stays a deliberate move.
+  - package-ecosystem: docker-compose
+    directories:
+      - /mcp-servers
+      - /ui/control-plane
+      - /ui/pgadmin
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: pgvector/pgvector
+        update-types: [version-update:semver-major]
+    commit-message:
+      prefix: build(deps)
+
   # Actions in .github/workflows, pinned by commit SHA; Dependabot updates the SHA and its version comment.
   - package-ecosystem: github-actions
     directory: /

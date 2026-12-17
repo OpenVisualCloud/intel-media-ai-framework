@@ -78,9 +78,10 @@ Never edit generated `requirements*.txt` files by hand: edit `pyproject.toml` (o
 of each generated file. Dependabot (`.github/dependabot.yml`) opens weekly update pull requests for the projects'
 `uv.lock` files (the three MCP servers, `plugins/florence2` and `tests`), the web UIs' `package-lock.json` files
 (`ui/demo` and `ui/control-plane`), the repository's one uv pin
-(`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), the linters' requirements and Node.js
-tools, the pre-commit hook revisions and the GitHub Actions. It does not regenerate the projects' exported
-`requirements*.txt` files: regenerate them on the update's branch as described at the top of that file.
+(`mcp-servers/media-processing/.github/bootstrap/requirements-uv.txt`), the linters' requirements and Node.js tools, the
+pre-commit hook revisions, the GitHub Actions, and the image tags in the Dockerfiles and Compose files (not
+media-processing's base, which is re-pinned by hand, Langflow's or the toolkit's). It does not regenerate the projects'
+exported `requirements*.txt` files: regenerate them on the update's branch as described at the top of that file.
 `./check.sh --test` (`.github/linters/bin/check_dependency_sync.py`) fails while any of them, a `uv.lock` or a
 `package-lock.json` is out of date with the file it is generated from.
 
