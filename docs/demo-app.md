@@ -21,6 +21,10 @@ Framework.
 
 > **A test video is required:** If you have not uploaded a video to the workspace, refer to
 > [Adding Your Own Video](langflow.md#adding-your-own-video).
+>
+> **One workload at a time:** The default deployment does not support concurrent workload requests. Curation runs one
+> job at a time and queues the rest. Media tools refuse a call while they are busy, and the agent stops with the error.
+> Every browser session shares one video, one search index and one set of frames.
 
 Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173). The application loads video assets from the
 configured workspace directory.
@@ -66,6 +70,13 @@ Inspect extracted frames and JSON records under the **Extracted Frames** tab onc
    - `Summarize the curated video.`
    - `What is the transcript of the video?`
 
+## Replacing the Video
+
+Uploading a video while one is loaded asks first, then replaces it and runs **Reset All**: the search index, extracted
+frames, chat, results and trace are deleted. Audit records and the embedding model choice are kept. A rejected upload
+deletes nothing, and with no video loaded the upload does not ask. **Reset All** in the header does the same, with an
+option to keep the video. Curate the video again afterwards.
+
 ## Reviewing Execution Traces and Starting a New Session
 
 Select **Langflow Execution** or view the **Flow Activity** dashboard to inspect latency, token counts, and tool
@@ -73,7 +84,8 @@ invocation steps.
 
 ![Flow Activity Execution Trace Log](images/demo-execution-traces-new-session-1.png)
 
-Click **New Session** to reset conversation state without affecting the underlying database indexes.
+Click **New Session** to reset conversation state without affecting the underlying database indexes. Use
+**Reset All** to clear them as well.
 
 ![New Session Button in Demo UI](images/demo-execution-traces-new-session-2.png)
 

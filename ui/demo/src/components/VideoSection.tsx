@@ -12,12 +12,15 @@ type VideoSectionProps = {
   videoDuration: number | null;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   onDurationLoaded: (duration: number) => void;
+  /** An MP4 replacing the current video; the parent confirms, uploads it and resets everything else. */
+  onPick: (file: File) => void;
+  /** An MP4 uploaded straight away, as there was no video to replace. */
   onUploaded: () => void;
 };
 
 /**
  * Plays the input video (the newest MP4 in the workspace `inputs` folder) and
- * uploads a new one there, which then becomes the input video.
+ * uploads a new one, asking first when it replaces one.
  */
 export default function VideoSection({
   videoInfo,
@@ -25,6 +28,7 @@ export default function VideoSection({
   videoDuration,
   videoRef,
   onDurationLoaded,
+  onPick,
   onUploaded,
 }: VideoSectionProps) {
   const [progress, setProgress] = useState<number | null>(null);
@@ -37,8 +41,13 @@ export default function VideoSection({
       setUploadError("Only .mp4 files can be uploaded.");
       return;
     }
-    setProgress(0);
     setUploadError(null);
+    // Unknown (the info request failed) counts as a video present, so it still asks.
+    if (videoInfo || videoError) {
+      onPick(file);
+      return;
+    }
+    setProgress(0);
     uploadVideo(file, setProgress)
       .then(onUploaded)
       .catch((error: unknown) => setUploadError(error instanceof Error ? error.message : String(error)))
@@ -71,7 +80,11 @@ export default function VideoSection({
         {progress === null ? (
           <>
             <span className="font-medium text-slate-700">Drop an MP4 here, or click to browse</span>
-            <span className="text-xs text-slate-500">It replaces the current source video (max 2 GiB)</span>
+            <span className="text-xs text-slate-500">
+              {videoInfo || videoError
+                ? "It replaces the current source video and resets the index, frames and chat (max 2 GiB)"
+                : "It becomes the source video (max 2 GiB)"}
+            </span>
           </>
         ) : (
           <>

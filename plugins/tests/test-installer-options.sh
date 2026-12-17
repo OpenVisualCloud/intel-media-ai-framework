@@ -262,11 +262,20 @@ seed_settings() {
   touch "$fresh"/tk/docker/{vault.yml,config.cfg,.env} "$fresh"/{mcp,cp}/.env "$fresh"/ui/{demo,langflow,pgadmin}/.env
 }
 settings_left() { find "$fresh" -type f | wc -l; }
-in_fresh() { TK=$fresh/tk MCP=$fresh/mcp CP=$fresh/cp ROOT=$fresh "$@"; }
+# A scratch HOME too: --purge must never touch this user's ~/.docker/config.json.
+dcfg=$scratch/home/.docker/config.json
+seed_dcfg() {
+  mkdir -p "${dcfg%/*}"
+  echo '{"auths": {"r.example.com": {}}, "proxies": {"default": {"httpProxy": "http://p:912"}}}' >"$dcfg"
+}
+dcfg_keys() { python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))))' "$dcfg"; }
+in_fresh() { TK=$fresh/tk MCP=$fresh/mcp CP=$fresh/cp ROOT=$fresh HOME=$scratch/home "$@"; }
 seed_settings
+seed_dcfg
 in_fresh uninstall no yes >/dev/null
 expect "--uninstall: the host model downloads stay" "yes" sh -c "[ -d '$HF_CACHE_ROOT' ] && echo yes"
 expect "--uninstall: the saved settings and secrets stay" "8" settings_left
+expect "--uninstall: the Docker client proxy stays" "auths proxies" dcfg_keys
 : >"$calls"
 in_fresh uninstall yes yes >/dev/null
 expect "--uninstall --purge: the model caches too" \
@@ -274,11 +283,15 @@ expect "--uninstall --purge: the model caches too" \
   grep 'volume rm' "$calls"
 expect "--uninstall --purge: the host model downloads too" "gone" sh -c "[ -e '$HF_CACHE_ROOT' ] || echo gone"
 expect "--uninstall --purge --yes: the saved settings and secrets too" "0" settings_left
+expect "--uninstall --purge --yes: the Docker client proxy too, the registry logins stay" "auths" dcfg_keys
 seed_settings
-in_fresh uninstall yes no >/dev/null <<<$'y\nn'
+seed_dcfg
+in_fresh uninstall yes no >/dev/null <<<$'y\nn\nn'
 expect "--uninstall --purge, settings answered no: they stay" "8" settings_left
-in_fresh uninstall yes no >/dev/null <<<$'y\ny'
+expect "--uninstall --purge, client proxy answered no: it stays" "auths proxies" dcfg_keys
+in_fresh uninstall yes no >/dev/null <<<$'y\ny\ny'
 expect "--uninstall --purge, settings answered yes: they go" "0" settings_left
+expect "--uninstall --purge, client proxy answered yes: it goes" "auths" dcfg_keys
 uninstall_unattended() { uninstall no no >/dev/null </dev/null; }
 uninstall_answered_y() { uninstall no no >/dev/null <<<y && grep 'volume rm' "$calls"; }
 : >"$calls"

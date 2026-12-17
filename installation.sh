@@ -116,6 +116,14 @@ docker_snap() {
 env_quoted() { local v=${1//\\/\\\\}; printf '%s' "${v//\"/\\\"}"; }
 # A proxy URL as `docker info` shows it: the scheme in lower case, and any user and password replaced with xxxxx.
 proxy_masked() { sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://)#\L\1#; s#^([a-z][a-z0-9+.-]*://)[^/]*@#\1xxxxx:xxxxx@#' <<<"$1"; }
+# shortcut: http(s)://[user:pass@]host[:port] only, so socks5:// and IPv6 [::1] proxies are refused; widen if one is needed.
+proxy_ok() {
+  local re='^https?://([^@/[:space:]]+@)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:([0-9]{1,5}))?/?$'
+  [[ $1 =~ $re ]] && ((10#${BASH_REMATCH[4]:-1} >= 1 && 10#${BASH_REMATCH[4]:-1} <= 65535))
+}
+# Comma-separated hosts, domains (.example.com), IPs and CIDRs; no spaces, nor | or & (kv_set's sed would break them).
+no_proxy_ok() { local re='^[][A-Za-z0-9.*:/_-]+(,[][A-Za-z0-9.*:/_-]+)*$'; [[ $1 =~ $re ]]; }
+PROXY_HINT="expected http://host:port or http://user:password@host:port (e.g. http://proxy.example.com:912)"
 # Daemon proxy (image pulls): for the system daemon (sudo), or under rootless Docker this user's own (systemctl --user,
 # with its drop-ins in ~/.config/systemd/user). Its own drop-in, so an admin's http-proxy.conf is not overwritten, and
 # the values in an EnvironmentFile only its owner reads: Environment= lines are shown to every local user (systemctl
@@ -600,8 +608,12 @@ uninstall() {
       [[ ! -f $v ]] || settings+=("$v")
     done
   fi
-  [[ $yes != yes ]] || del_settings=yes
-  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} + ${#dirs[@]} + ${#settings[@]} == 0)); then
+  # The Docker client proxy the install saved; the rest of config.json (registry logins) stays.
+  local dcfg=$HOME/.docker/config.json dproxy=0 del_dproxy=no
+  if [[ $purge == yes && -f $dcfg ]] && python3 -c 'import json, sys
+sys.exit("default" not in json.load(open(sys.argv[1])).get("proxies", {}))' "$dcfg" 2>/dev/null; then dproxy=1; fi
+  [[ $yes != yes ]] || del_settings=yes del_dproxy=yes
+  if ((${#containers[@]} + ${#networks[@]} + ${#volumes[@]} + ${#dirs[@]} + ${#settings[@]} + dproxy == 0)); then
     ok "nothing to uninstall"; return
   fi
   say "This removes:"
@@ -610,6 +622,7 @@ uninstall() {
   ((${#volumes[@]})) && printf '  volume     %s\n' "${volumes[@]}"
   ((${#dirs[@]})) && printf '  folder     %s\n' "${dirs[@]}"
   [[ $del_settings != yes ]] || ((${#settings[@]} == 0)) || printf '  file       %s\n' "${settings[@]}"
+  [[ $del_dproxy != yes ]] || ((dproxy == 0)) || printf '  proxy      proxies.default in %s\n' "$dcfg"
   [[ $purge == yes ]] || say "The model caches stay (a reinstall does not download the models again); --purge removes them too."
   [[ $yes == yes ]] || ask "Delete all of this? The databases, Langflow flows and pgAdmin settings cannot be recovered. [y/N]" ||
     die "Uninstall cancelled; nothing removed. (Without a terminal, add --yes.)"
@@ -619,6 +632,10 @@ uninstall() {
     if ask "Delete these too, for a fresh start? The next install asks every question again and makes new passwords. [y/N]"; then
       del_settings=yes
     fi
+  fi
+  if [[ $del_dproxy != yes ]] && ((dproxy)) &&
+    ask "Remove the Docker client proxy (proxies.default) from $dcfg too? Its registry logins stay. [y/N]"; then
+    del_dproxy=yes
   fi
   # -v: also the anonymous volumes the containers own.
   ((${#containers[@]} == 0)) || docker rm -f -v "${containers[@]}" >/dev/null
@@ -634,6 +651,18 @@ uninstall() {
     ok "removed ${#containers[@]} containers, ${#networks[@]} networks, ${#volumes[@]} volumes and ${#dirs[@]} folders"
     say "Kept: the images (docker image prune -a frees them) and the settings and secrets in this checkout (vault.yml, config.cfg, .env files), which a reinstall reuses."
   fi
+  if ((dproxy)) && [[ $del_dproxy == yes ]]; then
+    python3 - "$dcfg" <<'PY'
+import json, sys
+p = sys.argv[1]
+c = json.load(open(p))
+del c["proxies"]["default"]
+if not c["proxies"]:
+    del c["proxies"]
+json.dump(c, open(p, "w"), indent=2)
+PY
+    ok "removed proxies.default from $dcfg"
+  fi
 }
 # Sourced by plugins/tests/test-installer-options.sh: the functions only.
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
@@ -643,8 +672,9 @@ USAGE="Usage: $0 [--models | --uninstall [--purge] [--yes] | --help]
   --models     choose the models again
   --uninstall  remove every container, network and data volume of the install; the model caches stay
   --purge      with --uninstall: the model caches go too, and it asks whether the saved settings and secrets
-               (vault.yml, config.cfg, .env files: passwords, Hugging Face token, proxy) go as well
-  --yes        with --uninstall: do not ask first (with --purge: the settings and secrets go too)
+               (vault.yml, config.cfg, .env files: passwords, Hugging Face token, proxy) go as well, and
+               whether the Docker client proxy (proxies.default in ~/.docker/config.json) goes
+  --yes        with --uninstall: do not ask first (with --purge: the settings, secrets and client proxy go too)
   -h, --help   show this help"
 REPICK=no UNINSTALL=no PURGE=no YES=no
 for a in "$@"; do
@@ -688,19 +718,34 @@ ca=/etc/ssl/certs/ca-certificates.crt
 # Set = corporate network; empty = public network.
 if cfg_written; then
   http_proxy=$(cfgval http_proxy) https_proxy=$(cfgval https_proxy) no_proxy=$(cfgval no_proxy)
+  for v in "$http_proxy" "$https_proxy"; do
+    [[ -z $v ]] || proxy_ok "$v" || die "The proxy saved in $TK/docker/config.cfg is not valid ($PROXY_HINT): fix it, or delete the file and re-run to answer again."
+  done
+  [[ -z $no_proxy ]] || no_proxy_ok "$no_proxy" || die "The no_proxy saved in $TK/docker/config.cfg is not valid (comma-separated hosts, no spaces): fix it, or delete the file and re-run to answer again."
 else
   # The login environment (e.g. /etc/environment) is offered as the default.
   env_proxy=${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}} env_np=${no_proxy:-${NO_PROXY:-}}
-  if [[ -n $env_proxy ]]; then
-    read -r -p "Corporate proxy URL [$env_proxy] (Enter to accept, 'none' for no proxy): " http_proxy || true
-    http_proxy=${http_proxy:-$env_proxy}; [[ $http_proxy == none ]] && http_proxy=""
-  else
-    read -r -p "Corporate proxy URL (e.g. http://proxy.example.com:912; Enter if none): " http_proxy || true
-  fi
+  # Asked again until valid; without a terminal there is no one to ask, so it stops instead of looping.
+  while :; do
+    if [[ -n $env_proxy ]]; then
+      read -r -p "Corporate proxy URL [$env_proxy] (Enter to accept, 'none' for no proxy): " http_proxy || true
+      http_proxy=${http_proxy:-$env_proxy}; [[ $http_proxy == none ]] && http_proxy=""
+    else
+      read -r -p "Corporate proxy URL (e.g. http://proxy.example.com:912; Enter if none): " http_proxy || true
+    fi
+    [[ -z $http_proxy ]] || proxy_ok "$http_proxy" && break
+    [[ -t 0 ]] || die "Not a valid proxy URL: $PROXY_HINT."
+    say "Not a valid proxy URL: $PROXY_HINT. Try again."
+  done
   https_proxy=$http_proxy no_proxy=""
   if [[ -n $http_proxy ]]; then
-    read -r -p "no_proxy hosts, comma-separated [${env_np:-none}]: " no_proxy || true
-    no_proxy=${no_proxy:-$env_np}
+    while :; do
+      read -r -p "no_proxy hosts, comma-separated [${env_np:-none}]: " no_proxy || true
+      no_proxy=${no_proxy:-$env_np}
+      [[ -z $no_proxy ]] || no_proxy_ok "$no_proxy" && break
+      [[ -t 0 ]] || die "Not a valid no_proxy list: comma-separated hosts, no spaces."
+      say "Not a valid no_proxy list: comma-separated hosts, no spaces (e.g. localhost,.example.com,10.0.0.0/8). Try again."
+    done
   fi
 fi
 unset HTTP_PROXY HTTPS_PROXY NO_PROXY
@@ -737,8 +782,10 @@ if ! command -v docker >/dev/null; then
     die "Install Docker Engine (https://docs.docker.com/engine/install/ubuntu/), run: sudo usermod -aG docker \"\$USER\", then re-run $0."
   # Steps from https://docs.docker.com/engine/install/ubuntu/#install-using-the-repository
   # Conflicting packages are not removed here: standalone containerd/runc may be running other containers.
-  conflicts=$(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx \
-    podman-docker containerd runc 2>/dev/null | awk '$2 == "install" {print $1}' | paste -sd' ' || true)
+  # Check actual install status; selection state can say "install" for packages that are not installed.
+  conflicts=$(dpkg-query -W -f='${Package} ${db:Status-Status}\n' docker.io docker-compose docker-compose-v2 \
+    docker-doc docker-buildx podman-docker containerd runc 2>/dev/null |
+    awk '$2 == "installed" {print $1}' | paste -sd' ' || true)
   [[ -z $conflicts ]] || die "Packages conflicting with Docker Engine are installed: $conflicts
     Check nothing depends on them, remove them, then re-run $0:
     sudo apt-get remove $conflicts"

@@ -28,6 +28,7 @@ it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
 media-processing workspace read-only at `/workspace`, except `inputs/` (video
 uploads) and `artifacts/frames/` (Reset All), which are writable
 (`MEDIA_WORKSPACE_HOST_PATH`, default `../../mcp-servers/media-processing/.workspace`).
+Replacing a video asks first, then also runs Reset All (index, frames, chat); with no video yet, it just uploads.
 
 For development (Node 20.19+ or 22.12+):
 

@@ -122,6 +122,8 @@ export default function App() {
   }
 
   const [resetOpen, setResetOpen] = useState(false);
+  // A picked replacement video awaiting confirmation; it opens the same dialog.
+  const [pendingUpload, setPendingUpload] = useState<File | null>(null);
 
   async function send(query: string, display: string) {
     const controller = new AbortController();
@@ -207,11 +209,18 @@ export default function App() {
         onResetLayout={() => workspaceRef.current?.resetLayout()}
         onResetAll={() => setResetOpen(true)}
       />
-      {resetOpen && (
+      {(resetOpen || pendingUpload) && (
         <ResetAllDialog
-          onClose={() => setResetOpen(false)}
+          file={pendingUpload ?? undefined}
+          onClose={() => {
+            setResetOpen(false);
+            setPendingUpload(null);
+            // The upload may have landed even if the reset after it failed.
+            loadVideo();
+          }}
           onDone={() => {
             setResetOpen(false);
+            setPendingUpload(null);
             newSession();
             loadVideo();
           }}
@@ -237,6 +246,7 @@ export default function App() {
               videoDuration={videoDuration}
               videoRef={videoRef}
               onDurationLoaded={setVideoDuration}
+              onPick={setPendingUpload}
               onUploaded={loadVideo}
             />
           </DockPanel>

@@ -232,6 +232,8 @@ The uninstaller matches Docker items by name, so it works from any copy of the r
   `enterprise-agent-toolkit/docker/vault.yml`, `docker/config.cfg` (Hugging Face token, proxy, no_proxy),
   `docker/.env`, `mcp-servers/.env`, and `ui/{control-plane,demo,langflow,pgadmin}/.env`. The next install asks every
   question again and makes new passwords.
+- **Docker client proxy (only with `--purge`, after its own y/N prompt; `--purge --yes` removes it):** the
+  `proxies.default` entry in `~/.docker/config.json`. The rest of the file, such as registry logins, stays.
 
 ### What is kept
 
