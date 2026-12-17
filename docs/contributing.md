@@ -134,5 +134,6 @@ A failing test names each new bug with its input. See [`mcp-servers/fuzzing/READ
 
 ## License
 
-Apache-2.0, in [`LICENSE`](../LICENSE). Third-party terms for the server are in
+Apache-2.0, in [`LICENSE`](../LICENSE). The third-party software, models and media the framework uses are listed in
+[`THIRD-PARTY-PROGRAMS`](../THIRD-PARTY-PROGRAMS), and the media-processing server's model and test-media terms in
 `mcp-servers/media-processing/THIRD-PARTY-PROGRAMS`.

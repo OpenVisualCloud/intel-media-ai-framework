@@ -111,4 +111,5 @@ Run the following command to uninstall the Media AI Framework:
 
 ## License
 
-[Apache License 2.0](LICENSE). To report a security issue, see [SECURITY.md](SECURITY.md).
+[Apache License 2.0](LICENSE). The third-party software, models and media the framework uses, and their licenses, are
+listed in [THIRD-PARTY-PROGRAMS](THIRD-PARTY-PROGRAMS). To report a security issue, see [SECURITY.md](SECURITY.md).

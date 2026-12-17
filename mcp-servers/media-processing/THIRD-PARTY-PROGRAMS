@@ -16,6 +16,16 @@ the sample PNG published beside it, which is the source picture the committed on
 was generated from. That fixture's own manifest records the asset URL, the generating pipeline, and
 the resulting checksum. No model weights of any kind were ever distributed here.
 
+Open Model Zoo horizontal-text-detection-0001 sample asset
+Committed test fixture: tests/media/h264-omz-text-1f.mp4
+Copyright (c) Intel Corporation
+License: Apache License 2.0
+License: https://github.com/openvinotoolkit/open_model_zoo/blob/master/LICENSE
+Asset: https://github.com/openvinotoolkit/open_model_zoo/tree/master/models/intel/horizontal-text-detection-0001
+
+The one-frame video fixture is encoded from the sample PNG published beside that model; its manifest
+records the asset URL, the generating pipeline, and the resulting checksum.
+
 Open Model Zoo horizontal-text-detection-0001
 Committed profile: text-detection-v1
 Copyright (c) Intel Corporation

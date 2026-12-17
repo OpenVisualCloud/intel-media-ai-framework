@@ -17,7 +17,7 @@ where applicable; the installed configuration depends on the options selected du
 | **Intel® Media AI Framework installer** | installation.sh | Install framework stack | Included in this repository |
 | **Docker Engine** | 29.1.3 | Container runtime | Verified on reference host |
 | **Docker Compose** | >=2.24.4 | Run container stack | Required |
-| **uv** | 0.13.7 | Python environment and model preparation | Installer baseline; newer versions accepted |
+| **uv** | 0.13.13 | Python environment and model preparation | Installer baseline; newer versions accepted |
 | **yq** | v4.44.1 | YAML configuration | Installer fallback; existing v4 accepted |
 | **Python (host)** | 3.12.3 | Setup and model preparation | Verified on reference host |
 | **Intel® Agent Toolkit** | aca53c2 | Model-serving stack | With `plugins/enterprise-agentic-toolkit.patch` |

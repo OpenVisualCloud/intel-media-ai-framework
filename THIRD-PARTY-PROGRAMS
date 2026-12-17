@@ -1,0 +1,140 @@
+Third-party programs of the Intel(R) Media AI Framework
+
+This file lists the third-party software, models and media that the Intel(R) Media AI Framework uses, with
+their licenses. This third-party software, even if used together with the Intel software, is governed by its
+own license terms, listed below, and not by the license of this repository.
+
+This repository is distributed under the Apache License 2.0 (LICENSE). It contains no third-party model
+weights, packages or container images; the third-party content it does contain is listed in section 1. The
+installer (installation.sh) and the test harness download the components in sections 2 and 3 from their
+publishers when they run, and each component is used under its publisher's license.
+
+
+1. Third-party content in this repository
+
+media-processing model profiles and test fixtures
+The model profiles and committed test media of the media-processing MCP server, and the terms each one is
+used under, are recorded in mcp-servers/media-processing/THIRD-PARTY-PROGRAMS. Two of those profiles, the
+Ultralytics YOLO26 models, are AGPL-3.0 and restricted to internal evaluation; that file explains why.
+
+Open Model Zoo sample images
+Committed test fixtures: mcp-servers/media-processing/tests/media/h264-omz-crossroad-1f.mp4 and
+h264-omz-text-1f.mp4, each a one-frame video encoded from a sample image of the Open Model Zoo
+Copyright (c) Intel Corporation
+License: Apache-2.0
+Source: https://github.com/openvinotoolkit/open_model_zoo
+
+Vite logo
+ui/control-plane/public/favicon.svg is the favicon of Vite's project templates (create-vite)
+Copyright (c) 2019-present, VoidZero Inc. and Vite contributors
+License: MIT
+Source: https://github.com/vitejs/vite
+
+Screenshots and screen recordings
+docs/images/ and docs/videos/ show the user interfaces of Langflow, LiteLLM and pgAdmin, listed in
+section 2.
+
+Intel(R) Enterprise Agent Toolkit patch
+plugins/enterprise-agentic-toolkit.patch modifies the Intel(R) Enterprise Agent Toolkit, listed in section 2.
+The patch is distributed under the Apache License 2.0, the toolkit's own license.
+
+
+2. Downloaded by the installer
+
+Software. Versions are the ones the installer pins; "tag" means the image tag it pulls. Each image also
+contains operating-system packages under their own licenses.
+
+Intel(R) Enterprise Agent Toolkit, commit aca53c2
+License: Apache-2.0
+Source: https://github.com/intel/enterprise-agent-toolkit
+
+LiteLLM, image docker.litellm.ai/berriai/litellm-non_root, tag v1.83.14-stable.patch.2
+License: MIT; files under its enterprise/ directory are under the LiteLLM Enterprise license
+Source: https://github.com/BerriAI/litellm
+
+vLLM (CPU), image vllm/vllm-openai-cpu, tag v0.28.0
+License: Apache-2.0
+Source: https://github.com/vllm-project/vllm
+
+PostgreSQL with pgvector, image pgvector/pgvector, tag pg16
+License: PostgreSQL License (PostgreSQL and pgvector)
+Source: https://www.postgresql.org, https://github.com/pgvector/pgvector
+
+Redis Stack Server, image redis/redis-stack-server, tag 7.4.0-v8
+License: Redis Source Available License 2.0 (RSALv2) or Server Side Public License v1 (SSPLv1), at the
+user's choice
+Source: https://github.com/redis-stack/redis-stack
+
+pgAdmin 4, image dpage/pgadmin4, tag 9.18.0
+License: PostgreSQL License
+Source: https://github.com/pgadmin-org/pgadmin4
+
+Langflow, image langflowai/langflow, tag 1.12.0
+License: MIT
+Source: https://github.com/langflow-ai/langflow
+
+nginx, image nginx, tag 1.29-alpine
+License: BSD-2-Clause
+Source: https://nginx.org
+
+Intel(R) Deep Learning Streamer (DL Streamer), image intel/dlstreamer, pinned by digest (2026.2.0)
+License: MIT. The image also contains GStreamer (LGPL-2.1-or-later) and OpenVINO(TM) (Apache-2.0).
+Source: https://github.com/open-edge-platform/dlstreamer
+
+Python, images python:3.11-slim and python:3.12-slim
+License: Python Software Foundation License (PSF-2.0); the Debian packages in the image are under their
+own licenses
+Source: https://www.python.org
+
+Node.js, image node:22-alpine
+License: MIT; the Alpine packages in the image are under their own licenses
+Source: https://nodejs.org
+
+Docker Engine, containerd, Docker Buildx and Docker Compose, installed from download.docker.com only when
+Docker is missing
+License: Apache-2.0
+Source: https://github.com/moby/moby, https://github.com/containerd/containerd,
+https://github.com/docker/buildx, https://github.com/docker/compose
+
+uv, installed from astral.sh when missing or older than the version the installer pins
+License: Apache-2.0 or MIT, at the user's choice
+Source: https://github.com/astral-sh/uv
+
+yq, installed from GitHub releases only when missing
+License: MIT
+Source: https://github.com/mikefarah/yq
+
+Python and npm packages
+The container images install Python packages from PyPI and npm packages from the npm registry, each under
+its own license. Every package and version is pinned in:
+  mcp-servers/media-curation/requirements.txt
+  mcp-servers/media-processing/requirements-deploy.txt
+  mcp-servers/video-curation-search/requirements.txt
+  plugins/florence2/requirements.txt
+  ui/control-plane/package-lock.json
+  ui/demo/package-lock.json
+
+Models. The installer downloads the models the user selects from Hugging Face. None is distributed in this
+repository.
+
+RedHatAI/Qwen3.5-9B-quantized.w8a8 - License: Apache-2.0 - https://huggingface.co/RedHatAI/Qwen3.5-9B-quantized.w8a8
+Qwen/Qwen3-30B-A3B - License: Apache-2.0 - https://huggingface.co/Qwen/Qwen3-30B-A3B
+Qwen/Qwen3-VL-30B-A3B-Instruct - License: Apache-2.0 - https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct
+BAAI/bge-m3 - License: MIT - https://huggingface.co/BAAI/bge-m3
+BAAI/bge-reranker-base - License: MIT - https://huggingface.co/BAAI/bge-reranker-base
+BAAI/bge-reranker-v2-m3 - License: Apache-2.0 - https://huggingface.co/BAAI/bge-reranker-v2-m3
+openai/whisper-small - License: Apache-2.0 - https://huggingface.co/openai/whisper-small
+openai/whisper-large-v3-turbo - License: MIT - https://huggingface.co/openai/whisper-large-v3-turbo
+openai/whisper-large-v3 - License: Apache-2.0 - https://huggingface.co/openai/whisper-large-v3
+florence-community/Florence-2-base - License: MIT - https://huggingface.co/florence-community/Florence-2-base
+  (the transformers-format checkpoint of Microsoft's Florence-2; the installer offers it as "Florence-2-base")
+
+
+3. Used by the test harness
+
+Tears of Steel
+(CC) Blender Foundation | mango.blender.org
+License: Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+Source: https://download.blender.org/demo/movies/ToS/
+The benchmark harness downloads the film and its English subtitles and checks them by SHA-256
+(tests/src/maif_bench/media.lock). The documentation suggests the same film as a sample video.
