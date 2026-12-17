@@ -6,6 +6,7 @@
 import asyncio
 
 from langchain_core.tools import StructuredTool
+from lfx.base.tools.policy_tool import PolicyCheckedTool
 from maif_model_selector import AGENT_DECIDES, bind, load_roles  # pyright: ignore[reportMissingImports]
 from pydantic import BaseModel
 
@@ -87,6 +88,22 @@ def test_binds_hides_and_fills():
         ("start_curation", {"source_uri": "u", "vision_model": "florence2-base", "speech_model": "whisper-small"}),
         ("search", {"query": "q", "model_id": "bge-reranker-base"}),
     ]
+
+
+def test_binds_inside_policy_wrapper():
+    # Langflow 1.14+ hands components PolicyCheckedTool wrappers around the MCP tools.
+    calls, checks = [], []
+
+    async def check():
+        checks.append(1)
+
+    wrapped = PolicyCheckedTool(make("search", Search, calls), check)
+    bound = bind([wrapped], ROLES, {"reranker": "bge-reranker-base"})[0]
+    assert isinstance(bound, PolicyCheckedTool)
+    assert "model_id" not in bound.args
+    asyncio.run(bound.ainvoke({"query": "q"}))
+    assert calls == [("search", {"query": "q", "model_id": "bge-reranker-base"})]
+    assert checks == [1]
 
 
 def test_agent_decides_passes_tools_through():

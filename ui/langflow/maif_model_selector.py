@@ -109,21 +109,25 @@ def bind(tools: list, roles: dict[str, dict], choices: dict[str, str]) -> list:
                 kwargs = with_value(kwargs, path, model)
             return kwargs
 
-        async def _coroutine(*args, _orig=tool.coroutine, _fill=fill, **kwargs):
+        # Langflow 1.14+ PolicyCheckedTool: an auth check, then it runs (and shows the schema of) _original.
+        inner = getattr(tool, "_original", tool)
+
+        async def _coroutine(*args, _orig=inner.coroutine, _fill=fill, **kwargs):
             return await _orig(*args, **_fill(kwargs))
 
-        def _func(*args, _orig=tool.func, _fill=fill, **kwargs):
+        def _func(*args, _orig=inner.func, _fill=fill, **kwargs):
             return _orig(*args, **_fill(kwargs))
 
-        bound.append(
-            tool.model_copy(
-                update={
-                    "args_schema": schema,
-                    "coroutine": _coroutine if tool.coroutine else None,
-                    "func": _func if tool.func else None,
-                }
-            )
+        copy = inner.model_copy(
+            update={
+                "args_schema": schema,
+                "coroutine": _coroutine if inner.coroutine else None,
+                "func": _func if inner.func else None,
+            }
         )
+        if inner is not tool:
+            copy, copy._original = tool.model_copy(update={"args_schema": schema}), copy  # keep the auth check
+        bound.append(copy)
     return bound
 
 

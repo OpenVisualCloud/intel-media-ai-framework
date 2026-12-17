@@ -37,7 +37,7 @@ where applicable; the installed configuration depends on the options selected du
 | **horizontal-text-detection-0001 (FP32)**| Open Model Zoo 2023.0 | Text detection | Default local model bundle |
 | **Control plane** | Repository source | Platform management | Included in installer |
 | **Demo UI** | Repository source | Interactive media curation | Installed with Langflow |
-| **Node.js** | node:22-alpine | Control plane and demo UI | Image pinned by digest |
-| **Langflow** | 1.12.0 | Agent workflows | Image tag |
+| **Node.js** | node:22-alpine | Control plane and demo UI | Image tag; patch not pinned |
+| **Langflow** | 1.14.1 | Agent workflows | Image tag |
 
 [← Back to Getting Started](getting-started.md#24-software-bill-of-materials)
