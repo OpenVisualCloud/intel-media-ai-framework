@@ -43,8 +43,8 @@ def test_the_notice_matches_the_repository(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("old", "new", "reported"),
     [
-        ("Image: nginx:1.29-alpine", "Image: nginx:1.27-alpine", "lists image nginx:1.27-alpine, which the"),
-        ("Image: nginx:1.29-alpine\n", "", "does not list image nginx:1.29-alpine"),
+        ("Image: nginx:1.30-alpine", "Image: nginx:1.27-alpine", "lists image nginx:1.27-alpine, which the"),
+        ("Image: nginx:1.30-alpine\n", "", "does not list image nginx:1.30-alpine"),
         ("Model: BAAI/bge-m3\n", "Model: BAAI/bge-m3\nModel: BAAI/bge-m4\n", "lists model BAAI/bge-m4"),
         ("Model: BAAI/bge-m3\n", "", "does not list model BAAI/bge-m3"),
         ("Offered as: microsoft/Florence-2-base", "Offered as: Florence-2-base", "microsoft/Florence-2-base"),
