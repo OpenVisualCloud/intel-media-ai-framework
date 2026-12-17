@@ -16,8 +16,9 @@ run `./installation.sh --help`.
 # If the system is behind a proxy, export https_proxy first
 # Run this if the system does not have git installed:
 #   sudo apt update && sudo apt install -y git
-git clone https://github.com/intel-innersource/applications.media.ai.framework.git
-cd applications.media.ai.framework
+git clone https://github.com/OpenVisualCloud/intel-media-ai-framework.git
+cd intel-media-ai-framework
+git checkout <tag>    # the release to install, from the repository's Releases page
 
 # List installation options
 ./installation.sh --help

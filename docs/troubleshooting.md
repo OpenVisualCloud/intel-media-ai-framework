@@ -89,7 +89,7 @@ containers write into (the workspace itself, `inputs/`, or a folder in `artifact
 another user. It names those folders and prints the command for each, for example:
 
 ```bash
-sudo chown -R 1000:1000 '/home/you/applications.media.ai.framework/mcp-servers/media-processing/.workspace/artifacts'
+sudo chown -R 1000:1000 '/home/you/intel-media-ai-framework/mcp-servers/media-processing/.workspace/artifacts'
 ```
 
 Run them, then run `./installation.sh` again. Files another user owns are fine where they are only read, such as an
