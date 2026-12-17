@@ -1,13 +1,18 @@
 # Branching and releases
 
 This document says which branch holds what, how releases are named and tagged, and what a commit must pass before
-it is tagged. If you consume this project, use a tagged production release. Anything else is a development snapshot.
+it is tagged.
+
+> [!CAUTION]
+> No production release has been made yet. The `1.0` release candidates (`v1.0.0-rcN`) are pre-production releases,
+> for evaluation and testing only, and are not for production use. The `main` branch is under active development and
+> is not production quality: use a tagged release, and treat anything else as a development snapshot.
 
 ## Branches
 
 | Branch | What it holds | Rules |
 | --- | --- | --- |
-| `main` | The trunk. All development lands here, and the next release grows here. | Changes only through a pull request. See [Protection of `main`](#protection-of-main). |
+| `main` | The trunk. All development lands here, and the next release grows here. Active development, not production quality. | Changes only through a pull request. See [Protection of `main`](#protection-of-main). |
 | `maint-X.Y` | One release line, for example `maint-1.0`. It is cut from `main` when the line's first release candidate is ready. Every tag of the line is made on it. | Fixes only, no new features. A fix is merged into `main` first, then cherry-picked (`git cherry-pick -x`) into the maintenance branch through a pull request. A fix that only applies to the old line goes straight to its maintenance branch. |
 | `<type>/<short-description>` | One change for one pull request, for example `fix/no-trust-remote-code`. `<type>` is a [Conventional Commits](https://www.conventionalcommits.org/) type: `feat`, `fix`, `docs`, `test`, `ci`, `chore`, and so on. | Deleted after the pull request is merged. |
 | `dependabot/...` | Dependabot's update pull requests ([`.github/dependabot.yml`](../.github/dependabot.yml)). | Reviewed and merged like any other pull request. |

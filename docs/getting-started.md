@@ -5,7 +5,7 @@
 
 | Date | Revision | Description |
 | :--- | :--- | :--- |
-| December 2026 | 1.0 | Initial release. |
+| December 2026 | 1.0 | Initial pre-production release, for evaluation and testing only. |
 
 ---
 
@@ -38,6 +38,10 @@ management, the model catalog, and the MCP tools registry. It also walks through
 reference implementation, and covers upgrading, uninstalling, troubleshooting, and known limitations. Sample
 configuration files, environment variables, port lists, and third-party license information are provided in the
 appendices.
+
+> [!CAUTION]
+> This release is for evaluation and testing only, and is not for production use. It is a pre-production,
+> proof-of-concept release: do not deploy it in a production capacity.
 
 ### 1.2 Intended Audience
 

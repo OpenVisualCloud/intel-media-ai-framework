@@ -2,8 +2,9 @@
 
 This document specifies the host, network, secret, and operational controls required to deploy the Media AI Framework
 securely. Default installer settings target single-user evaluation on a dedicated host. Complete all sections and the
-[checklist](#10-checklist) before deploying on a shared host, on a shared network, or with production data. For threat
-rationale, see [threat_model.md](threat_model.md).
+[checklist](#10-checklist) before deploying on a shared host or on a shared network. This release is for evaluation and
+testing only: do not deploy it in production or with production data. For threat rationale, see
+[threat_model.md](threat_model.md).
 
 ## Contents
 

@@ -2,6 +2,12 @@
 
 **Media pipelines meet agentic AI, running on your own Intel® Xeon® servers.**
 
+> [!CAUTION]
+> **This release is for evaluation and testing only, and is not for production use.** It is a pre-production,
+> proof-of-concept release: do not deploy it in a production capacity. The `main` branch is under active development
+> and is not production quality. Releases are tagged on the `maint-X.Y` branches; see
+> [Branching and releases](docs/branching-and-releases.md).
+
 The Media AI Framework, powered by Intel® Agent Toolkit, connects media pipelines to agentic AI. It turns video and
 audio processing into [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) tools that any agent can call,
 backed by local LLMs and VLMs optimized on Intel® architecture. Developers build media reasoning apps with plain tool
