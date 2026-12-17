@@ -122,6 +122,7 @@ Each commit to a PR (pull request) is tested by:
 - `tsc`
 - `trivy`
 - `requirements`
+- `third-party`
 
 CI also runs `./check.sh --test`, then fuzzes every MCP server's harnesses for 10 s each (`./check.sh --fuzz 10`).
 

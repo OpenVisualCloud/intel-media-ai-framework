@@ -4,6 +4,9 @@ This file lists the third-party software, models and media that the Intel(R) Med
 their licenses. This third-party software, even if used together with the Intel software, is governed by its
 own license terms, listed below, and not by the license of this repository.
 
+./check.sh fails when an image, model or commit listed below is no longer the one the repository pins, or when
+the repository pins one that is not listed here.
+
 This repository is distributed under the Apache License 2.0 (LICENSE). It contains no third-party model
 weights, packages or container images; the third-party content it does contain is listed in section 1. The
 installer (installation.sh) and the test harness download the components in sections 2 and 3 from their
@@ -41,52 +44,64 @@ The patch is distributed under the Apache License 2.0, the toolkit's own license
 
 2. Downloaded by the installer
 
-Software. Versions are the ones the installer pins; "tag" means the image tag it pulls. Each image also
-contains operating-system packages under their own licenses.
+Software. Images and versions are the ones the installer pins. Each image also contains operating-system
+packages under their own licenses.
 
-Intel(R) Enterprise Agent Toolkit, commit aca53c2
+Intel(R) Enterprise Agent Toolkit
+Commit: aca53c2
 License: Apache-2.0
 Source: https://github.com/intel/enterprise-agent-toolkit
 
-LiteLLM, image docker.litellm.ai/berriai/litellm-non_root, tag v1.83.14-stable.patch.2
+LiteLLM
+Image: docker.litellm.ai/berriai/litellm-non_root:v1.83.14-stable.patch.2
 License: MIT; files under its enterprise/ directory are under the LiteLLM Enterprise license
 Source: https://github.com/BerriAI/litellm
 
-vLLM (CPU), image vllm/vllm-openai-cpu, tag v0.28.0
+vLLM (CPU)
+Image: vllm/vllm-openai-cpu:v0.28.0
 License: Apache-2.0
 Source: https://github.com/vllm-project/vllm
 
-PostgreSQL with pgvector, image pgvector/pgvector, tag pg16
+PostgreSQL with pgvector
+Image: pgvector/pgvector:pg16
 License: PostgreSQL License (PostgreSQL and pgvector)
 Source: https://www.postgresql.org, https://github.com/pgvector/pgvector
 
-Redis Stack Server, image redis/redis-stack-server, tag 7.4.0-v8
+Redis Stack Server
+Image: redis/redis-stack-server:7.4.0-v8
 License: Redis Source Available License 2.0 (RSALv2) or Server Side Public License v1 (SSPLv1), at the
 user's choice
 Source: https://github.com/redis-stack/redis-stack
 
-pgAdmin 4, image dpage/pgadmin4, tag 9.18.0
+pgAdmin 4
+Image: dpage/pgadmin4:9.18.0
 License: PostgreSQL License
 Source: https://github.com/pgadmin-org/pgadmin4
 
-Langflow, image langflowai/langflow, tag 1.12.0
+Langflow
+Image: langflowai/langflow:1.12.0
 License: MIT
 Source: https://github.com/langflow-ai/langflow
 
-nginx, image nginx, tag 1.29-alpine
+nginx
+Image: nginx:1.29-alpine
 License: BSD-2-Clause
 Source: https://nginx.org
 
-Intel(R) Deep Learning Streamer (DL Streamer), image intel/dlstreamer, pinned by digest (2026.2.0)
+Intel(R) Deep Learning Streamer (DL Streamer) 2026.2.0
+Image: intel/dlstreamer@sha256:2380ef0ae8564e63e07bb8764d198bddee0f872ac675f52f158989a1087b34cb
 License: MIT. The image also contains GStreamer (LGPL-2.1-or-later) and OpenVINO(TM) (Apache-2.0).
 Source: https://github.com/open-edge-platform/dlstreamer
 
-Python, images python:3.11-slim and python:3.12-slim
-License: Python Software Foundation License (PSF-2.0); the Debian packages in the image are under their
+Python
+Image: python:3.11-slim
+Image: python:3.12-slim
+License: Python Software Foundation License (PSF-2.0); the Debian packages in the images are under their
 own licenses
 Source: https://www.python.org
 
-Node.js, image node:22-alpine
+Node.js
+Image: node:22-alpine
 License: MIT; the Alpine packages in the image are under their own licenses
 Source: https://nodejs.org
 
@@ -117,17 +132,46 @@ its own license. Every package and version is pinned in:
 Models. The installer downloads the models the user selects from Hugging Face. None is distributed in this
 repository.
 
-RedHatAI/Qwen3.5-9B-quantized.w8a8 - License: Apache-2.0 - https://huggingface.co/RedHatAI/Qwen3.5-9B-quantized.w8a8
-Qwen/Qwen3-30B-A3B - License: Apache-2.0 - https://huggingface.co/Qwen/Qwen3-30B-A3B
-Qwen/Qwen3-VL-30B-A3B-Instruct - License: Apache-2.0 - https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct
-BAAI/bge-m3 - License: MIT - https://huggingface.co/BAAI/bge-m3
-BAAI/bge-reranker-base - License: MIT - https://huggingface.co/BAAI/bge-reranker-base
-BAAI/bge-reranker-v2-m3 - License: Apache-2.0 - https://huggingface.co/BAAI/bge-reranker-v2-m3
-openai/whisper-small - License: Apache-2.0 - https://huggingface.co/openai/whisper-small
-openai/whisper-large-v3-turbo - License: MIT - https://huggingface.co/openai/whisper-large-v3-turbo
-openai/whisper-large-v3 - License: Apache-2.0 - https://huggingface.co/openai/whisper-large-v3
-florence-community/Florence-2-base - License: MIT - https://huggingface.co/florence-community/Florence-2-base
-  (the transformers-format checkpoint of Microsoft's Florence-2; the installer offers it as "Florence-2-base")
+Model: RedHatAI/Qwen3.5-9B-quantized.w8a8
+License: Apache-2.0
+Source: https://huggingface.co/RedHatAI/Qwen3.5-9B-quantized.w8a8
+
+Model: Qwen/Qwen3-30B-A3B
+License: Apache-2.0
+Source: https://huggingface.co/Qwen/Qwen3-30B-A3B
+
+Model: Qwen/Qwen3-VL-30B-A3B-Instruct
+License: Apache-2.0
+Source: https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct
+
+Model: BAAI/bge-m3
+License: MIT
+Source: https://huggingface.co/BAAI/bge-m3
+
+Model: BAAI/bge-reranker-base
+License: MIT
+Source: https://huggingface.co/BAAI/bge-reranker-base
+
+Model: BAAI/bge-reranker-v2-m3
+License: Apache-2.0
+Source: https://huggingface.co/BAAI/bge-reranker-v2-m3
+
+Model: openai/whisper-small
+License: Apache-2.0
+Source: https://huggingface.co/openai/whisper-small
+
+Model: openai/whisper-large-v3-turbo
+License: MIT
+Source: https://huggingface.co/openai/whisper-large-v3-turbo
+
+Model: openai/whisper-large-v3
+License: Apache-2.0
+Source: https://huggingface.co/openai/whisper-large-v3
+
+Model: florence-community/Florence-2-base, the transformers-format checkpoint of Microsoft's Florence-2
+Offered as: microsoft/Florence-2-base, the name the installer's model menu shows
+License: MIT
+Source: https://huggingface.co/florence-community/Florence-2-base
 
 
 3. Used by the test harness

@@ -135,3 +135,22 @@ repos:
             | ^plugins/(.+/)?tests/
             | ^\.github/linters/bin/check_requirements\.py$
           )
+
+  # THIRD-PARTY-PROGRAMS names the images, models and toolkit commit the repository pins: a version bump or a
+  # new component fails here until the notice is updated. Host python3 only, no project environment.
+  - repo: local
+    hooks:
+      - id: third-party
+        name: third-party notice
+        language: script
+        entry: .github/linters/bin/check_third_party.py
+        pass_filenames: false
+        files: >-
+          (?x)(
+            ^THIRD-PARTY-PROGRAMS$
+            | ^installation\.sh$
+            | ^plugins/enterprise-agentic-toolkit\.patch$
+            | (^|/)(docker-)?compose[^/]*\.ya?ml$
+            | (^|/)Dockerfile[^/]*$
+            | ^\.github/linters/bin/check_third_party\.py$
+          )

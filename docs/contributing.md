@@ -34,6 +34,7 @@ Every commit is checked by [pre-commit](https://pre-commit.com/) hooks:
 | Markdown | markdownlint |
 | Dependencies, deployment files | trivy (vulnerabilities, secrets, misconfigurations) |
 | Tests and requirements | requirements: every test module is listed in [requirements.md](requirements.md) |
+| Third-party notice | third-party: [THIRD-PARTY-PROGRAMS](../THIRD-PARTY-PROGRAMS) lists the images, models and toolkit commit the repository pins |
 
 The hooks are declared in `.pre-commit-config.yaml` and every tool is configured in `.github/linters/`.
 Run them from the repository root without committing:
