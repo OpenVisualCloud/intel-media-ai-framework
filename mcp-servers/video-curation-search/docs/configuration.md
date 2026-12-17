@@ -217,12 +217,12 @@ toolkit has to be running first. `installation.sh` starts the servers through
 
 ```bash
 cd mcp-servers
-./up.sh
+POSTGRES_PASSWORD=… ./up.sh   # agentuser's password (pgvector_password in the toolkit's vault.yml)
 ```
 
 `up.sh` prepares media-processing's wheelhouse once, writes a `.env` from
-`.env.example` (a random `POSTGRES_PASSWORD`, free host ports, and the container
-uid:gid), and runs `docker compose up -d --wait`. The server then answers at
+`.env.example` (the `POSTGRES_PASSWORD` it is given, free host ports, and the
+container uid:gid), and runs `docker compose up -d --wait`. The server then answers at
 `http://localhost:8000/mcp` (change the port with `VIDEO_SEARCH_PORT`). The gateway
 settings are not generated: set `LITELLM_BASE_URL` and `LITELLM_API_KEY` in `.env` to
 your own gateway before the first search or index call.

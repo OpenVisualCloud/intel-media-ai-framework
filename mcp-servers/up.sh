@@ -2,9 +2,9 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-# Bring the MCP servers up on Docker Compose: PostgreSQL with pgvector, video-curation-search,
-# media-processing and media-curation. A convenience over plain `docker compose up -d --wait`, which it wraps with the
-# one-time host preparation and a generated .env. Safe to re-run.
+# Bring the MCP servers up on Docker Compose: video-curation-search, media-processing and media-curation, on the
+# running Enterprise Agent Toolkit's Postgres and LiteLLM. A convenience over plain `docker compose up -d --wait`, which
+# it wraps with the one-time host preparation and a generated .env. Safe to re-run.
 #
 # Usage: ./up.sh
 set -euo pipefail
@@ -60,9 +60,8 @@ set_env_value() {
   chmod --reference="$file" "$edited"
   mv -f "$edited" "$file"
 }
-# Serialised, because two runs in one directory would otherwise write two different Postgres
-# passwords and start one set of containers against the other's database. Best effort: without
-# `flock` there is no locking.
+# Serialised, because two runs in one directory would otherwise write .env at once and start the
+# same containers twice. Best effort: without `flock` there is no locking.
 if command -v flock >/dev/null; then
   exec 9>.up.lock
   flock -n 9 || die "another up.sh is already running in this directory. Wait for it to finish."
@@ -103,27 +102,17 @@ fi
 
 # The container user inverts with the daemon's mode; the server refuses to start on the wrong one.
 if [[ ! -f .env ]]; then
-  # Postgres reads its password once, at initialisation, so a volume from an earlier .env still wants
-  # the old one and the schema job would fail with a bare exit 2. Checked before writing, because
-  # refusing afterwards would leave the new password on disk for the next run to pass over.
-  # Assigned, not tested inline: `[[ -n $(...) ]]` discards the exit status, so an unreachable daemon
-  # would read as "no volume exists" and skip the guard in exactly the situation it exists for.
-  existing_volumes=$(docker volume ls -q --filter name=_pgvector-data) ||
-    die "cannot reach the Docker daemon, so whether an earlier database is still here is unknown, and
-       writing a new password would strand it. Start the daemon, or add yourself to the docker group,
-       then run this again."
-  if [[ -n $existing_volumes ]]; then
-    die "a pgvector volume exists, holding the password from an earlier .env that is now gone.
-       Discard that database and start clean:
-         docker compose down -v
-       then run this again."
-  fi
+  # The database is the toolkit's (agentic-postgres, database agentdb), so the password is the one it
+  # already has for agentuser, which installation.sh exports here. A generated one would match nothing.
+  [[ -n ${POSTGRES_PASSWORD:-} ]] ||
+    die "POSTGRES_PASSWORD is not set. Export agentuser's password for the toolkit's agentdb
+       (pgvector_password in enterprise-agent-toolkit/docker/vault.yml), or run installation.sh."
   say "writing .env"
   # Assembled under a temporary name and renamed when complete, because everything downstream treats an
   # `.env` that exists as one that was finished. A failure part-way (`acquisition.identity` refusing to
   # guess a `--user` value is the likeliest) must not leave a half-written file behind, or the next run
-  # would proceed with the example uid and a password Postgres then keeps for the life of the volume. Mode 0600
-  # because it holds that password and any key carried over below.
+  # would proceed with the example uid and no password. Mode 0600 because it holds the password and any
+  # key carried over below.
   draft=$(mktemp .env.draft.XXXXXX)
   trap 'rm -f -- "$draft" ${local_draft:+"$local_draft"}' EXIT
   cp .env.example "$draft"
@@ -182,22 +171,21 @@ if [[ ! -f .env ]]; then
   done
   set_env_value "$draft" MEDIA_CONTAINER_UID "${ident%%:*}"
   set_env_value "$draft" MEDIA_CONTAINER_GID "${ident##*:}"
-  set_env_value "$draft" POSTGRES_PASSWORD "$(openssl rand -hex 16)"
+  set_env_value "$draft" POSTGRES_PASSWORD "$POSTGRES_PASSWORD"
   # The one step that may create `.env`, and it runs only once every value above is in the draft.
   mv "$draft" .env
   trap - EXIT
 fi
 # An `.env` that exists is not automatically one that can be used. A hand copy of `.env.example`, or a
-# run that died while writing, leaves the example password and uid and no carried-over endpoint.
+# run that died while writing, leaves the example's empty password and uid and no carried-over endpoint.
 # Refusing is better than a stack that half works for reasons nothing prints.
 [[ -r .env ]] || die ".env exists but cannot be read (mode $(stat -c%a .env), owner $(stat -c%U .env)).
        It holds a password and any endpoint key, so it is written at mode 0600 for the user who ran
        this. Run as that user, or remove it and let this run write a new one."
 if grep -Eq '^POSTGRES_PASSWORD=(change-me)?$' .env; then
   die ".env still holds the example's empty (or older placeholder) password, so it came from a hand
-       copy of .env.example or from a run that did not finish. Discard the database it would not match and start clean:
-         docker compose down -v && rm .env
-       then run this again."
+       copy of .env.example or from a run that did not finish. Set POSTGRES_PASSWORD in .env to agentuser's
+       password for the toolkit's agentdb, or remove .env and run this again with it exported."
 fi
 
 host reconcile-identity .env
@@ -210,7 +198,7 @@ curation_port=$(port_of MEDIA_CURATION_PORT)
 require_port "$search_port" video-curation-search VIDEO_SEARCH_PORT
 require_port "$media_port" media-processing MEDIA_PROCESSING_PORT
 require_port "$curation_port" media-curation MEDIA_CURATION_PORT
-say "starting pgvector, video-curation-search, media-processing, media-curation"
+say "starting video-curation-search, media-processing, media-curation"
 docker compose up -d --wait
 say "ready: search http://localhost:$search_port/mcp"
 say "       media  http://localhost:$media_port/mcp"

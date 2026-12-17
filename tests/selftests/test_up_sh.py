@@ -34,15 +34,14 @@ COPIED = (
     "media-processing/requirements-deploy.txt",
     "media-processing/requirements-build.txt",
 )
-#: ``docker``: the mode from ``$DOCKER_MODE`` (``down`` fails like an unreachable daemon), no pgvector volume, no
-#: running containers, and ``compose up`` logged to ``$UP_LOG``.
+#: ``docker``: the mode from ``$DOCKER_MODE`` (``down`` fails like an unreachable daemon), no running containers, and
+#: ``compose up`` logged to ``$UP_LOG``.
 DOCKER_STUB = """case "$1" in
   info)
     [ "$DOCKER_MODE" = down ] && exit 1
     printf 'name=seccomp,profile=builtin\\n'
     [ "$DOCKER_MODE" = rootless ] && printf 'name=rootless\\n'
     exit 0 ;;
-  volume) exit 0 ;;
   compose)
     shift
     case "$*" in
@@ -80,6 +79,8 @@ class UpSh:
             "UP_LOG": str(self.log),
             "TAKEN": "",
             "DOCKER_MODE": "rootful",
+            # agentuser's password for the toolkit's agentdb, which installation.sh exports before it runs up.sh.
+            "POSTGRES_PASSWORD": "test-password",
         }
 
     def run(self, **env: str) -> tuple[int, str]:

@@ -1193,8 +1193,8 @@ export MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INF
 export MEDIA_MCP_INFERENCE_VISION_MODEL=${prim[4]}
 export MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL=${prim[3]}
 export MEDIA_MCP_INFERENCE_VISION_PROFILES=$VISION_PROFILES MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES=$TRANSCRIBE_PROFILES
-# The search server uses the toolkit's agentdb as agentuser (mcp-servers/docker-compose.yaml). Compose takes
-# this exported value over .env, so it holds even while up.sh's new .env has a random one.
+# The MCP servers use the toolkit's agentdb as agentuser (mcp-servers/docker-compose.yaml). up.sh writes this
+# password into a new .env, and Compose takes the exported value over a kept .env's.
 export POSTGRES_PASSWORD=$PGPW
 old_emb=$(sed -n 's/^EMBEDDING_MODEL=//p' "$MCP/.env" 2>/dev/null | tail -1 || true)
 bash "$MCP/up.sh"
