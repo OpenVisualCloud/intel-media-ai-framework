@@ -93,7 +93,7 @@ The system should be installed with **Ubuntu 24.04 Desktop LTS**, and meet the h
 | **Processor Features** | Intel® Advanced Matrix Extensions (Intel® AMX); Intel® Advanced Vector Extensions 512 (Intel® AVX-512) | Intel® Advanced Matrix Extensions (Intel® AMX); Intel® Advanced Vector Extensions 512 (Intel® AVX-512) |
 | **Memory** | 256 GB | 512 GB |
 | **Storage** | 512 GB | 1 TB |
-| **GPU (Optional)** | — | Intel® Arc™ Pro GPU B60 or B70 for more demanding workloads |
+| **GPU (Optional)** | — | Intel® Arc™ Pro B60 or B70 GPU for more demanding workloads |
 | **Supported List of Models** (see [supported models](#25-list-of-models)) | Throughput-oriented models | Throughput and Quality-oriented models |
 
 ### 2.3 Software Architecture
@@ -144,10 +144,12 @@ After installing the Media AI Framework, review the
 
 - [Navigating the Control Plane](control-plane.md): built-in applications, readiness checks and the MCP tools catalog
 - [Database Monitoring with pgAdmin](pgadmin.md): browse the indexed media tables
-- [Model and MCP Server Management with LiteLLM](litellm.md): register custom model and MCP server endpoints
-- [Langflow Pipeline Designer Walkthrough](langflow.md): add a video, open and run the reference graph
+- [Model and MCP Server Management with LiteLLM](litellm.md): manage registered model and MCP server endpoints,
+  optionally adding a custom model or MCP server
+- [Langflow Pipeline Designer Walkthrough](langflow.md): add a test video, open and run the reference graph
 - [Video Curation, Search and Summarization Demo](demo-app.md): curate, search and summarize a video in the demo UI
-- [Video Walkthroughs](video-guide.md): short demo videos of installing, using and uninstalling the framework
+- [Video Walkthroughs](video-guide.md) (additional guide): a collection of short demo videos for installing, using and
+  uninstalling the framework
 
 ## 4.0 Troubleshooting and Known Limitations
 

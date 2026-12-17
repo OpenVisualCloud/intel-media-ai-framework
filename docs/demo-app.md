@@ -2,9 +2,24 @@
 
 [← Back to Getting Started](getting-started.md#32-user-guides)
 
+> Default username for the Demo UI app is `admin` at `http://127.0.0.1:5173`, using the `IMF_DEMO_PASSWORD` value in
+> `ui/demo/.env`.
+>
+> Alternatively, you may run the following command to retrieve the value:
+>
+> ```bash
+> grep '^IMF_DEMO_PASSWORD=' ui/demo/.env
+> ```
+
+The demo UI provides a reference implementation for video curation, search, and summarization using the Intel® Media AI
+Framework.
+
+> **Video Walkthroughs:** We have also provided video walkthroughs to guide you through the demo UI.
+> Download the [Demo UI Walkthrough here](video-guide.md#7-navigating-the-demo-ui).
+
 ## Opening the Application
 
-> **A video is required:** If you have not uploaded a video to the workspace, refer to
+> **A test video is required:** If you have not uploaded a video to the workspace, refer to
 > [Adding Your Own Video](langflow.md#adding-your-own-video).
 
 Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173). The application loads video assets from the
@@ -61,3 +76,5 @@ invocation steps.
 Click **New Session** to reset conversation state without affecting the underlying database indexes.
 
 ![New Session Button in Demo UI](images/demo-execution-traces-new-session-2.png)
+
+[← Back to Getting Started](getting-started.md#32-user-guides)

@@ -2,6 +2,15 @@
 
 [← Back to Getting Started](getting-started.md#32-user-guides)
 
+> Default username for the Control Plane app is `admin` at `http://127.0.0.1:8080`, using the `IMF_CP_PASSWORD` value in
+> `ui/control-plane/.env`.
+>
+> Alternatively, you may run the following command to retrieve the value:
+>
+> ```bash
+> grep '^IMF_CP_PASSWORD=' ui/control-plane/.env
+> ```
+
 ## Built-in Applications and Readiness Check
 
 The Intel® Media AI Framework Control Plane is the central starting point for inspecting the environment and accessing
@@ -64,3 +73,5 @@ The Intel® Media AI Framework includes three default MCP servers:
 
 The Control Plane provides a server-level summary. Select **Open LiteLLM** at the top of the page to inspect MCP server
 configuration and individual tool definitions. See [Model and MCP Server Management with LiteLLM](litellm.md).
+
+[Next: Database Monitoring with pgAdmin →](pgadmin.md)

@@ -7,15 +7,17 @@ moments and links to the full guide.
 
 ## Contents
 
-- [1. Fresh Install](#1-fresh-install)
-- [2. Choosing Models](#2-choosing-models)
-- [3. Automatic CPU Placement](#3-automatic-cpu-placement)
-- [4. Opening the UIs](#4-opening-the-uis)
-- [5. Navigating LiteLLM](#5-navigating-litellm)
-- [6. Navigating Langflow](#6-navigating-langflow)
-- [7. Navigating the Demo UI](#7-navigating-the-demo-ui)
-- [8. Navigating pgAdmin and Langflow Traces](#8-navigating-pgadmin-and-langflow-traces)
-- [9. Uninstall and Purge](#9-uninstall-and-purge)
+- [Video Walkthroughs](#video-walkthroughs)
+  - [Contents](#contents)
+  - [1. Fresh Install](#1-fresh-install)
+  - [2. Choosing Models](#2-choosing-models)
+  - [3. Automatic CPU Placement](#3-automatic-cpu-placement)
+  - [4. Opening the UIs](#4-opening-the-uis)
+  - [5. Navigating LiteLLM](#5-navigating-litellm)
+  - [6. Navigating Langflow](#6-navigating-langflow)
+  - [7. Navigating the Demo UI](#7-navigating-the-demo-ui)
+  - [8. Navigating pgAdmin and Langflow Traces](#8-navigating-pgadmin-and-langflow-traces)
+  - [9. Uninstall and Purge](#9-uninstall-and-purge)
 
 ## 1. Fresh Install
 
@@ -29,7 +31,7 @@ A full first-time install with `./installation.sh`, which deploys the stack with
 - 0:21 Wait for the model download and the remaining install steps
 - 0:40 Final summary with the SSH tunnel commands
 
-Details: [Installation](installation.md)
+Details: [Installation](installation.md#install)
 
 ## 2. Choosing Models
 
@@ -41,7 +43,7 @@ check that you have enough storage and memory for them.
 - 0:05 `./installation.sh --models`
 - 0:07 Tick or untick models in the checkbox list
 
-Details: [Installation](installation.md), [Hardware optimization](hardware_optimization.md)
+Details: [Installation](installation.md#install), [Hardware optimization](hardware_optimization.md)
 
 ## 3. Automatic CPU Placement
 
@@ -52,14 +54,11 @@ Install with `IMF_CPUS=auto` to turn off core binding and let vLLM place the eng
 - 0:03 `IMF_CPUS=auto ./installation.sh`
 - 0:14 The installer's `IMF_CPUS=auto` message
 
-Details: [Installation](installation.md), [Hardware optimization](hardware_optimization.md)
+Details: [Installation](installation.md#install), [Hardware optimization](hardware_optimization.md)
 
 ## 4. Opening the UIs
 
 Open each UI from the Control Plane, then the Demo UI by its URL.
-
-Logins: [Control Plane](expected-results-and-notes.md#after-installation), [LiteLLM](litellm.md). Langflow, pgAdmin
-and Demo UI logins are in the install summary ([section 1](#1-fresh-install)).
 
 [⬇ Download: Opening the UIs (1:32, 3.2 MB)](videos/opening-uis.mp4)
 
@@ -150,3 +149,5 @@ Remove the stack, then remove it again with `--purge` to also delete downloaded 
 - 0:16 Purge asks whether to also delete the saved settings and secrets (`.env` files, `vault.yml`)
 
 Details: [Uninstall](installation.md#uninstall)
+
+[← Back to Getting Started](getting-started.md#32-user-guides)

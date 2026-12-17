@@ -54,6 +54,15 @@ IMF_DETERMINISTIC=1 IMF_CALL_LOG=1 ./installation.sh
 WAIT_SECS=10800 ./installation.sh
 ```
 
+> **Video Walkthroughs**: We have also provided video walkthroughs to guide you through the installation and setup process.
+>
+> For full installation,
+> download the [Full Installation Walkthrough here](video-guide.md#1-fresh-install).
+>
+> For installation with `--models`, download the [Installation Choosing Models Walkthrough here](video-guide.md#2-choosing-models).
+>
+> For full installation with `IMF_CPUS=auto`, download the [Automatic CPU Placement Walkthrough here](video-guide.md#3-automatic-cpu-placement).
+
 ## Step-by-step guide
 
 1. **Set proxy:** Enter your proxy URL if needed. Your shell proxy settings are used by default.
@@ -97,6 +106,17 @@ WAIT_SECS=10800 ./installation.sh
 7. **Wait for setup:** Wait for images and models to download and start. The first run **can take over an hour depending
     on your network speed**.
 
+    Run this in a **new separate terminal session** to check the status of the container builds (all containers should
+    give `Up` and `healthy` status). The screenshot below shows the expected list of running containers. The presence of
+    `agentic-vllm-<model>` and `agentic-florence2-base` containers depends on which models you have selected during the
+    earlier model selection step.
+
+    ```bash
+    docker ps --format 'table {{.Names}}\t{{.Status}}'
+    ```
+
+    ![Docker ps Container Verification](images/installation-10.png)
+
    When the setup is complete, you should see a summary of the installed components and the endpoints,
    and their corresponding credentials saved in different `.env` files.
 
@@ -126,14 +146,6 @@ WAIT_SECS=10800 ./installation.sh
    > the other socket. This adds memory latency and lowers inference throughput. Use this only to get the stack
    > running, and remove `numa=off` when node 0 has enough free memory.
 
-8. **Verify containers:** Check that the containers are running:
-
-    ```bash
-    docker ps --format 'table {{.Names}}\t{{.Status}}'
-    ```
-
-    ![Docker ps Container Verification](images/installation-10.png)
-
 ## Open the UIs
 
 Verify by opening these links on the web browser and the installation steps are complete. From a remote computer,
@@ -148,6 +160,9 @@ ssh -L 8080:localhost:8080 -L 5173:localhost:5173 -L 7860:localhost:7860 -L 4000
 - **Langflow:** <http://127.0.0.1:7860>
 - **LiteLLM:** <http://127.0.0.1:4000/ui>
 - **pgAdmin:** <http://127.0.0.1:5050>
+
+> **Video Walkthroughs:** We have also provided video walkthroughs to guide you through opening the UIs.
+> Download the [Opening the UIs Walkthrough here](video-guide.md#4-opening-the-uis).
 
 Control Plane Dashboard:
 ![Control Plane Dashboard](images/installation-11.png)
@@ -198,6 +213,9 @@ docker exec agentic-postgres psql -U postgres -c 'DROP DATABASE agentdb WITH (FO
 
 The uninstaller matches Docker items by name, so it works from any copy of the repository.
 
+> **Video Walkthroughs:** We have also provided video walkthroughs to guide you through uninstalling and purging the stack.
+> Download the [Uninstall and Purge Walkthrough here](video-guide.md#9-uninstall-and-purge).
+
 ### What is removed
 
 - **Containers:** `agentic-*` (LiteLLM, vLLM, Florence-2, Postgres, Redis), `mcp-servers-*`, and `imf-*` (Control
@@ -226,3 +244,5 @@ The uninstaller matches Docker items by name, so it works from any copy of the r
 
 For healthy container states, sign-in, secrets, re-runs and
 network security notes, see [Expected Results and Notes](expected-results-and-notes.md).
+
+[← Back to Getting Started](getting-started.md#31-installation)

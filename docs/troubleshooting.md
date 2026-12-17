@@ -75,3 +75,5 @@ failed`. Choose one:
 - **Keep the data:** copy the earlier install's `enterprise-agent-toolkit/docker/vault.yml` into this checkout and run
   `./installation.sh` again.
 - **Start afresh:** run `./installation.sh --uninstall` (this deletes the databases), then `./installation.sh`.
+
+[← Back to Getting Started](getting-started.md#40-troubleshooting-and-known-limitations)

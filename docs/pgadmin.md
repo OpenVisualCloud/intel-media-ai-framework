@@ -2,8 +2,20 @@
 
 [← Back to Getting Started](getting-started.md#32-user-guides)
 
+> Default username for the pgAdmin app is `admin@example.com` at `http://127.0.0.1:5050`, using the `PGADMIN_PASSWORD`
+> value in `ui/pgadmin/.env`.
+>
+> Alternatively, you may run the following command to retrieve the value:
+>
+> ```bash
+> grep '^PGADMIN_PASSWORD=' ui/pgadmin/.env
+> ```
+
 The Intel® Media AI Framework stores indexed media information in PostgreSQL with the `pgvector` extension, supporting
 vector search. Use pgAdmin to browse databases, inspect tables, and view stored records.
+
+> **Video Walkthroughs:** We have also provided video walkthroughs to guide you through pgAdmin.
+> Download the [pgAdmin Walkthrough here](video-guide.md#8-navigating-pgadmin-and-langflow-traces).
 
 To open pgAdmin, select **Data Services** in the Control Plane, then select **Open pgAdmin**, or navigate directly to
 `http://127.0.0.1:5050`.
@@ -37,3 +49,5 @@ To open pgAdmin, select **Data Services** in the Control Plane, then select **Op
 
 > **Caution:** The default pgAdmin connection has administrative access. Do not edit or delete records while monitoring
 the database. Records appear only after media has been curated and indexed.
+
+[Next: Model and MCP Server Management with LiteLLM →](litellm.md)

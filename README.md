@@ -41,13 +41,13 @@ For quick setup, you need **Ubuntu 24.04 LTS Desktop** on a host that meets thes
 
 | Component | Minimum | Recommended |
 | :--- | :--- | :--- |
-| System | Single-socket Intel® Xeon® server | Single/Dual-socket Intel® Xeon® server |
-| Processor | 4th Gen Intel® Xeon® Scalable (Sapphire Rapids) | 6th Gen Intel® Xeon® Scalable (Granite Rapids) |
-| CPU cores | 32 per socket | 48 per socket |
-| Processor features | Intel® AMX, Intel® AVX-512 | Intel® AMX, Intel® AVX-512 |
-| Memory | 256 GB | 512 GB |
-| Storage | 512 GB | 1 TB |
-| GPU (optional) | — | Intel® Arc™ Pro GPU B60 or B70 |
+| **System** | Single-socket Intel® Xeon® server | Single/Dual-socket Intel® Xeon® server |
+| **Processor** | 4th Gen Intel® Xeon® Scalable (Sapphire Rapids) | 6th Gen Intel® Xeon® Scalable (Granite Rapids) |
+| **CPU cores** | 32 per socket | 48 per socket |
+| **Processor features** | Intel® AMX, Intel® AVX-512 | Intel® AMX, Intel® AVX-512 |
+| **Memory** | 256 GB | 512 GB |
+| **Storage** | 512 GB | 1 TB |
+| **GPU (optional)** | — | Intel® Arc™ Pro B60 or B70 GPU |
 | **Supported List of Models** (see [supported models](docs/getting-started.md#25-list-of-models)) | Throughput-oriented models | Throughput and Quality-oriented models |
 
 Quick start with the following commands:
@@ -61,26 +61,21 @@ cd applications.media.ai.framework
 ./installation.sh
 ```
 
-The first installation downloads container images and models, which can take an hour or more depending on network
-connectivity. When it finishes, open the services in your browser at the following endpoints:
-
-- **Control Plane:** <http://127.0.0.1:8080>
-- **Demo App UI:** <http://127.0.0.1:5173>
-- **Langflow:** <http://127.0.0.1:7860>
-- **LiteLLM:** <http://127.0.0.1:4000/ui>
-- **pgAdmin:** <http://127.0.0.1:5050>
-
-Please refer to the [Getting Started guide](docs/getting-started.md) for more detailed requirements and setup instructions.
-
 > [!WARNING]
 > The MCP servers and model servers have no login. Run the stack on a trusted host, firewall the model ports, and
 > read the [security guide](docs/security.md) before you connect an agent.
+
+The first installation downloads container images and models, which can take an hour or more depending on network
+connectivity. When it finishes, five services will be available: **Control Plane**, **Demo App UI**, **Langflow**,
+**LiteLLM**, and **pgAdmin.**
+
+Please refer to the [Getting Started guide](docs/getting-started.md) for more detailed requirements and setup instructions.
 
 ## Accessing the Services
 
 The MCP servers are automatically registered with the Control Plane and ready to use in Langflow. Use the Demo App UI or
 Langflow to interact with the media processing and curation tools. For more details on navigating the interfaces and
-experimenting with the tools, see [Getting Started guide](docs/getting-started.md).
+experimenting with the tools, see [UI User Guides](docs/getting-started.md#32-user-guides).
 
 ## Uninstallation
 

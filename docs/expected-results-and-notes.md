@@ -56,3 +56,5 @@
     computer, use an SSH tunnel, for example `ssh -L 8080:127.0.0.1:8080 <host>`.
   - LiteLLM (port 4000) and the model ports are open on all network interfaces. The model ports have no password, so
     block them with a firewall on shared networks.
+
+[← Back to Installation](installation.md#expected-results-and-notes)

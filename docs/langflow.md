@@ -2,32 +2,20 @@
 
 [← Back to Getting Started](getting-started.md#32-user-guides)
 
+> Default username for the Langflow app is `admin` at `http://127.0.0.1:7860`, using the `LANGFLOW_SUPERUSER_PASSWORD`
+> value in `ui/langflow/.env`.
+>
+> Alternatively, you may run the following command to retrieve the value:
+>
+> ```bash
+> grep '^LANGFLOW_SUPERUSER_PASSWORD=' ui/langflow/.env
+> ```
+
 Langflow provides a visual canvas for building agent workflows. The Intel® Media AI Framework includes a preconfigured
 reference graph ready for validation.
 
-## Adding Your Own Video
-
-There are two approaches to adding your own video for processing: copying it into the workspace or using the upload interface.
-
-As a starter, you may download the *Tears of Steel* video from the official Blender
-website, the video is licensed under CC BY 3.0:
-
-```text
-https://studio.blender.org/projects/tears-of-steel/gallery/?asset=42
-```
-
-Use the upload interface in the **Demo UI** to add videos to the workspace.
-Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173). Navigate to the
-**Video** section and click to select or drag-and-drop to upload your file.
-
-![Upload Video Interface](images/demo-ui-upload-video.png)
-
-Alternatively, copy the video into the `inputs/` folder of the media workspace on the host. The workspace is
-`MEDIA_WORKSPACE_HOST_PATH` in `mcp-servers/.env` (default `mcp-servers/media-processing/.workspace`):
-
-```bash
-cp my-video.mp4 mcp-servers/media-processing/.workspace/inputs/
-```
+> **Video Walkthroughs:** We have also provided video walkthroughs to guide you through Langflow.
+> Download the [Langflow Walkthrough here](video-guide.md#6-navigating-langflow).
 
 ## Opening the Reference Graph
 
@@ -66,6 +54,35 @@ Select any MCP component to review its server selection and tool actions.
 
 ## Running the Reference Flow in Playground
 
+### Adding Your Own Video
+
+Before proceeding, ensure you have a video available for processing. There are two approaches to adding your own video
+for processing: copying it into the workspace or using the upload interface.
+
+As a starter, you may download the *Tears of Steel* video from the official Blender
+website, the video is licensed under CC BY 3.0:
+
+```text
+https://studio.blender.org/projects/tears-of-steel/gallery/?asset=42
+```
+
+Use the upload interface in the **Demo UI** to add videos to the workspace.
+Open the demo UI at `http://127.0.0.1:5173` (or forward port 5173).
+Use the default username `admin` and the `IMF_DEMO_PASSWORD` value in `ui/demo/.env`. Navigate to the
+**Video** section and click to select or drag-and-drop to upload your file.
+Ensure the video shows up in the canvas before proceeding.
+
+![Upload Video Interface](images/demo-ui-upload-video.png)
+
+Alternatively, copy the video into the `inputs/` folder of the media workspace on the host. The workspace is
+`MEDIA_WORKSPACE_HOST_PATH` in `mcp-servers/.env` (default `mcp-servers/media-processing/.workspace`):
+
+```bash
+cp my-video.mp4 mcp-servers/media-processing/.workspace/inputs/
+```
+
+### Running the Playground
+
 Select **Playground** in the upper-right corner to interact with the pipeline.
 
 ![Langflow Playground Button](images/langflow-running-playground-1.png)
@@ -81,3 +98,5 @@ With a video available in the media workspace:
 
 > **Note:** The reference graph powers the [video demo application](demo-app.md). Duplicate the flow before
 modifying it to preserve reference behavior.
+
+[Next: Video Curation, Search and Summarization Demo →](demo-app.md)

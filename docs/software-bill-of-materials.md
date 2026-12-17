@@ -1,5 +1,7 @@
 # Intel® Media AI Framework – Software Bill of Materials
 
+[← Back to Getting Started](getting-started.md#24-software-bill-of-materials)
+
 The following bill of materials summarizes the Intel® Media AI Framework’s software components, AI models, and
 supporting platform requirements. It lists their versions, purposes, and deployment notes, distinguishing default
 components from optional selections. Entries identify pinned versions, minimum requirements, or reference-host values
@@ -37,3 +39,5 @@ where applicable; the installed configuration depends on the options selected du
 | **Demo UI** | Repository source | Interactive media curation | Installed with Langflow |
 | **Node.js** | node:22-alpine | Control plane and demo UI | Image tag; patch not pinned |
 | **Langflow** | 1.12.0 | Agent workflows | Image tag |
+
+[← Back to Getting Started](getting-started.md#24-software-bill-of-materials)
