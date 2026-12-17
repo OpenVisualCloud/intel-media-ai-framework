@@ -20,9 +20,15 @@ COPY . .
 ARG VITE_APP_BASE_PATH=/
 ENV VITE_APP_BASE_PATH=$VITE_APP_BASE_PATH
 RUN npm run build
+# The preview server needs no type checker or linter: drop them (typescript ships a compiled Go binary).
+RUN rm -rf node_modules/typescript node_modules/@typescript node_modules/@types \
+    node_modules/oxlint node_modules/@oxlint
 
 FROM node:22-alpine
 WORKDIR /app
+# Nothing at runtime installs packages: drop the base image's package managers, and what they bring.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ARG VITE_APP_BASE_PATH=/
 ENV VITE_APP_BASE_PATH=$VITE_APP_BASE_PATH
 
