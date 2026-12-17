@@ -16,6 +16,9 @@ Framework.
 
 > **Video Walkthroughs:** We have also provided video walkthroughs to guide you through the demo UI.
 > Download the [Demo UI Walkthrough here](video-guide.md#7-navigating-the-demo-ui).
+>
+> **Before you start:** read [Demo UI: Usage Boundaries](demo-app-boundaries.md) for the steps to follow and the limits
+> to stay within.
 
 ## Opening the Application
 

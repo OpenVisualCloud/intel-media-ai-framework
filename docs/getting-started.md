@@ -152,6 +152,7 @@ After installing the Media AI Framework, review the
   optionally adding a custom model or MCP server
 - [Langflow Pipeline Designer Walkthrough](langflow.md): add a test video, open and run the reference graph
 - [Video Curation, Search and Summarization Demo](demo-app.md): curate, search and summarize a video in the demo UI
+- [Demo UI: Usage Boundaries](demo-app-boundaries.md): how to use the demo UI and the limits to stay within
 - [Video Walkthroughs](video-guide.md) (additional guide): a collection of short demo videos for installing, using and
   uninstalling the framework
 
