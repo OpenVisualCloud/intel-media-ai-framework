@@ -751,7 +751,7 @@ fi
 unset HTTP_PROXY HTTPS_PROXY NO_PROXY
 # Containers reach each other by name; those names must bypass the proxy.
 for h in localhost 127.0.0.1 ::1 agentic-litellm agentic-florence2-base agentic-postgres agentic-redis \
-         pgvector-db video-curation-search media-processing media-curation imf-langflow imf-pgadmin host.docker.internal; do
+         video-curation-search media-processing media-curation imf-langflow imf-pgadmin host.docker.internal; do
   [[ ",$no_proxy," == *",$h,"* ]] || no_proxy=${no_proxy:+$no_proxy,}$h
 done
 if [[ -n $http_proxy$https_proxy ]]; then
