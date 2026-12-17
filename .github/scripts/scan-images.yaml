@@ -1,0 +1,73 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+# The container images the SDL441 (Software Composition Analysis) evidence covers. scan-images.sh reads this file.
+# tests/selftests/test_scan_images.py fails when a Dockerfile, or an image named by a Compose file, the toolkit patch
+# or the benchmark, is missing here.
+#
+# build: built from this repository and scanned under a local tag. A scan covers the base image too.
+#   name        the report's file name and the local tag, imf-sca/<name>:<commit>
+#   dockerfile  repository-relative; context is the build context (default: the Dockerfile's directory)
+#   build_args  passed as --build-arg; the proxy variables are passed when set
+#   prepare     a command run from the repository root before the build
+#   network     the build's --network (default: Docker's)
+#   bdba        true: scan-images.sh --bdba also saves the image as a tar to upload to BDBA, the approved
+#               scanner for C and C++ binaries. trivy matches OS packages against the distribution's security
+#               data, which does not cover packages from Intel's own apt repository (DL Streamer, OpenVINO).
+# pull: external images that this repository makes the stack run, scanned as pulled.
+# skip: images not scanned, each with the reason. scan-images.sh --include-skipped scans them too.
+
+build:
+  - name: video-curation-search
+    dockerfile: mcp-servers/video-curation-search/deploy/Dockerfile
+    context: mcp-servers/video-curation-search
+  - name: media-processing
+    dockerfile: mcp-servers/media-processing/deploy/Dockerfile
+    context: mcp-servers/media-processing
+    # The image installs from a hash-verified wheelhouse, offline (the Makefile's `image` target does the same).
+    prepare: make -C mcp-servers/media-processing prepare-python-wheels-container
+    network: none
+    bdba: true
+  - name: media-curation
+    dockerfile: mcp-servers/media-curation/deploy/Dockerfile
+    context: mcp-servers/media-curation
+  - name: florence2
+    dockerfile: plugins/florence2/Dockerfile
+  - name: control-plane
+    dockerfile: ui/control-plane/Dockerfile
+    build_args:
+      VITE_APP_BASE_PATH: /
+  - name: demo-ui
+    dockerfile: ui/demo/Dockerfile
+
+pull:
+  - image: pgvector/pgvector:pg16
+    used_by: mcp-servers/docker-compose.yaml (the MCP servers' database); the toolkit's Postgres runs the same tag
+  - image: nginx:1.29-alpine
+    used_by: ui/control-plane/compose.yaml (the optional edge profile)
+  - image: langflowai/langflow:1.12.0
+    used_by: ui/langflow/compose.yaml
+  - image: dpage/pgadmin4:9.18.0
+    used_by: ui/pgadmin/compose.yaml
+  - image: docker.litellm.ai/berriai/litellm-non_root:v1.83.14-stable.patch.2
+    used_by: plugins/enterprise-agentic-toolkit.patch, in place of the toolkit's root image, which no toolkit release ships
+  - image: alpine/socat:1.8.0.3
+    used_by: tests/src/maif_bench/contracts.yaml (the benchmark's relay; not part of the installed stack)
+
+skip:
+  - image: vllm/vllm-openai-cpu:v0.28.0
+    reason: >-
+      The toolkit's own image, at the tag its release-1.1.0 and release-2.0.0 ship; the toolkit's release scans
+      cover it. The patch raises the pinned commit's v0.24.0 to it.
+  - image: redis/redis-stack-server:7.4.0-v8
+    reason: The toolkit's own image, unchanged by the patch; the toolkit's release scans cover it.
+  - image: flowiseai/flowise:3.1.2
+    reason: The toolkit's flowise profile, which installation.sh never turns on.
+  - image: langfuse/langfuse:3.106.1
+    reason: The toolkit's observability profile, which installation.sh turns off.
+  - image: langfuse/langfuse-worker:3.106.1
+    reason: The toolkit's observability profile, which installation.sh turns off.
+  - image: bitnamilegacy/clickhouse:25.2.1
+    reason: The toolkit's observability profile, which installation.sh turns off.
+  - image: bitnamilegacy/minio:2024.12.18
+    reason: The toolkit's observability profile, which installation.sh turns off.

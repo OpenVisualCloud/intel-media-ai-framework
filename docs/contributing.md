@@ -90,6 +90,32 @@ protocol layers and all of video-curation-search, its pgvector integration tests
 self-hosted `innersource.prod.amr.dind` runner, because the organization's IP allow list keeps
 GitHub-hosted runners from reaching this repository.
 
+## Image vulnerability scans
+
+The trivy hook reads the repository's files, not the images they build or pull, so base images and OS packages
+go unscanned there. `.github/scripts/scan-images.sh` scans the images themselves, with the same pinned trivy, and
+writes the Software Composition Analysis evidence (SDL441) to a dated folder outside the repository, zipped to
+attach to the task by hand:
+
+```bash
+.github/scripts/scan-images.sh           # build our images from HEAD, pull the external ones, scan everything
+.github/scripts/scan-images.sh --bdba    # also save media-processing as a tar, to upload to BDBA
+.github/scripts/scan-images.sh --help    # rescan a few images (--only), reuse earlier builds (--no-build), ...
+```
+
+`.github/scripts/scan-images.yaml` lists which images it builds, pulls or skips, and why. A self-test
+(`tests/selftests/test_scan_images.py`) fails when a Dockerfile, or an image that a Compose file, the toolkit
+patch or the benchmark names, is missing from that list. The images the Enterprise Agent Toolkit ships unchanged
+are skipped: its release scans cover them. The run also scans the repository's dependency files and exports the
+open Dependabot alerts (with the gh CLI). Unlike the lint gate, it reports every severity, unfixed findings
+included, and applies no `.trivyignore`. Findings never fail it, only a build, pull or scan that cannot complete.
+
+Run it from a clean checkout of the commit the evidence is for. A scan is valid evidence for 90 days, and
+critical CVEs need a rescan at least every 30 days, so run it again before either runs out. BDBA is the
+approved scanner for C and C++ binaries. trivy matches OS packages against the distribution's security data,
+and media-processing's DL Streamer, OpenVINO and GStreamer come from Intel's own apt repository, which that data
+does not cover. That is why `--bdba` saves media-processing for BDBA.
+
 ## Server checks
 
 Packaging, the image and media-processing's integration and fault layers are not in CI.

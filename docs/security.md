@@ -262,6 +262,8 @@ including ones added later, so custom models appear in the Agent's model list, b
 - Configure internal container registry mirrors and approved model caches or mirrors to ensure reproducible
   deployments.
 - Review container image tags and model revisions before re-installing or upgrading.
+- Scan the images for known vulnerabilities before a release and at least every 30 days:
+  `.github/scripts/scan-images.sh` ([contributing.md](contributing.md#image-vulnerability-scans)).
 
 ### Container hardening
 
