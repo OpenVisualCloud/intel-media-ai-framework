@@ -106,7 +106,7 @@ class DetectPlan(BaseModel):
         min_length=1,
         max_length=128,
         pattern=_PLAIN_TEXT,
-        description="Installed detection profile.",
+        description="Installed detection profile. coco-detection-v1 is installed only on request (AGPL-3.0).",
     )
     detection_profile_version: int = Field(default=1, ge=1, le=_INT32_MAX, description="Its version.")
     min_confidence: float | None = Field(default=None, ge=0, le=1, description="Drop detections below this confidence.")

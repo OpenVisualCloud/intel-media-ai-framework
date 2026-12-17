@@ -12,14 +12,21 @@ import time
 from maif_bench import assert_valid, measure, media
 from maif_bench.clients import call_lines, call_ok, caption_counts, job_record, read_moments
 from maif_bench.records import Role
-from maif_bench.results import Run
+from maif_bench.results import Missing, Run
 from maif_tests.wait import poll_curation_job
 
 JOB_TIMEOUT_S = 1800.0
+# Plan full detects objects, with a model the default install leaves out (AGPL-3.0).
+NO_DETECTOR = (
+    "media-processing serves no detect_objects, which plan full needs; fix: make -C mcp-servers/media-processing "
+    "prepare-models MODELS=ultralytics, then docker compose -f mcp-servers/docker-compose.yaml restart media-processing"
+)
 
 
 def test_curate(run: Run, fresh_clip: media.Staged, cleanup, reference) -> None:  # noqa: ANN001  # maif_tests Cleanup, the reference fixture
     run.require("call-log")  # first searchable, the stage split and the foreign-job check need it
+    if "detect_objects" not in run.mcp("media-processing", 30.0).list_tools():
+        raise Missing(NO_DETECTOR)
     cur = run.mcp("media-curation", 120.0)
     engines: dict[str, Role] = {"vision": "product", "asr": "product", "embed": "product"}
     with measure("curate", run, case="curate", units=fresh_clip.duration_s, unit="video-s", engines=engines) as m:

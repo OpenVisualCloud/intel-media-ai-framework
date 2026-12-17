@@ -18,8 +18,8 @@ what makes a profile trustworthy rather than merely present:
   observation, and report an empty event list with `status: "ok"` — the exact silent failure that
   moved `labels` onto `AnalysisProfile`, so this profile refuses it at startup instead.
 
-It uses `coco-detection-v1` by default because that profile already travels, is already installed by
-`make prepare-models`, and carries its post-processing in the network's own metadata — which is why
+It uses `coco-detection-v1` by default because that profile already travels, is installed by
+`make prepare-models MODELS=ultralytics`, and carries its post-processing in the network's own metadata — which is why
 `model_proc_path` is `None` here and why that field is optional at all. Any other installed detection
 profile, an operator's included, can take its place; the analysis identifier then names it, because
 event lineage records no model identity of its own.

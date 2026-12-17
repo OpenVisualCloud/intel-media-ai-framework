@@ -17,7 +17,7 @@ further:
 
 ```bash
 make image                                                 # once; needs network
-make prepare-models                                        # once; needs network
+make prepare-models MODELS=default,ultralytics             # once; needs network
 make serve-example-http WORKSPACE=/path/to/workspace        # http://127.0.0.1:8767/mcp
 ```
 
@@ -139,7 +139,7 @@ configuration in [Try It Locally](setup.md), then reuse `provision_context`, `bu
 
 ```python
 configuration = ServerConfiguration.from_environment(os.environ)
-profile = YourProfile.from_cache(Path(cache_root), ...)      # verifies before serving
+profile = YourProfile.from_cache(Path(cache_root), ...)  # verifies before serving
 event_analysis = EventAnalysisDependencies(
     profiles={(profile.profile_id, profile.profile_version): profile},
     analyzer=GstVideoEventAnalyzer(),

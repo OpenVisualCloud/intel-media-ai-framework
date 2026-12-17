@@ -34,6 +34,7 @@ text-recognition-v1, recorded below.
 Ultralytics YOLO26s, exported to OpenVINO IR
 Committed profile: coco-detection-v1
 Upstream weights: ultralytics/assets release v8.4.0, asset yolo26s.pt
+Not in the default bundle: installed only on request, by `make prepare-models MODELS=ultralytics`
 Declared model metadata license: AGPL-3.0 License (https://ultralytics.com/license)
 Model card: https://github.com/ultralytics/assets/releases/tag/v8.4.0
 
@@ -58,6 +59,7 @@ first acquisition is trust-on-first-use. Every later one verifies against the co
 Ultralytics YOLO26s-pose, exported to OpenVINO IR
 Committed profile: person-pose-v1
 Upstream weights: ultralytics/assets release v8.4.0, asset yolo26s-pose.pt
+Not in the default bundle: installed only on request, by `make prepare-models MODELS=ultralytics`
 Declared model metadata license: AGPL-3.0 License (https://ultralytics.com/license)
 Model card: https://github.com/ultralytics/assets/releases/tag/v8.4.0
 

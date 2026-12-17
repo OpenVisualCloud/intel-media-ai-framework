@@ -1173,10 +1173,15 @@ fi
 
 # --- 7. MCP servers -------------------------------------------------------------
 step "7/13 MCP servers"
-# Same as `make prepare-models`, minus media-processing's 1 h export cap (too short behind slow proxies), without editing it.
-(cd "$MCP/media-processing" && uv sync --locked --all-groups --inexact -q && { make -s verify-models >/dev/null 2>&1 ||
+# Same as `make prepare-models`, minus media-processing's 1 h export cap (too short behind slow proxies), without editing it,
+# and skipping the profiles a previous run installed. The default bundle leaves out the Ultralytics YOLO models (AGPL-3.0).
+(cd "$MCP/media-processing" && uv sync --locked --all-groups --inexact -q &&
   .venv/bin/python -c 'import runpy, sys; sys.path.insert(0, "."); import acquisition.containers as c; c.EXPORT_TIMEOUT_SECONDS = None; runpy.run_path("scripts/prepare_models.py", run_name="__main__")' \
-    --output-root "$PWD/.models" --build-root "$PWD/.model-build"; })
+    --skip-installed --output-root "$PWD/.models" --build-root "$PWD/.model-build")
+[[ -d $MCP/media-processing/.models/coco-detection-v1 ]] ||
+  say "detect_objects and track_objects need the Ultralytics YOLO models (AGPL-3.0), which are not installed by default." \
+  "To add them: make -C mcp-servers/media-processing prepare-models MODELS=ultralytics," \
+  "then: docker compose -f mcp-servers/docker-compose.yaml restart media-processing"
 # Each server's own LiteLLM key, limited to the models it calls: search embeds and reranks, media-processing
 # captions and transcribes. media-curation calls no model.
 wait_http http://127.0.0.1:4000/health/liveliness

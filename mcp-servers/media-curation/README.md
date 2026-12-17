@@ -30,6 +30,10 @@ directly for a closer look at a time range.
 | `transcript` | Speech, transcribed in 30 s pieces |
 | `full` | `frames-full` plus `transcript` |
 
+`frames-full` and `full` detect objects with media-processing's `coco-detection-v1`, an Ultralytics YOLO model
+(AGPL-3.0) that is not installed by default: `make -C ../media-processing prepare-models MODELS=ultralytics`. Without
+it, their frames are still captioned and indexed, and the job reports the failed detection calls.
+
 ```json
 {
   "range":      { "start_ns": 0, "end_ns": null },

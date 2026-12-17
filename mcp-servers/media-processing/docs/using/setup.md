@@ -27,9 +27,12 @@ every command named here.
 
 ## Build the Image and Prepare Models
 
+The `ultralytics` bundle holds the Ultralytics YOLO models that `detect_objects` and `track_objects` use.
+They are AGPL-3.0, so the default bundle leaves them out; the container suites need them.
+
 ```bash
 make image
-make prepare-models      # the default bundle, which is all the container suites need
+make prepare-models MODELS=default,ultralytics   # the models the container suites need
 make test-integration
 ```
 
@@ -69,7 +72,7 @@ tools do I get" is a configuration question, answered before the server accepts 
 | Tools | Registered when | One-time preparation |
 |---|---|---|
 | every media tool that needs no model | a workspace root is configured | none |
-| `detect_objects`, locally over published frames | `MEDIA_MCP_MODEL_CACHE_ROOT` names a cache holding at least one committed profile's verified bytes, or `MEDIA_MCP_OPERATOR_PROFILE_ROOT` holds an operator detection profile | `make prepare-models`, or `make describe-model` for a model of your own, see [Operator Models](model-profiles.md#operator-models) |
+| `detect_objects`, locally over published frames | `MEDIA_MCP_MODEL_CACHE_ROOT` names a cache holding an installed object-detection profile, or `MEDIA_MCP_OPERATOR_PROFILE_ROOT` holds an operator detection profile | `make prepare-models MODELS=ultralytics`, or `make describe-model` for a model of your own, see [Operator Models](model-profiles.md#operator-models) |
 | `detect_video_events` | an analysis profile package is installed through its own entry point | a profile package, which you write or copy — [Installing an Analysis Profile](analysis-profiles.md) |
 | `caption_image` | `MEDIA_MCP_INFERENCE_BASE_URL` and `MEDIA_MCP_INFERENCE_VISION_MODEL`, which the server requires together | an endpoint another team operates |
 | `transcribe_audio` | those two, plus `MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL` | the same endpoint, serving speech as well |
@@ -87,7 +90,7 @@ Neither of the next two is a misconfiguration to fix:
   serves, and it verifies its own assets and reads its own configuration beside the variables below.
   Whatever the package, mount its directory too, because the image excludes profile packages
   deliberately. A profile is code rather than configuration, so there is something to write — start from
-  the worked package that ships here, which needs no model beyond `make prepare-models`:
+  the worked package that ships here, which needs no model beyond `make prepare-models MODELS=default,ultralytics`:
 
   ```bash
   make serve-example-http WORKSPACE=/path/to/workspace    # http://127.0.0.1:8767/mcp
@@ -286,7 +289,7 @@ there, ask what it is, produce something, then work on what you produced.**
      execution.reproducibility "model_bound"
 ```
 
-Step (4) uses the default bundle's detector, so nothing beyond `make prepare-models` is needed. It
+Step (4) uses the `ultralytics` bundle's detector, so it needs `make prepare-models MODELS=ultralytics`. It
 answers `car` on this frame because it knows eighty COCO classes. **Its labels are DL Streamer's
 spelling of COCO rather than the canonical one**, so match on
 [the profile's own label set](tool-api.md#detect_objects) rather than on a COCO list you brought. A

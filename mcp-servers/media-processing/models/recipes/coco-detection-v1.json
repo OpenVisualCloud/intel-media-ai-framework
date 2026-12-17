@@ -8,7 +8,7 @@
   ],
   "produces": "public/yolo26s/FP32",
   "derives": "yolo26_detect_metadata",
-  "bundles": ["default"],
+  "bundles": ["ultralytics"],
   "required_by": [
     "tests/integration/test_detect_objects.py",
     "tests/fault/test_detect_objects_cleanup.py"

@@ -102,7 +102,7 @@ def installed_profile(
     """The example profile, verified, with the analyzer that runs it.
 
     The cache root is the production variable rather than one of this package's own, because the model
-    is a committed profile of this repository and `make prepare-models` already puts it there. A profile
+    is a committed profile of this repository and `make prepare-models MODELS=ultralytics` puts it there. A profile
     package that admits assets of its *own* wants its own cache variable instead, defaulted to this one,
     so that one cache can hold both and neither package has to know about the other's. `operator_root`
     is the validated `MEDIA_MCP_OPERATOR_PROFILE_ROOT`, so an operator's detector can back the profile.

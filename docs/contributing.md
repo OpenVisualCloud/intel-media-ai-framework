@@ -101,7 +101,8 @@ make check-all    # lint, unit/contract/protocol tests, lock and package, image,
 It needs `uv` (see the server README), and Docker for the image. The sign-off
 check compares your branch with `origin/main`; set `SIGN_OFF_BASE` to compare with another ref.
 The integration and fault layers run separately, `make test-integration` and `make test-fault`,
-and need the pinned image (`make image`) and a verified model cache (`make prepare-models`).
+and need the pinned image (`make image`) and a verified model cache (`make prepare-models MODELS=default,ultralytics`;
+the Ultralytics YOLO models are AGPL-3.0 and not in the default bundle).
 Pass `CONTAINER_PYTEST_WORKERS=0` to run containerised tests serially when debugging a hang, or run a single
 test with `make test-one TEST=<pytest-node-id>`.
 

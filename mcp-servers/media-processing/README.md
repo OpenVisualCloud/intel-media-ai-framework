@@ -117,7 +117,7 @@ Each one is a target in the `Makefile`. `PYTHON` defaults to `.venv/bin/python` 
 | `make export-python-manifests` | regenerate the exported requirements files from the lock |
 | `make prepare-python-wheels` | download the pinned wheels into `.wheels/`. **Needs network** |
 | `make image` | build the server image offline from those wheels |
-| `make prepare-models` | download the default models and check their checksums, including every model the container tests need. **Needs network** |
+| `make prepare-models` | download the default models and check their checksums; `MODELS=default,ultralytics` adds the Ultralytics YOLO models (AGPL-3.0) that `detect_objects`, `track_objects` and the container tests need. **Needs network** |
 | `make verify-models` | check the model cache again, without downloading |
 | `make describe-model` | add a model of your own to the cache so `detect_objects` can use it without a rebuild. Offline. See [Operator models](docs/using/model-profiles.md#operator-models) |
 | `make package` | build the wheel offline. Run `prepare-python-wheels` first |
@@ -139,7 +139,7 @@ Each one is a target in the `Makefile`. `PYTHON` defaults to `.venv/bin/python` 
 | `make test-fuzz` | fuzz each harness in `tests/fuzz` for `FUZZ_SECONDS` (default 60). The report goes to `.tools/fuzz/media-processing/`. See [../fuzzing/README.md](../fuzzing/README.md) |
 | `make test-protocol` | only the protocol tests, over stdio and HTTP |
 | `make check-recipes` | check that every model recipe's command runs in the image. Needs `image`. `test-integration` runs it first |
-| `make test-integration` | real media in the image, offline. Needs `image` and `prepare-models` |
+| `make test-integration` | real media in the image, offline. Needs `image` and `prepare-models MODELS=default,ultralytics` |
 | `make test-fault` | cancellation, timeouts and cleanup, in the same image. Both container suites run in parallel; `CONTAINER_PYTEST_WORKERS=0` runs them one at a time |
 | `make test-one` | run one test. `TEST=tests/unit/test_frame_sampling.py::test_interval_selection_names_its_targets_and_reports_a_cut_list` |
 | `make test-python-package` | install the built wheel in a clean virtualenv and import it |

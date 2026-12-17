@@ -28,6 +28,7 @@ from acquisition.recipes import (  # noqa: E402  (import follows the path bootst
     select_recipes,
 )
 from acquisition.verification import (  # noqa: E402  (import follows the path bootstrap above)
+    installed_profile_ids,
     verify_installed,
 )
 
@@ -46,7 +47,17 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--build-root", type=Path, default=DEFAULT_BUILD_ROOT)
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument(
+        "--skip-installed",
+        action="store_true",
+        help=(
+            "leave a profile that is already installed, at its recorded sizes, as it is; its hashes are "
+            "checked by --verify-only and by the server on every load"
+        ),
+    )
     arguments = parser.parse_args(argv)
+    if arguments.verify_only and arguments.skip_installed:
+        parser.error("--skip-installed applies to preparation; --verify-only verifies every installed profile")
     if arguments.verify_only:
         if arguments.models is not None:
             # Refused rather than honoured: verification is total by design, so a scoped request
@@ -59,7 +70,11 @@ def main(argv: list[str] | None = None) -> None:
             )
         verify_installed(arguments.output_root)
         return
+    installed = installed_profile_ids(arguments.output_root) if arguments.skip_installed else set()
     for recipe in select_recipes(arguments.models or DEFAULT_SELECTION):
+        if recipe.profile_id in installed:
+            print(f"already installed {recipe.profile_id}")
+            continue
         prepare(
             recipe,
             cache_root=arguments.output_root,

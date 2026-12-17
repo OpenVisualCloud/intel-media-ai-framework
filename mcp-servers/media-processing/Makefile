@@ -432,7 +432,7 @@ serve-http:
 
 # The example composition root, which is the way to reach `detect_video_events` from this repository:
 # it installs `example-cooccurrence` over `coco-detection-v1`,
-# the committed detection profile `prepare-models` already puts in the cache. No internally admitted asset
+# the committed detection profile `prepare-models MODELS=ultralytics` puts in the cache. No internally admitted asset
 # is involved, so this target works from a fresh clone with nothing internal mounted.
 #
 # `examples/` is bind-mounted rather than copied: the image must not carry it, and a read-only `--volume` at `docker run` time is not the image. `MEDIA_MCP_EXAMPLE_LABELS` chooses the two

@@ -9,7 +9,7 @@
   "produces": "public/yolo26s-pose/FP32",
   "derives": "yolo26_pose_metadata",
   "image_size": {"height": 736, "width": 1280},
-  "bundles": ["default"],
+  "bundles": ["ultralytics"],
   "required_by": [
     "tests/integration/test_bframe_seek.py",
     "tests/integration/test_timestamp_discontinuity.py",

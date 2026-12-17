@@ -33,6 +33,18 @@ def verify(path: Path, *, size_bytes: int, sha256: str) -> None:
         raise RuntimeError(f"checksum verification failed for {path}")
 
 
+def installed_profile_ids(cache_root: Path) -> set[str]:
+    """The profiles whose bytes discovery finds installed in `cache_root`, of every role.
+
+    Present at their recorded sizes; the hashes are verify_installed's and the server's to check. A cache
+    holding another version of a profile is refused first, with the directory to remove.
+    """
+    _refuse_a_superseded_cache(cache_root)
+    installed = InstalledProfiles.discover(cache_root)
+    # Every role the contract defines, taken from the contract rather than listed again here.
+    return {profile.profile_id for role in get_args(ProfileRole) for profile in installed.for_role(role)}
+
+
 def verify_installed(cache_root: Path) -> None:
     """Verify every installed profile, offline, with no fallback to acquisition.
 
@@ -52,14 +64,7 @@ def verify_installed(cache_root: Path) -> None:
     discovery reports it as a size that does not match, and the prerequisite check below would then
     send the operator to a `prepare-models` that refuses in turn.
     """
-    _refuse_a_superseded_cache(cache_root)
-    installed = InstalledProfiles.discover(cache_root)
-    present = {
-        profile.profile_id
-        # Every role the contract defines, taken from the contract rather than listed again here.
-        for role in get_args(ProfileRole)
-        for profile in installed.for_role(role)
-    }
+    present = installed_profile_ids(cache_root)
     for profile_id, suites in sorted(required_profiles().items()):
         if profile_id not in present:
             raise RuntimeError(_missing_prerequisite(profile_id, suites, cache_root))

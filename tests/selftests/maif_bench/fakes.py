@@ -171,7 +171,13 @@ def mcp_servers(engines: Engines, log: list[str], *, evidence_error: bool = Fals
         engines.bump("rerank")
         return {"chunks": [{"content_id": "x", "start_ns": 6 * 10**9, "end_ns": 8 * 10**9}]}
 
-    return {"media-curation": curation, "video-curation-search": vcs, "media-processing": MCPServer("mp")}
+    mp = MCPServer("mp")
+
+    @mp.tool()
+    def detect_objects() -> dict[str, Any]:  # listed only: plan full's precondition
+        return {}
+
+    return {"media-curation": curation, "video-curation-search": vcs, "media-processing": mp}
 
 
 def langflow_server(engines: Engines) -> ThreadingHTTPServer:

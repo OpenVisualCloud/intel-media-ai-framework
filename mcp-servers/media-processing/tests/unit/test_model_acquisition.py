@@ -59,6 +59,7 @@ from acquisition.recipes import AcquisitionRecipe, NetworkDerivation
 from media_mcp import paths
 from media_mcp.pipelines import models as profile_contract
 from media_mcp.pipelines.models import ModelCompatibility, ModelProfile
+from scripts import prepare_models as prepare_script
 from scripts.prepare_models import main
 
 REPOSITORY_ROOT = Path(__file__).parents[2]
@@ -1955,26 +1956,108 @@ def test_the_derivation_writes_its_provenance_under_the_key_the_description_read
 def test_the_default_bundle_selects_the_committed_generalist_recipes() -> None:
     selected = [recipe.profile_id for recipe in recipe_catalog.select_recipes("default")]
 
-    assert sorted(selected) == [
+    assert sorted(selected) == ["person-reid-v1", "text-detection-v1", "text-recognition-v1"]
+
+
+def test_the_default_bundle_installs_no_agpl_model() -> None:
+    """The installer prepares the default bundle on every install, so it holds no copyleft model.
+
+    The Ultralytics YOLO models are AGPL-3.0 and are installed only on request, from their own bundle.
+    """
+    profiles = profile_contract.profiles_directory()
+    licenses = {
+        recipe.profile_id: json.loads((profiles / f"{recipe.profile_id}.json").read_text(encoding="utf-8"))["source"][
+            "license"
+        ]
+        for recipe in recipe_catalog.select_recipes("default")
+    }
+
+    assert not [profile for profile, license in licenses.items() if "GPL" in license], licenses
+    assert {recipe.profile_id for recipe in recipe_catalog.select_recipes("ultralytics")} == {
         "coco-detection-v1",
         "person-pose-v1",
-        "person-reid-v1",
-        "text-detection-v1",
-        "text-recognition-v1",
-    ]
+    }
 
 
-def test_the_default_bundle_installs_every_profile_a_container_suite_requires() -> None:
-    """A bare `make prepare-models` has to leave `make test-integration` runnable.
+def test_the_default_and_ultralytics_bundles_install_every_profile_a_container_suite_requires() -> None:
+    """`make prepare-models MODELS=default,ultralytics` has to leave `make test-integration` runnable.
 
-    The alternative — a prerequisite reachable only by naming it — is a fresh machine that fails
-    `verify-models` with a second command to run, which is what the retired proof-of-concept
-    profile's own bundle cost. `required_by` still makes the absence loud; this makes the default
-    path not need it.
+    `required_by` makes a missing prerequisite loud in `verify-models`; this makes the documented
+    command for the container suites enough.
     """
-    selected = {recipe.profile_id for recipe in recipe_catalog.select_recipes("default")}
+    selected = {recipe.profile_id for recipe in recipe_catalog.select_recipes("default,ultralytics")}
 
     assert set(recipe_catalog.required_profiles()) <= selected
+
+
+def test_skip_installed_prepares_only_the_profiles_not_installed_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The installer's re-runs: an installed profile is left alone instead of being exported again."""
+    prepared: list[str] = []
+    monkeypatch.setattr(prepare_script, "installed_profile_ids", lambda _root: {"text-detection-v1"})
+    monkeypatch.setattr(prepare_script, "prepare", lambda recipe, **_: prepared.append(recipe.profile_id))
+
+    main(["--output-root", str(tmp_path), "--skip-installed"])
+
+    assert sorted(prepared) == ["person-reid-v1", "text-recognition-v1"]
+    assert "already installed text-detection-v1" in capsys.readouterr().out
+
+
+def test_without_skip_installed_every_selected_profile_is_prepared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`make prepare-models` keeps re-running every profile, which is how it notices a toolchain that moved."""
+    prepared: list[str] = []
+    monkeypatch.setattr(prepare_script, "installed_profile_ids", lambda _root: {"text-detection-v1"})
+    monkeypatch.setattr(prepare_script, "prepare", lambda recipe, **_: prepared.append(recipe.profile_id))
+
+    main(["--output-root", str(tmp_path)])
+
+    assert sorted(prepared) == ["person-reid-v1", "text-detection-v1", "text-recognition-v1"]
+
+
+def test_skip_installed_is_refused_beside_verify_only(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as failure:
+        main(["--output-root", str(tmp_path), "--verify-only", "--skip-installed"])
+
+    assert failure.value.code == 2
+    assert "--skip-installed" in capsys.readouterr().err
+
+
+def test_installed_profile_ids_finds_an_installed_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / f"{PROFILE_ID}.json").write_text(
+        json.dumps(_profile_document(fingerprint_digest="0" * 64)), encoding="utf-8"
+    )
+    monkeypatch.setattr(profile_contract, "profiles_directory", lambda: profiles)
+    _declare_recipes(tmp_path, monkeypatch)
+
+    assert verification.installed_profile_ids(_install_example(tmp_path)) == {PROFILE_ID}
+    assert verification.installed_profile_ids(tmp_path / "empty") == set()
+
+
+def test_installed_profile_ids_names_the_directory_to_remove_when_the_cache_holds_another_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The installer's re-run meets a bumped profile here, so it needs the same remedy verification gives."""
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    bumped = _profile_document(fingerprint_digest="0" * 64)
+    files = bumped["files"]
+    assert isinstance(files, list)
+    files[0] |= {"size_bytes": len(NETWORK_BYTES) + 20}
+    (profiles / f"{PROFILE_ID}.json").write_text(json.dumps(bumped), encoding="utf-8")
+    monkeypatch.setattr(profile_contract, "profiles_directory", lambda: profiles)
+    _declare_recipes(tmp_path, monkeypatch)
+    cache_root = _install_example(tmp_path)
+
+    with pytest.raises(RuntimeError) as failure:
+        verification.installed_profile_ids(cache_root)
+
+    assert str(cache_root / PROFILE_ID) in str(failure.value)
+    assert "remove" in str(failure.value)
 
 
 def test_a_named_profile_and_a_named_bundle_both_select() -> None:

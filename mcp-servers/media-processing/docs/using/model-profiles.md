@@ -91,6 +91,7 @@ supply-chain decision for the repository's owners, not a local fix.
 
 ```bash
 make prepare-models                            # the default bundle
+make prepare-models MODELS=ultralytics         # the Ultralytics YOLO models (AGPL-3.0), not in the default bundle
 make prepare-models MODELS=coco-detection-v1   # one profile, or a comma-separated selection
 make verify-models                             # offline, and covers everything
 make check-recipes                             # every recipe's argv, in the pinned image
