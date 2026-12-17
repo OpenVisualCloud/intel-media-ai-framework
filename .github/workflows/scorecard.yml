@@ -1,0 +1,65 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+# OpenSSF Scorecard (https://github.com/ossf/scorecard): scores the repository's supply-chain practices, publishes
+# the results to the OpenSSF API (for the badge and for consumers) and uploads them to code scanning.
+# Based on the starter workflow (actions/starter-workflows, code-scanning/scorecard.yml). To publish its results,
+# the workflow must pass the Scorecard API's checks: GitHub-hosted Ubuntu runner, no top-level env or defaults,
+# no write permission other than the two below, and only allowlisted actions in the job.
+# https://github.com/ossf/scorecard-action#workflow-restrictions
+name: Scorecard supply-chain security
+
+on:
+  # The Branch-Protection check, which scores the default branch and every branch a GitHub Release targets.
+  branch_protection_rule:
+  # Weekly, so the Maintained check stays current.
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    # Results are published only for a public repository, and code scanning (where the SARIF is uploaded) needs
+    # GitHub Advanced Security on a private one. The job runs only where the repository variable SCORECARD is
+    # "true" (Settings > Secrets and variables > Actions > Variables): set it once the repository is public.
+    if: vars.SCORECARD == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      # Upload the results to code scanning.
+      security-events: write
+      # Publish the results to the OpenSSF API and get the badge.
+      id-token: write
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          # The Branch-Protection check reads repository rulesets with the default token. Classic branch
+          # protection needs an admin-read token: a fine-grained PAT stored as SCORECARD_TOKEN, passed here.
+          # https://github.com/ossf/scorecard-action#authentication-with-fine-grained-pat-optional
+          # repo_token: ${{ secrets.SCORECARD_TOKEN }}
+          publish_results: true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SARIF file
+          path: results.sarif
+          retention-days: 5
+
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results.sarif

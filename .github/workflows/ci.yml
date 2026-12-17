@@ -26,6 +26,8 @@ jobs:
         with:
           # The changed files are computed against the base branch or the previous push, so history is needed.
           fetch-depth: 0
+          # No step pushes or fetches, so the token is not left in .git/config for the checks and tests to read.
+          persist-credentials: false
 
       - name: Today's date (trivy database cache key)
         id: date
