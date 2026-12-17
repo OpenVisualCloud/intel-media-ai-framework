@@ -4,7 +4,7 @@
 # Florence-2 has no native vLLM/OVMS servable (custom encoder-decoder
 # architecture, task-prompt based I/O), so it's served with a small
 # Transformers + FastAPI wrapper instead of the shared model-serving images.
-FROM python:3.11-slim
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 # Debian's security fixes released since the base image was built: the image scan finds them in the
 # current python:3.11-slim. --error-on=any: an update that reaches no mirror fails the build, not upgrades nothing.
@@ -18,7 +18,7 @@ RUN groupadd -r florence2 --gid=5000 && \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY app.py images.py metrics.py pool.py ./
 

@@ -124,7 +124,9 @@ updates:
   # Base images in the Dockerfiles (FROM). Not media-processing's: its digest is repeated in the pipelines and
   # model profiles (tests/unit/test_runtime_image_pin.py), so it is re-pinned by hand. Python stays on 3.12, as
   # the projects require (florence2 on 3.11), and a new Node.js major is a deliberate move, not a weekly one.
-  # A rebuild picks up a floating tag's own updates (`scan-images.sh` pulls); these pull requests move the tag.
+  # The bases are pinned by digest (`FROM image:tag@sha256:...`), so a rebuild does not pick up a tag's own updates:
+  # these pull requests move the digest, and the tag. THIRD-PARTY-PROGRAMS lists the tag only, so a digest update
+  # needs no change there.
   - package-ecosystem: docker
     directories:
       - /mcp-servers/video-curation-search/deploy

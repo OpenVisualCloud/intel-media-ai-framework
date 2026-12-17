@@ -25,7 +25,7 @@ where applicable; the installed configuration depends on the options selected du
 | **vLLM (CPU)** | v0.28.0 | Local model serving | Image tag |
 | **PostgreSQL + pgvector** | pgvector/pgvector:pg16 | Gateway, search and curation databases | Patch and extension versions not pinned |
 | **Redis Stack** | 7.4.0-v8 | LiteLLM cache | Required by current deployment |
-| **Python (Florence-2)** | 3.11 | Florence model service | Image `python:3.11-slim`; patch not pinned |
+| **Python (Florence-2)** | 3.11 | Florence model service | Image `python:3.11-slim`, pinned by digest |
 | **Python (MCP projects)** | >=3.12,<3.13 | MCP service environments | Project compatibility requirement |
 | **MCP server: video-curation-search** | 1.0.0 | Video indexing and search | Uses PostgreSQL + pgvector and LiteLLM |
 | **MCP server: media-processing** | 0.1.0 | Media processing and analysis | Uses DL Streamer and LiteLLM |
@@ -37,7 +37,7 @@ where applicable; the installed configuration depends on the options selected du
 | **horizontal-text-detection-0001 (FP32)**| Open Model Zoo 2023.0 | Text detection | Default local model bundle |
 | **Control plane** | Repository source | Platform management | Included in installer |
 | **Demo UI** | Repository source | Interactive media curation | Installed with Langflow |
-| **Node.js** | node:22-alpine | Control plane and demo UI | Image tag; patch not pinned |
+| **Node.js** | node:22-alpine | Control plane and demo UI | Image pinned by digest |
 | **Langflow** | 1.12.0 | Agent workflows | Image tag |
 
 [← Back to Getting Started](getting-started.md#24-software-bill-of-materials)

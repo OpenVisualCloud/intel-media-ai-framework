@@ -41,6 +41,19 @@ def test_the_notice_matches_the_repository(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("image", "compared_as"),
+    [
+        ("python:3.12-slim@sha256:" + "0" * 64, "python:3.12-slim"),
+        ("intel/dlstreamer@sha256:" + "0" * 64, "intel/dlstreamer@sha256:" + "0" * 64),
+        ("registry:5000/team/image@sha256:" + "0" * 64, "registry:5000/team/image@sha256:" + "0" * 64),
+        ("nginx:1.30-alpine", "nginx:1.30-alpine"),
+    ],
+)
+def test_a_digest_is_dropped_only_beside_a_tag(image: str, compared_as: str) -> None:
+    assert _checker().without_digest(image) == compared_as
+
+
+@pytest.mark.parametrize(
     ("old", "new", "reported"),
     [
         ("Image: nginx:1.30-alpine", "Image: nginx:1.27-alpine", "lists image nginx:1.27-alpine, which the"),

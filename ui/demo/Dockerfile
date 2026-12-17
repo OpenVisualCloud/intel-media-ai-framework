@@ -7,7 +7,7 @@
 # `vite preview`, which also proxies /langflow/* and injects the API key.
 # `vite preview` is a development-grade server: publish it on loopback only.
 
-FROM node:22-alpine AS build
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -16,7 +16,7 @@ RUN npm run build
 # The preview server needs no type checker: drop it (typescript ships a compiled Go binary).
 RUN rm -rf node_modules/typescript node_modules/@typescript node_modules/@types
 
-FROM node:22-alpine
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 WORKDIR /app
 # Nothing at runtime installs packages: drop the base image's package managers, and what they bring.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \

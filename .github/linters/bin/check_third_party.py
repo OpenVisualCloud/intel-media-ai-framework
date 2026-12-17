@@ -3,7 +3,9 @@
 
 The notice names them in `Image:`, `Model:`, `Offered as:` and `Commit:` lines. This fails when the notice lists
 one the repository no longer pins (a version was bumped or a component removed), or when the repository pins
-one the notice does not list. Pinned means: the image of a Compose service without `build:`, a Dockerfile
+one the notice does not list. An image is compared without its digest when it has a tag (`python:3.12-slim@sha256:...`
+is listed as `python:3.12-slim`), so a digest update needs no change here; an image pinned by digest alone is listed
+with it. Pinned means: the image of a Compose service without `build:`, a Dockerfile
 `FROM`, an image the toolkit patch adds, a model of the installer's menu or the one the Florence-2 server
 downloads, and the toolkit commit. Images the patch leaves unchanged may be listed but need not be.
 
@@ -21,10 +23,18 @@ NOTICE = ROOT / "THIRD-PARTY-PROGRAMS"
 NOT_OURS = {".git", ".tools", ".venv", "node_modules", "enterprise-agent-toolkit"}
 
 
+def without_digest(image: str) -> str:
+    """`name:tag@sha256:...` as `name:tag`; a reference without a tag keeps its digest, its only version."""
+    name, _, digest = image.partition("@")
+    return name if digest and ":" in name.rsplit("/", 1)[-1] else image
+
+
 def read_notice(path: Path = NOTICE) -> dict[str, set[str]]:
     """What the notice lists: images, models (by either name) and the toolkit commit."""
     listed: dict[str, set[str]] = {"image": set(), "model": set(), "commit": set()}
     for kind, value in re.findall(r"^(Image|Model|Offered as|Commit): ([^\s,]+)", path.read_text(), re.MULTILINE):
+        if kind == "Image":
+            value = without_digest(value)
         listed["model" if kind == "Offered as" else kind.lower()].add(value)
     return listed
 
@@ -59,7 +69,9 @@ def pinned() -> tuple[dict[str, set[str]], set[str]]:
     models.update(re.findall(r"^\s*MODEL_ID:\s*(\S+)", florence, re.MULTILINE))
     commit = set(re.findall(r"^TK_REF=(\S+)", installer, re.MULTILINE))
 
-    required = {"image": images | added, "model": models, "commit": commit}
+    images = {without_digest(image) for image in images | added}
+    unchanged = {without_digest(image) for image in unchanged}
+    required = {"image": images, "model": models, "commit": commit}
     return {kind: {value for value in values if "${" not in value} for kind, values in required.items()}, unchanged
 
 

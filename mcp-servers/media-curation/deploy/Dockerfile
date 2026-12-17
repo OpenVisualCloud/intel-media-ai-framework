@@ -1,14 +1,14 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
 WORKDIR /build
 COPY requirements.txt .
 # requirements.txt is the hashed export of uv.lock: every package is pinned and hash-checked.
 RUN pip install --no-cache-dir --prefix=/install --require-hashes --no-deps -r requirements.txt
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # Debian's security fixes released since the base image was built: the image scan finds them in the
 # current python:3.12-slim. --error-on=any: an update that reaches no mirror fails the build, not upgrades nothing.
