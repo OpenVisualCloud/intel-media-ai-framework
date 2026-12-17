@@ -37,7 +37,7 @@ Two consequences worth knowing:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `PGHOST` | `localhost` | Postgres host. The compose file sets it to `pgvector-db`. |
+| `PGHOST` | `localhost` | Postgres host. The compose file sets it to `agentic-postgres`, the toolkit's Postgres. |
 | `PGPORT` | `5432` | Postgres port. |
 | `PGDATABASE` | `agentdb` | Database name. |
 | `PGUSER` | `agentuser` | Database user. |
@@ -208,8 +208,12 @@ it deleted and can simply be rerun.
 
 ## Running with Docker Compose
 
-`mcp-servers/docker-compose.yaml` runs PostgreSQL with pgvector, this server and
-media-processing together, for local use. `mcp-servers/up.sh` wraps it:
+`mcp-servers/docker-compose.yaml` runs this server, media-processing and media-curation
+against the Enterprise Agent Toolkit that the top-level `installation.sh` deploys: the
+index lives in the toolkit's Postgres (`agentic-postgres`, database `agentdb`), and the
+servers join the toolkit's `docker_db-net` and `docker_agentic-net` networks, so the
+toolkit has to be running first. `installation.sh` starts the servers through
+`mcp-servers/up.sh`:
 
 ```bash
 cd mcp-servers
@@ -223,11 +227,11 @@ uid:gid), and runs `docker compose up -d --wait`. The server then answers at
 settings are not generated: set `LITELLM_BASE_URL` and `LITELLM_API_KEY` in `.env` to
 your own gateway before the first search or index call.
 
-To run only this server, copy `.env.example` to `.env`, set `POSTGRES_PASSWORD`,
-`LITELLM_BASE_URL` and `LITELLM_API_KEY`, and start the two services it needs:
+To run only this server, with the toolkit running and `POSTGRES_PASSWORD`,
+`LITELLM_BASE_URL` and `LITELLM_API_KEY` set in `.env`, start it alone:
 
 ```bash
-docker compose up -d --wait pgvector-db video-curation-search
+docker compose up -d --wait video-curation-search
 ```
 
 A one-shot `video-curation-search-schema` container runs first. It applies

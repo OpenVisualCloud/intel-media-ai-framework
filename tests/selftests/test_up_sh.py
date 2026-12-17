@@ -30,7 +30,6 @@ COPIED = (
     "lib",
     ".env.example",
     "docker-compose.yaml",
-    "docker-compose.override.yaml",
     "media-processing/acquisition",
     "media-processing/requirements-deploy.txt",
     "media-processing/requirements-build.txt",

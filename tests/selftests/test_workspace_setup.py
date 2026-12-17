@@ -22,7 +22,6 @@ from maif_tests.shell import MCP, load_host_setup
 
 COMPOSE_FILES = (
     MCP / "docker-compose.yaml",
-    MCP / "docker-compose.override.yaml",
     REPO_ROOT / "ui" / "demo" / "compose.yaml",
     REPO_ROOT / "ui" / "langflow" / "compose.yaml",
     REPO_ROOT / "ui" / "pgadmin" / "compose.yaml",

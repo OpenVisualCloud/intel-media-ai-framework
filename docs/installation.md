@@ -222,7 +222,8 @@ The uninstaller matches Docker items by name, so it works from any copy of the r
   Plane, Demo UI, Langflow, pgAdmin), plus their anonymous volumes.
 - **Networks:** `docker_agentic-net`, `docker_db-net`, `docker_db-host`, `docker_model-net` and `mcp-servers_mcp-net`.
 - **Data volumes (cannot be recovered):**
-  - Databases and search index: `docker_postgres-data`, `docker_redis-data`, `mcp-servers_pgvector-data`
+  - Databases and search index: `docker_postgres-data`, `docker_redis-data`, and `mcp-servers_pgvector-data` if an
+    earlier version left one behind
   - App data: `imf-langflow_langflow-data`, `imf-pgadmin_pgadmin-data`
   - Unused toolkit volumes: `docker_flowise-data`, `docker_clickhouse-data`, `docker_minio-data`
 - **Model caches (only with `--purge`):** `docker_vllm-model-cache-*`, `docker_vllm-models`,

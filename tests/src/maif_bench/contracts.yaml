@@ -22,7 +22,6 @@ services:
   - { service: media-processing, project: mcp-servers, role: processing }
   - { service: media-curation, project: mcp-servers, role: curation }
   - { service: video-curation-search, project: mcp-servers, role: search }
-  - { service: pgvector-db, project: mcp-servers, role: db }
   - { service: langflow, project: imf-langflow, role: flow }
   - { service: control-plane, project: imf-control-plane, role: ui }
   - { service: demo-ui, project: imf-demo-ui, role: ui }

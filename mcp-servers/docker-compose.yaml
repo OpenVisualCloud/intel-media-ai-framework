@@ -1,4 +1,9 @@
-# Runs PostgreSQL with pgvector, video-curation-search, media-processing and media-curation together.
+# Runs video-curation-search, media-processing and media-curation, wired to the Enterprise Agent Toolkit that
+# installation.sh deploys. The search index and the curation jobs live in the toolkit's Postgres (agentic-postgres,
+# database agentdb), reached on its internal database network (docker_db-net), which media-processing does not join;
+# every server joins the toolkit's network (docker_agentic-net) to reach LiteLLM. Both networks must exist, so the
+# toolkit has to be running first.
+#
 # Copy .env.example to .env and fill it in first (up.sh does this for you). media-processing's image
 # installs from a hash-verified wheelhouse, so run `make -C media-processing
 # prepare-python-wheels-container` once before building it.
@@ -25,42 +30,16 @@ x-hardening: &hardening
   pids_limit: 8192
 
 services:
-  pgvector-db:
-    image: pgvector/pgvector:pg16
-    # The image's own postgres user, so the entrypoint needs no root capabilities to chown PGDATA and
-    # step down. A new named volume takes the 999:999 ownership the image gives that directory.
-    user: "999:999"
-    <<: *hardening
-    mem_limit: 2g
-    tmpfs:
-      - /tmp:size=64m,noexec,nosuid,nodev
-      - /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775,noexec,nosuid,nodev
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    volumes:
-      - pgvector-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - mcp-net
-
   # One-shot: applies the schema baseline to an empty database, or confirms its recorded checksum,
-  # and exits. A differing checksum fails it, and the server below does not start.
+  # and exits. A differing checksum fails it, and the server below does not start. It uses only the psql
+  # client of the image agentic-postgres runs, so the stack pulls no other image for it.
   video-curation-search-schema:
     image: pgvector/pgvector:pg16
-    user: "999:999"
+    user: "999:999"  # the image's own postgres user
     <<: *hardening
     mem_limit: 512m
     tmpfs:
       - /tmp:size=16m,noexec,nosuid,nodev
-    depends_on:
-      pgvector-db:
-        condition: service_healthy
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}
     volumes:
@@ -70,15 +49,14 @@ services:
       - /schema/apply_schema.sh
       - /schema/schema.sql
       - -h
-      - pgvector-db
+      - agentic-postgres
       - -p
       - "5432"
       - -U
       - ${POSTGRES_USER}
       - -d
       - ${POSTGRES_DB}
-    networks:
-      - mcp-net
+    networks: [mcp-net, db-net]
 
   video-curation-search:
     # The name media-curation and LiteLLM dial. The server answers its own hostname, loopback and
@@ -94,12 +72,13 @@ services:
         no_proxy: ${no_proxy:-}
     user: "1000:1000"  # the image's own user
     <<: *hardening
+    restart: unless-stopped
     mem_limit: 2g
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev
     environment:
       # PGVECTOR_PASSWORD reuses the single POSTGRES_PASSWORD set in .env.
-      PGHOST: pgvector-db
+      PGHOST: agentic-postgres
       PGPORT: "5432"
       PGDATABASE: ${POSTGRES_DB}
       PGUSER: ${POSTGRES_USER}
@@ -141,8 +120,6 @@ services:
     ports:
       - "127.0.0.1:${VIDEO_SEARCH_PORT:-8000}:8000"
     depends_on:
-      pgvector-db:
-        condition: service_healthy
       video-curation-search-schema:
         condition: service_completed_successfully
     healthcheck:
@@ -155,8 +132,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    networks:
-      - mcp-net
+    networks: [mcp-net, db-net, agentic-net]
 
   media-processing:
     # Compose names a container after its ID, not its service. Setting the hostname makes the server's
@@ -212,6 +188,7 @@ services:
     # the uid has to be the one up.sh writes to .env (`python -m acquisition.identity`).
     user: "${MEDIA_CONTAINER_UID:-1000}:${MEDIA_CONTAINER_GID:-1000}"
     <<: *hardening
+    restart: unless-stopped
     mem_limit: 8g
     tmpfs:
       - /tmp:size=256m,noexec,nosuid,nodev
@@ -242,8 +219,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-    networks:
-      - mcp-net
+    networks: [mcp-net, agentic-net]
 
   # Curates a video into the index as one background job: it calls media-processing and
   # video-curation-search's index_chunk itself, so no derived result passes through the agent.
@@ -260,11 +236,12 @@ services:
         no_proxy: ${no_proxy:-}
     user: "1000:1000"  # the image's own user
     <<: *hardening
+    restart: unless-stopped
     mem_limit: 1g
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev
     environment:
-      PGHOST: pgvector-db
+      PGHOST: agentic-postgres
       PGPORT: "5432"
       PGDATABASE: ${POSTGRES_DB}
       PGUSER: ${POSTGRES_USER}
@@ -291,8 +268,6 @@ services:
     ports:
       - "127.0.0.1:${MEDIA_CURATION_PORT:-8766}:8000"
     depends_on:
-      pgvector-db:
-        condition: service_healthy
       video-curation-search:
         condition: service_healthy
       media-processing:
@@ -307,12 +282,15 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    networks:
-      - mcp-net
+    networks: [mcp-net, db-net, agentic-net]
 
 networks:
   mcp-net:
     driver: bridge
-
-volumes:
-  pgvector-data:
+  # The toolkit's networks (installation.sh creates them with the toolkit).
+  agentic-net:
+    name: docker_agentic-net
+    external: true
+  db-net:
+    name: docker_db-net
+    external: true

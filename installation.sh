@@ -818,7 +818,7 @@ fi
 docker info >/dev/null 2>&1 || die "Cannot talk to Docker. Start it (sudo systemctl start docker) or join the group:
     sudo usermod -aG docker \"\$USER\"   # then log out and back in"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing (package docker-compose-plugin)."
-# mcp-servers/docker-compose.override.yaml uses !reset and !override.
+# The oldest Compose the stack supports (docs/software-bill-of-materials.md).
 cv=$(docker compose version --short); cv=${cv#v}; cv=${cv%%[+-]*}
 printf '2.24.4\n%s\n' "$cv" | sort -V -C || die "Docker Compose $cv is too old; 2.24.4 or newer is needed (upgrade docker-compose-plugin)."
 
@@ -953,8 +953,8 @@ fi
   warn "toolkit is not at $TK_REF; $(basename "$TK_PATCH") was made for $TK_REF"
 ok "toolkit at $TK_REF"
 
-# The MCP servers ship in this repo; the override wires them to the toolkit.
-[[ -f $MCP/docker-compose.override.yaml ]] || die "$MCP/docker-compose.override.yaml is missing; run $0 from a complete checkout."
+# The MCP servers ship in this repo; their compose file wires them to the toolkit.
+[[ -f $MCP/docker-compose.yaml ]] || die "$MCP/docker-compose.yaml is missing; run $0 from a complete checkout."
 ok "MCP servers present"
 
 # --- 4. Patch the toolkit ----------------------------------------------------------
@@ -1193,7 +1193,7 @@ export MEDIA_MCP_INFERENCE_BASE_URL=http://agentic-litellm:4000/v1 MEDIA_MCP_INF
 export MEDIA_MCP_INFERENCE_VISION_MODEL=${prim[4]}
 export MEDIA_MCP_INFERENCE_TRANSCRIBE_MODEL=${prim[3]}
 export MEDIA_MCP_INFERENCE_VISION_PROFILES=$VISION_PROFILES MEDIA_MCP_INFERENCE_TRANSCRIBE_PROFILES=$TRANSCRIBE_PROFILES
-# The search server uses the toolkit's agentdb as agentuser (docker-compose.override.yaml). Compose takes
+# The search server uses the toolkit's agentdb as agentuser (mcp-servers/docker-compose.yaml). Compose takes
 # this exported value over .env, so it holds even while up.sh's new .env has a random one.
 export POSTGRES_PASSWORD=$PGPW
 old_emb=$(sed -n 's/^EMBEDDING_MODEL=//p' "$MCP/.env" 2>/dev/null | tail -1 || true)
