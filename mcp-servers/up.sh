@@ -18,35 +18,12 @@ esac; done
 say() { printf '\033[0;36m[up]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[up]\033[0m %s\n' "$*"; }
 die() { printf '\033[0;31m[up]\033[0m %s\n' "$*" >&2; exit 2; }
+# Host preparation (lib/host_setup.py): the containers' user, the workspace and the ports, read as Compose reads
+# them. It prints its own messages, and exits 2 with the reason when up.sh has to stop.
+host() { python3 -I lib/host_setup.py "$@"; }
 
 # Who holds a port, as `users:(("name",pid=N,...))` — empty when nothing does.
 port_owner() { ss -ltnpH "sport = :$1" 2>/dev/null | sed 's/.*users://;q'; }
-# The host ports this project publishes: not ports to dodge, since it is about to reuse them.
-our_published_ports() {
-  docker compose ps --format json 2>/dev/null |
-    python3 -c 'import json,sys
-for line in sys.stdin:
-    line = line.strip()
-    if not line:
-        continue
-    row = json.loads(line)
-    for item in (row.get("Publishers") or []):
-        port = item.get("PublishedPort")
-        if port:
-            print(port)' 2>/dev/null | sort -u
-}
-# The first port at or above $1 that nothing else holds, so a contested default is not your problem.
-# The query has to fail loudly: `set -e` is suppressed inside the command substitution below, so an
-# unreachable daemon would otherwise read as "this project publishes nothing", and every port it
-# already serves on would then look like somebody else's.
-next_free_port() {
-  local p=$1 ours
-  ours=$(our_published_ports) ||
-    die "cannot ask Docker which ports this project already publishes, so choosing one would be a
-       guess. Start the daemon, or add yourself to the docker group, then run this again."
-  while [[ -n $(port_owner "$p") ]] && ! grep -qx "$p" <<<"$ours"; do p=$((p + 1)); done
-  printf '%s' "$p"
-}
 # Refuse before starting anything: Compose only notices a taken port when it reaches that service, by
 # which point the others are up and the message is far from the cause.
 require_port() {
@@ -151,7 +128,7 @@ if [[ ! -f .env ]]; then
   trap 'rm -f -- "$draft" ${local_draft:+"$local_draft"}' EXIT
   cp .env.example "$draft"
   chmod 600 "$draft"
-  ident=$(cd media-processing && python3 -m acquisition.identity)
+  ident=$(host container-identity)
   # Carry the endpoint and proxy over rather than discarding them: without them caption_image and
   # transcribe_audio are not registered, and a caller then blames a server that never saw its request.
   seeded=()
@@ -193,9 +170,12 @@ if [[ ! -f .env ]]; then
     local_draft=""
   fi
 
-  for pair in VIDEO_SEARCH_PORT:8000 MEDIA_PROCESSING_PORT:8765 MEDIA_CURATION_PORT:8766; do
+  pairs=(VIDEO_SEARCH_PORT:8000 MEDIA_PROCESSING_PORT:8765 MEDIA_CURATION_PORT:8766)
+  # Assigned, not used inline, so a refusal (Docker unreachable) ends this run.
+  ports=$(host choose-ports "${pairs[@]}")
+  for pair in "${pairs[@]}"; do
     variable=${pair%%:*} default=${pair##*:}
-    chosen=$(next_free_port "$default")
+    chosen=$(sed -n "s/^$variable=//p" <<<"$ports")
     [[ $chosen == "$default" ]] && continue
     warn "port $default is taken, so $variable is set to $chosen"
     set_env_value "$draft" "$variable" "$chosen"
@@ -220,24 +200,25 @@ if grep -Eq '^POSTGRES_PASSWORD=(change-me)?$' .env; then
        then run this again."
 fi
 
-mkdir -p media-processing/.workspace/inputs
-
-envval() { sed -n "s/^$1=//p" .env | tail -1; }
-require_port "$(envval VIDEO_SEARCH_PORT)" video-curation-search VIDEO_SEARCH_PORT
-
-require_port "$(envval MEDIA_PROCESSING_PORT)" media-processing MEDIA_PROCESSING_PORT
-# An .env written before media-curation existed has no port for it; Compose then uses its default.
-[[ -n $(envval MEDIA_CURATION_PORT) ]] || set_env_value .env MEDIA_CURATION_PORT 8766
-require_port "$(envval MEDIA_CURATION_PORT)" media-curation MEDIA_CURATION_PORT
+host reconcile-identity .env
+# Every folder the containers mount, made as this user before any of them starts; the demo UI's .env follows.
+host prepare-workspace --demo-env ../ui/demo/.env >/dev/null
+ports=$(host check-ports .env)
+port_of() { sed -n "s/^$1=//p" <<<"$ports"; }
+search_port=$(port_of VIDEO_SEARCH_PORT) media_port=$(port_of MEDIA_PROCESSING_PORT)
+curation_port=$(port_of MEDIA_CURATION_PORT)
+require_port "$search_port" video-curation-search VIDEO_SEARCH_PORT
+require_port "$media_port" media-processing MEDIA_PROCESSING_PORT
+require_port "$curation_port" media-curation MEDIA_CURATION_PORT
 say "starting pgvector, video-curation-search, media-processing, media-curation"
 docker compose up -d --wait
-say "ready: search http://localhost:$(envval VIDEO_SEARCH_PORT)/mcp"
-say "       media  http://localhost:$(envval MEDIA_PROCESSING_PORT)/mcp"
-say "       curate http://localhost:$(envval MEDIA_CURATION_PORT)/mcp"
+say "ready: search http://localhost:$search_port/mcp"
+say "       media  http://localhost:$media_port/mcp"
+say "       curate http://localhost:$curation_port/mcp"
 
 # A tool exists only where its dependency is configured, so a healthy server says nothing about
 # whether it can caption or transcribe. Ask the server which tools it serves.
-served=$(curl -sS --noproxy '*' --max-time 20 -X POST "http://localhost:$(envval MEDIA_PROCESSING_PORT)/mcp" \
+served=$(curl -sS --noproxy '*' --max-time 20 -X POST "http://localhost:$media_port/mcp" \
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' 2>/dev/null || true)
 if ! grep -q '"name":"transcribe_audio"' <<<"$served"; then

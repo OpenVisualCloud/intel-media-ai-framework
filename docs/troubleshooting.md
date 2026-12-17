@@ -76,4 +76,37 @@ failed`. Choose one:
   `./installation.sh` again.
 - **Start afresh:** run `./installation.sh --uninstall` (this deletes the databases), then `./installation.sh`.
 
+## Indexing Fails With ARTIFACT_WRITE_FAILED, or the Installer Stops on the Media Workspace
+
+The MCP containers write the media workspace (`MEDIA_WORKSPACE_HOST_PATH` in `mcp-servers/.env`, default
+`mcp-servers/media-processing/.workspace`) as the user who ran the installer, under rootful and rootless Docker alike.
+A folder in it that belongs to someone else fails every write there. Installs made with v1.0.0-rc4 or earlier on
+rootful Docker can have one: Docker created the demo UI's `artifacts/frames` folder itself, owned by root, so every
+curation job failed with `ARTIFACT_WRITE_FAILED` ("The frame artifacts could not be written.").
+
+`mcp-servers/up.sh`, which the installer runs, creates every folder the containers mount and stops when a folder the
+containers write into (the workspace itself, `inputs/`, or a folder in `artifacts/` or `.media-mcp/`) belongs to
+another user. It names those folders and prints the command for each, for example:
+
+```bash
+sudo chown -R 1000:1000 '/home/you/applications.media.ai.framework/mcp-servers/media-processing/.workspace/artifacts'
+```
+
+Run them, then run `./installation.sh` again. Files another user owns are fine where they are only read, such as an
+input video copied in with `sudo cp`. media-processing also refuses to start on such a folder, naming it in
+`docker logs mcp-servers-media-processing-1`.
+
+Under rootless Docker, files that daemon's containers made (owned by a subuid) can also be given back without `sudo`,
+through the daemon's own root, which is your user there; for example, with the media-processing image:
+
+```bash
+docker run --rm --user 0:0 -v '<the folder>':/w --entrypoint chown media-processing-mcp:compose -R 0:0 /w
+```
+
+up.sh checks on every run that the containers' user (`MEDIA_CONTAINER_UID` and `MEDIA_CONTAINER_GID` in
+`mcp-servers/.env`) suits the daemon's mode, corrects it after a switch between rootful and rootless Docker, and keeps
+the demo UI's `ui/demo/.env` in step. Where the mode cannot be detected, such as Docker-in-Docker, add
+`RUN_AS=uid:gid` (for example `RUN_AS=0:0`) to `mcp-servers/.env`; set in the shell instead, it lasts until up.sh
+runs without it.
+
 [← Back to Getting Started](getting-started.md#40-troubleshooting-and-known-limitations)

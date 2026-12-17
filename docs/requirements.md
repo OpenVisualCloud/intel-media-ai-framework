@@ -42,8 +42,10 @@ objective and the known limitations of this release; this document does not repe
 ## 2. Test index
 
 Every test module of the MCP servers, the end-to-end scenarios, Florence-2 and the installer, with the requirements
-it verifies. The self-tests of the test harness are not listed, except the Compose policy's, which proves the rules
-the trivy hook applies to every Compose file. Run commands for each suite are in the [test plan](test_plan.md).
+it verifies. The self-tests of the test harness are not listed, except those that check the product: the Compose
+policy's, which proves the rules the trivy hook applies to every Compose file, and those of `mcp-servers/up.sh` and
+its host preparation (`mcp-servers/lib/host_setup.py`). Run commands for each suite are in the
+[test plan](test_plan.md).
 
 ### media-processing
 
@@ -340,6 +342,12 @@ the trivy hook applies to every Compose file. Run commands for each suite are in
 | `test_model_profiles` | F1, F4, F5, SO2, SO5, SO7 |
 | `test_stack` | F1, F6, SO4 |
 
+### Workspace ownership: `tests/scenarios/ownership/`
+
+| Module | Verifies |
+|---|---|
+| `test_workspace_ownership` | F2, F6, SO7 |
+
 ### Florence-2: `plugins/florence2/tests/`
 
 | Module | Verifies |
@@ -355,11 +363,14 @@ the trivy hook applies to every Compose file. Run commands for each suite are in
 | `test-engine-cpus.sh` | F6 |
 | `test-installer-options.sh` | F6 |
 
-### Compose policy: `tests/selftests/`
+### Compose policy and up.sh: `tests/selftests/`
 
 | Module | Verifies |
 |---|---|
 | `test_compose_policy` | SO3, SO4, SO6 |
+| `test_host_setup` | F6 |
+| `test_up_sh` | F6 |
+| `test_workspace_setup` | F6 |
 
 ## 3. Keeping this document current
 

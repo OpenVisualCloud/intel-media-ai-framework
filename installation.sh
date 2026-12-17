@@ -1552,8 +1552,6 @@ if not key:   # Langflow shows a key's value only when it is created
 print(flow, key)
 PY
   ) || die "Langflow: cannot find the default flow or create the demo API key"
-  ws=$(envval MEDIA_WORKSPACE_HOST_PATH); ws=${ws:-./media-processing/.workspace}
-  [[ $ws == /* ]] || ws=$MCP/${ws#./}
   tenant=$(envval MEDIA_MCP_TENANT_ID)
   DEMO_KEY=$(litellm_key imf-demo-ui '["/v1/model/info"]' 0 1 2 3 4)   # the Models panel only lists them
   for kv in "LANGFLOW_FLOW_ID=${ids% *}" "LANGFLOW_API_KEY=${ids#* }" "LITELLM_API_KEY=$DEMO_KEY" \
@@ -1562,8 +1560,11 @@ PY
     if grep -q "^$k=" "$DEMO/.env"; then sed -i "s|^$k=.*|$kv|" "$DEMO/.env"; else echo "$kv" >>"$DEMO/.env"; fi
   done
   ui_password "$DEMO/.env" IMF_DEMO_PASSWORD >/dev/null
-  (cd "$DEMO" && MEDIA_WORKSPACE_HOST_PATH=$ws MEDIA_CONTAINER_UID=$(envval MEDIA_CONTAINER_UID) \
-    MEDIA_CONTAINER_GID=$(envval MEDIA_CONTAINER_GID) docker compose up -d --build --quiet-pull)
+  # The workspace media-processing mounts (as Compose resolves it) and the user the containers run as, kept in the
+  # demo's .env, so it mounts the same folder as the same user, also when started by hand later.
+  ws=$(cd "$MCP" && python3 -I lib/host_setup.py --tag "Intel Media AI Framework" prepare-workspace \
+    --demo-env "$DEMO/.env") || die "the media workspace is not ready for the demo UI (the reason is above)."
+  (cd "$DEMO" && docker compose up -d --build --quiet-pull)
   wait_http http://127.0.0.1:5173/login
   ok "demo UI: flow ${ids% *}, workspace $ws"
 else

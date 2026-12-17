@@ -149,5 +149,6 @@ Commands run from the repository root; Python suites require their locked develo
 | Installer options (yq required) | ✓ | `PATH="$PWD/.tools/bin:$PATH" bash plugins/tests/test-installer-options.sh` |
 | Installer CPU allocation | ✓ | `bash plugins/tests/test-engine-cpus.sh` |
 | Florence2 metrics and worker pool | ✓ | `python3 -I -m unittest discover -s plugins/florence2/tests -t plugins/florence2` |
+| Workspace ownership (Docker, media-processing image; once per daemon mode) | - | `cd tests && uv run pytest scenarios/ownership`, then again with `DOCKER_HOST` naming the other daemon |
 | Smoke (installed stack) | - | `cd tests && uv run pytest scenarios/e2e -m smoke` |
 | Benchmarks (installed stack) | - | `cd tests && uv sync --extra bench && uv run pytest scenarios/bench -q` |

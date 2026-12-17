@@ -16,6 +16,7 @@ decision directly.
 """
 
 import os
+import pwd
 import subprocess  # nosec B404 - runs docker info with a fixed argv list, no shell
 import sys
 
@@ -101,8 +102,22 @@ def container_identity() -> str:
         rootless=None if override else daemon_is_rootless(),
         override=override,
         uid=os.getuid(),
-        gid=os.getgid(),
+        gid=login_gid(),
     )
+
+
+def login_gid() -> int:
+    """The invoking user's login group, rather than the process's current one.
+
+    The current group is whatever the shell switched to: the installer re-runs itself under `sg docker`, which makes
+    it the docker group, while a later login shell has the login group. Files the containers write would then be
+    recorded under a different group on every other run, for no reason the operator chose. A user with no passwd
+    entry (a container's arbitrary uid) keeps the current group.
+    """
+    try:
+        return pwd.getpwuid(os.getuid()).pw_gid
+    except KeyError:
+        return os.getgid()
 
 
 def main() -> int:

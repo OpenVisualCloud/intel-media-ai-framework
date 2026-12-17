@@ -66,7 +66,11 @@ def service_text() -> str:
 
 def mounts() -> list[str]:
     """Container paths the service mounts: its volumes' targets and its tmpfs paths."""
-    targets = [resolved(entry).split(":")[1] for entry in service()["volumes"]]
+    # A volume in long syntax (a mapping, with `target`) or short (`source:target[:mode]`).
+    targets = [
+        resolved(entry["target"]) if isinstance(entry, dict) else resolved(entry).split(":")[1]
+        for entry in service()["volumes"]
+    ]
     targets += [resolved(entry).split(":")[0] for entry in service()["tmpfs"]]
     assert targets, "the service mounts nothing; these checks have stopped meaning anything"
     return targets

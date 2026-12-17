@@ -35,13 +35,22 @@ services:
       LITELLM_URL: http://agentic-litellm:4000
       PGHOST: agentic-postgres
       SEARCH_MCP_URL: http://video-curation-search:8000/mcp
-    # The workspace is media-processing's: the demo reads it, and writes only inputs/ (uploads).
+    # The workspace is media-processing's: the demo reads it, and writes only inputs/ (uploads). create_host_path:
+    # false on both, and mcp-servers/up.sh creates them first (mcp-servers/lib/host_setup.py).
     volumes:
-      # The media-processing workspace: input video and extracted frames.
-      - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}:/workspace:ro
-      # Writable inputs/ only: the UI's video upload saves there.
-      - ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/inputs:/workspace/inputs
-    # The workspace owner's uid (mcp-servers/.env, from up.sh), so the writable mounts above accept writes without caps.
+      - type: bind
+        source: ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}
+        target: /workspace
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MEDIA_WORKSPACE_HOST_PATH:-../../mcp-servers/media-processing/.workspace}/inputs
+        target: /workspace/inputs
+        bind:
+          create_host_path: false
+    # The workspace owner's uid, which installation.sh and mcp-servers/up.sh keep in .env, so the writable mount
+    # above accepts writes without caps.
     user: "${MEDIA_CONTAINER_UID:-1000}:${MEDIA_CONTAINER_GID:-1000}"
     tmpfs:
       - /tmp:size=64m,noexec,nosuid,nodev

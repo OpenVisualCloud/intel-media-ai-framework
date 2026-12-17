@@ -20,6 +20,13 @@
       "extraPaths": ["../../mcp-servers/fuzzing", "../../.tools/envs/media-curation/lib/python3.12/site-packages"]
     },
     {
+      // up.sh's host preparation (lib/host_setup.py) imports media-processing's acquisition package, which it puts
+      // on sys.path itself. It runs on the host's own python3, so it is checked against the oldest one supported.
+      "root": "../../mcp-servers/lib",
+      "pythonVersion": "3.10",
+      "extraPaths": ["../../mcp-servers/media-processing"]
+    },
+    {
       // Mirrors pytest's pythonpath = [".", "../fuzzing"]: acquisition/, publication/, scripts/ and examples/
       // import from the project root, and tests/fuzz from the shared fuzz runner.
       "root": "../../mcp-servers/media-processing",

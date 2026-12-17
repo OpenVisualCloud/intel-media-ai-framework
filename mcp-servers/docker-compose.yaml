@@ -216,9 +216,19 @@ services:
     tmpfs:
       - /tmp:size=256m,noexec,nosuid,nodev
       - /var/lib/media-mcp/source-staging:size=2304m,mode=0700,uid=${MEDIA_CONTAINER_UID:-1000},gid=${MEDIA_CONTAINER_GID:-1000},noexec,nosuid,nodev
+    # create_host_path: false, and up.sh creates both folders first: see lib/host_setup.py.
     volumes:
-      - ${MEDIA_WORKSPACE_HOST_PATH:-./media-processing/.workspace}:/workspace:rw
-      - ${MEDIA_MODEL_CACHE_HOST_PATH:-./media-processing/.models}:/models:ro
+      - type: bind
+        source: ${MEDIA_WORKSPACE_HOST_PATH:-./media-processing/.workspace}
+        target: /workspace
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MEDIA_MODEL_CACHE_HOST_PATH:-./media-processing/.models}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:${MEDIA_PROCESSING_PORT:-8765}:8765"
     healthcheck:

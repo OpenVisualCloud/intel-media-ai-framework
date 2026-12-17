@@ -25,6 +25,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import pwd
 import re
 import stat
 import subprocess
@@ -1601,7 +1602,17 @@ def test_the_identity_reader_prefers_an_override_over_asking_the_daemon(
     monkeypatch.delenv("RUN_AS")
     monkeypatch.setattr(identity, "daemon_is_rootless", lambda: False)
 
-    assert identity.container_identity() == f"{os.getuid()}:{os.getgid()}"
+    assert identity.container_identity() == f"{os.getuid()}:{pwd.getpwuid(os.getuid()).pw_gid}"
+
+
+def test_the_rootful_gid_is_the_login_group_not_the_shell_s_current_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installer re-runs itself under `sg docker`, making the docker group current; a later login shell's is the
+    login group. Taking the current one would change the containers' group from run to run."""
+    monkeypatch.delenv("RUN_AS", raising=False)
+    monkeypatch.setattr(identity, "daemon_is_rootless", lambda: False)
+    monkeypatch.setattr(identity.os, "getgid", lambda: 988)
+
+    assert identity.container_identity() == f"{os.getuid()}:{pwd.getpwuid(os.getuid()).pw_gid}"
 
 
 def test_the_command_line_front_prints_the_identity_and_fails_loudly(

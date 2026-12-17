@@ -26,8 +26,13 @@ Langflow, LiteLLM and Postgres by container name, and is published on
 `127.0.0.1` only. Sign in as `admin` with `IMF_DEMO_PASSWORD` from `.env`. Reach
 it over an SSH tunnel, e.g. `ssh -L 5173:127.0.0.1:5173 <host>`. It mounts the
 media-processing workspace read-only at `/workspace`, except `inputs/` (video
-uploads), which is writable (`MEDIA_WORKSPACE_HOST_PATH`, default
-`../../mcp-servers/media-processing/.workspace`).
+uploads), which is writable. The workspace's location and the user the container
+runs as come from `.env` (`MEDIA_WORKSPACE_HOST_PATH`, `MEDIA_CONTAINER_UID`,
+`MEDIA_CONTAINER_GID`), which `installation.sh` and `mcp-servers/up.sh` keep in
+step with the MCP servers. The folders have to exist first: `mcp-servers/up.sh`
+creates them as your user, and without them `docker compose up` stops with
+"bind source path does not exist" rather than letting Docker create them owned
+by root.
 Replacing a video asks first, then also runs Reset All (index, chat); with no video yet, it just uploads.
 
 For development (Node 20.19+ or 22.12+):
