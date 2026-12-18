@@ -247,6 +247,25 @@ def test_a_small_samples_slow_end_never_exceeds_what_was_measured() -> None:
     assert known.seconds_for(10) <= 20.0
 
 
+def test_a_sliver_of_a_call_does_not_make_every_unit_look_expensive() -> None:
+    """A 0.000875 s-of-audio tail that took 0.39 s is overhead; it must not price 30 s of audio at hours."""
+    calls = [
+        Observation(10, 17.65),
+        Observation(2, 0.413),
+        Observation(2, 0.413),
+        Observation(30, 3.38),
+        Observation(30, 0.604),
+        Observation(30, 0.658),
+        Observation(0.000875, 0.391),
+    ]
+
+    known = estimate(calls)
+
+    assert known is not None
+    # Between the measured 30-unit calls and the slow first call, as before the sliver was recorded.
+    assert 3.38 <= known.seconds_for(30) <= 60.0
+
+
 def test_non_finite_numbers_in_the_speed_file_are_ignored(tmp_path) -> None:
     path = tmp_path / "inference-speed.json"
     path.write_text('{"calls": {"key": [[1, Infinity, true], [1, 2.0, true]]}}', encoding="utf-8")

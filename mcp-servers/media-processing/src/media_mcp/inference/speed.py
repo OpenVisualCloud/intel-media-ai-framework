@@ -35,6 +35,10 @@ WINDOW = 64
 #: than the one that failed, and not so large that one slow call makes every later deadline enormous.
 TIMED_OUT_INFLATION = 1.5
 
+#: A call with fewer units than this fraction of the largest call is a sliver: all overhead, no information
+#: about the cost per unit.
+SLIVER = 0.01
+
 
 @dataclass(frozen=True)
 class Observation:
@@ -66,10 +70,11 @@ class Estimate:
 def estimate(observations: Iterable[Observation]) -> Estimate | None:
     """Fit `overhead + units * cost` to recent calls and move it to their slow end, or None with no data.
 
-    A least-squares line where the calls differ in size, a plain rate otherwise. The line is then scaled by
-    the 90th percentile of how far each finished call ran past it, so the prediction is what a slow call
-    takes rather than an average one. A call that timed out must then be predicted at least
-    `TIMED_OUT_INFLATION` times as long as it ran, which raises the estimate when the margin was too small.
+    A least-squares line where the calls differ in size, a plain rate (total seconds over total units) otherwise
+    or when that line would have a negative slope or overhead. The line is then scaled by the 90th percentile of
+    how far each finished call ran past it (slivers excepted), so the prediction is what a slow call takes
+    rather than an average one. A call that timed out must then be predicted at least `TIMED_OUT_INFLATION`
+    times as long as it ran, which raises the estimate when the margin was too small.
     """
     calls = [o for o in observations if 0 < o.units < math.inf and 0 < o.seconds < math.inf]
     if not calls:
@@ -78,7 +83,12 @@ def estimate(observations: Iterable[Observation]) -> Estimate | None:
     overhead, cost = _line(finished or [Observation(o.units, o.seconds * TIMED_OUT_INFLATION) for o in calls])
     slow = 1.0
     if finished:
-        ratios = sorted(o.seconds / max(overhead + o.units * cost, 1e-9) for o in finished)
+        # A sliver (under 1% of the largest call) is nearly all fixed overhead, so its seconds per unit says
+        # nothing about the cost of a real unit and is left out of the slow end.
+        biggest = max(o.units for o in finished)
+        ratios = sorted(
+            o.seconds / max(overhead + o.units * cost, 1e-9) for o in finished if o.units >= SLIVER * biggest
+        )
         # Inclusive, so a small sample's 90th percentile stays within what was actually measured.
         slow = max(1.0, ratios[-1] if len(ratios) < 4 else quantiles(ratios, n=10, method="inclusive")[-1])
     for timed_out in (o for o in calls if not o.finished):
@@ -93,7 +103,7 @@ def _line(calls: list[Observation]) -> tuple[float, float]:
     """The overhead and per-unit cost of a line through the calls, neither below zero."""
     sizes = {o.units for o in calls}
     if len(sizes) < 2:
-        return 0.0, max(o.seconds / o.units for o in calls)
+        return 0.0, _rate(calls)
     n = len(calls)
     mean_units = sum(o.units for o in calls) / n
     mean_seconds = sum(o.seconds for o in calls) / n
@@ -101,11 +111,20 @@ def _line(calls: list[Observation]) -> tuple[float, float]:
     cost = sum((o.units - mean_units) * (o.seconds - mean_seconds) for o in calls) / spread
     if cost <= 0:
         # Bigger calls were not slower in this window: noise, so charge everything per unit.
-        return 0.0, max(o.seconds / o.units for o in calls)
+        return 0.0, _rate(calls)
     overhead = mean_seconds - cost * mean_units
     if overhead < 0:
-        return 0.0, max(o.seconds / o.units for o in calls)
+        return 0.0, _rate(calls)
     return overhead, cost
+
+
+def _rate(calls: list[Observation]) -> float:
+    """Seconds per unit over all the calls together: total time over total units.
+
+    Not the worst single ratio: a call with almost no units (the tail of a cut file) is nearly all overhead, so
+    its seconds per unit is huge and would be charged to every real unit. The slow end is left to `estimate`.
+    """
+    return sum(o.seconds for o in calls) / sum(o.units for o in calls)
 
 
 @dataclass(frozen=True)
