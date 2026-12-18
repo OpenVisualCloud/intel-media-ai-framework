@@ -12,7 +12,7 @@ from curation.jobs import JobStore, apply_schema
 @pytest.fixture(scope="session")
 def pg_dsn():
     """One disposable PostgreSQL for the session, the image the stack deploys."""
-    with PostgresContainer("pgvector/pgvector:pg16") as container:
+    with PostgresContainer("pgvector/pgvector:1.0.0-pg16") as container:
         yield container.get_connection_url(driver=None)
 
 

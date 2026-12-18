@@ -61,7 +61,7 @@ def test_a_digest_is_dropped_only_beside_a_tag(image: str, compared_as: str) -> 
         ("Model: BAAI/bge-m3\n", "Model: BAAI/bge-m3\nModel: BAAI/bge-m4\n", "lists model BAAI/bge-m4"),
         ("Model: BAAI/bge-m3\n", "", "does not list model BAAI/bge-m3"),
         ("Offered as: microsoft/Florence-2-base", "Offered as: Florence-2-base", "microsoft/Florence-2-base"),
-        ("Commit: aca53c2", "Commit: 0000000", "lists commit 0000000"),
+        ("Commit: 10823d3", "Commit: 0000000", "lists commit 0000000"),
     ],
 )
 def test_each_rule_reports_its_violation(tmp_path: Path, old: str, new: str, reported: str) -> None:

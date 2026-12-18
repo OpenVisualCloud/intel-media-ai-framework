@@ -155,7 +155,7 @@ The Compose stack in `mcp-servers/` runs it as `media-curation` on
 ## Tests
 
 Requires Python 3.12 and `uv` 0.13.4 or later. Integration tests also need Docker, because each run
-starts a disposable `pgvector/pgvector:pg16` container.
+starts a disposable `pgvector/pgvector:1.0.0-pg16` container.
 
 ```bash
 uv sync --locked --group fuzz        # the fuzz group adds Atheris for tests/fuzz

@@ -30,7 +30,7 @@ if [[ ! -d $src/.git ]]; then
 fi
 TK=$scratch/tk
 mkdir -p "$TK"
-git -C "$src" archive "$TK_REF" docker core/helm-charts/vllm/files | tar -x -C "$TK"
+git -C "$src" archive "$TK_REF" docker | tar -x -C "$TK"
 git -C "$TK" init -q
 git -C "$TK" add -A
 git -C "$TK" -c user.name=test -c user.email=test@localhost -c commit.gpgsign=false commit -qm toolkit
@@ -737,6 +737,70 @@ expect "port_bindable: a listener on 127.0.0.1 takes the port" "taken" port_real
 if python3 -c 'import socket; socket.socket(socket.AF_INET6).bind(("::1", 0))' 2>/dev/null; then
   expect "port_bindable: a listener on [::1] only leaves 127.0.0.1 free" "bindable" port_real ::1
 fi
+
+# Step 3: an install from an earlier pin moves its toolkit checkout forward to TK_REF. The upstream has an old and a
+# new pin (tagged, as a release is); the install's clone was made at the old one, so it fetches the new one first.
+pin_git=(-c user.name=test -c user.email=test@localhost -c commit.gpgsign=false)
+pin_up=$scratch/pin-upstream pin_tk=$scratch/pin-tk
+old_pin_checkout() {
+  rm -rf "$pin_up" "$pin_tk" && mkdir -p "$pin_up/docker" && git -C "$pin_up" init -q
+  echo upstream-old >"$pin_up/docker/config.cfg" && echo old >"$pin_up/docker/deploy.sh"
+  git -C "$pin_up" add -A && git -C "$pin_up" "${pin_git[@]}" commit -qm old
+  git clone -q "$pin_up" "$pin_tk"
+  echo upstream-new >"$pin_up/docker/config.cfg" && echo new >"$pin_up/docker/deploy.sh"
+  git -C "$pin_up" "${pin_git[@]}" commit -qam new && git -C "$pin_up" tag v-new
+  pin_new=$(git -C "$pin_up" rev-parse --short HEAD)
+  echo patched-old >"$pin_tk/docker/deploy.sh" && echo secret >"$pin_tk/docker/vault.yml"
+}
+pin_move() { (TK=$pin_tk TK_REF=$pin_new TK_URL=$pin_up; toolkit_to_ref >/dev/null); }
+pin_state() {
+  [[ $(git -C "$pin_tk" rev-parse --short HEAD) == "$pin_new" ]] && echo "at TK_REF" || echo "at $(git -C "$pin_tk" rev-parse --short HEAD)"
+  stat -c '%a' "$pin_tk/docker/config.cfg"
+  cat "$pin_tk/docker/config.cfg" "$pin_tk/docker/deploy.sh" "$pin_tk/docker/vault.yml"
+}
+answers_kept() {
+  old_pin_checkout
+  echo saved-answers >"$pin_tk/docker/config.cfg" && chmod 600 "$pin_tk/docker/config.cfg"
+  pin_move && pin_move   # a second call has nothing to do
+  pin_state
+}
+expect "toolkit_to_ref: fetched, at TK_REF; saved answers kept owner-only, vault.yml kept, the old patch dropped" "at TK_REF
+600
+saved-answers
+new
+secret" answers_kept
+template_replaced() {
+  old_pin_checkout   # config.cfg as the old pin has it: an earlier run stopped before step 4 wrote it
+  pin_move && pin_state
+}
+expect "toolkit_to_ref: a config.cfg step 4 never wrote is the new pin's template, not the old one's" "at TK_REF
+$(stat -c '%a' "$pin_up/docker/config.cfg")
+upstream-new
+new
+secret" template_replaced
+interrupted() {
+  old_pin_checkout
+  git -C "$pin_tk" fetch -q --tags "$pin_up" && git -C "$pin_tk" checkout -q -f "$pin_new"
+  echo saved-answers >"$(TK=$pin_tk; tk_cfg_keep)"   # a run that stopped after the checkout
+  pin_move && pin_state
+  [[ -e $(TK=$pin_tk; tk_cfg_keep) ]] && echo "copy left" || echo "no copy left"
+}
+expect "toolkit_to_ref: the answers an interrupted move set aside are put back" "at TK_REF
+$(stat -c '%a' "$pin_up/docker/config.cfg")
+saved-answers
+new
+secret
+no copy left" interrupted
+by_hand() {
+  local here_now
+  old_pin_checkout
+  git -C "$pin_tk" "${pin_git[@]}" commit -qam local && here_now=$(git -C "$pin_tk" rev-parse --short HEAD)
+  pin_move 2>&1 | sed -n 1p | sed "s|$scratch/||g; s|$here_now|LOCAL|; s|$pin_new|NEW|"
+  pin_state | sed -n 1p | sed "s|$here_now|LOCAL|"
+}
+expect "toolkit_to_ref: a checkout changed by hand is refused and left as it is" \
+  "[Intel Media AI Framework] ✘ The toolkit checkout pin-tk is at LOCAL, which is not an earlier pin of NEW: it was changed by hand.
+at LOCAL" by_hand
 
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))

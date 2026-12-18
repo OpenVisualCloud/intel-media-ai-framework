@@ -49,22 +49,22 @@ Software. Images and versions are the ones the installer pins. Each image also c
 packages under their own licenses.
 
 Intel(R) Enterprise Agent Toolkit
-Commit: aca53c2
+Commit: 10823d3 (v2.0.1)
 License: Apache-2.0
 Source: https://github.com/intel/enterprise-agent-toolkit
 
 LiteLLM
-Image: docker.litellm.ai/berriai/litellm-non_root:v1.83.14-stable.patch.2
+Image: ghcr.io/berriai/litellm-non_root:v1.105.7
 License: MIT; files under its enterprise/ directory are under the LiteLLM Enterprise license
 Source: https://github.com/BerriAI/litellm
 
 vLLM (CPU)
-Image: vllm/vllm-openai-cpu:v0.28.0
+Image: vllm/vllm-openai-cpu:v0.35.0
 License: Apache-2.0
 Source: https://github.com/vllm-project/vllm
 
 PostgreSQL with pgvector
-Image: pgvector/pgvector:pg16
+Image: pgvector/pgvector:1.0.0-pg16
 License: PostgreSQL License (PostgreSQL and pgvector)
 Source: https://www.postgresql.org, https://github.com/pgvector/pgvector
 

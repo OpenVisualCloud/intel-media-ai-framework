@@ -6,8 +6,9 @@
 A Dockerfile must be in its build list, and an image a Compose file runs without building it, one the toolkit patch
 brings in, or the benchmark's relay, must be in its pull or skip list; a pulled image no file names any more is
 stale. The toolkit's own images, which the patch leaves alone, appear in no file of this repository, so the skip
-list cannot be checked against them. pgvector is one of those, so every file here that names it must name the
-toolkit's tag. The sources are read as text, so no Docker is needed.
+list cannot be checked against them. Every file here that names pgvector must name the tag the installed stack runs:
+the one the patch gives the toolkit's Postgres, else the toolkit's own. The sources are read as text, so no Docker is
+needed.
 """
 
 from __future__ import annotations
@@ -28,8 +29,9 @@ DOCKERFILE = re.compile(r"(^|/)(Dockerfile|Containerfile)[^/]*$")
 COMPOSE = re.compile(r"(^|/)(docker-)?compose[^/]*\.ya?ml$")
 #: An image a patch line adds: a Compose `image:` or the vLLM image the toolkit's generator writes.
 PATCH_IMAGE = re.compile(r"^\+\s*(?:image:\s*|VLLM_IMAGE=)\"?([^\s\"$]+)\"?\s*$", re.MULTILINE)
-#: The toolkit's Postgres image, which this repository follows rather than chooses.
+#: The Postgres image: a tag anywhere, and the toolkit's `image:` line as the patch shows it (+ set, or context kept).
 PGVECTOR = re.compile(r"pgvector/pgvector:([\w.-]+)")
+PGVECTOR_IMAGE = re.compile(r"^([+ ])\s*image:\s*pgvector/pgvector:([\w.-]+)\s*$", re.MULTILINE)
 
 
 class ComposeLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors  # PyYAML's own hierarchy
@@ -115,16 +117,14 @@ def test_pull_and_skip_lists_are_disjoint_and_explained() -> None:
     assert all(entry.get("reason") for entry in catalog()["skip"]), "a skipped image gives no reason"
 
 
-def test_pgvector_follows_the_toolkit() -> None:
-    patch_lines = PATCH.read_text(encoding="utf-8").splitlines()
-    changed = [line for line in patch_lines if line[:1] in "+-" and PGVECTOR.search(line)]
-    assert not changed, f"the toolkit patch must not change the toolkit's pgvector image: {changed}"
-    toolkit = {m.group(1) for line in patch_lines if line[:1] == " " for m in PGVECTOR.finditer(line)}
-    assert len(toolkit) == 1, f"the patch's context shows no single toolkit pgvector tag: {toolkit}"
+def test_pgvector_follows_the_stack() -> None:
+    images = PGVECTOR_IMAGE.findall(PATCH.read_text(encoding="utf-8"))
+    stack = {tag for sign, tag in images if sign == "+"} or {tag for _sign, tag in images}
+    assert len(stack) == 1, f"the patch shows no single pgvector tag for the toolkit's Postgres: {images}"
     others = {
         path: tags
         for path in tracked(re.compile(r"\.(ya?ml|py|sh|md|json|toml)$|(^|/)Dockerfile[^/]*$"))
         if (path_obj := REPO_ROOT / path) != PATCH
-        and (tags := set(PGVECTOR.findall(path_obj.read_text(encoding="utf-8", errors="replace"))) - toolkit)
+        and (tags := set(PGVECTOR.findall(path_obj.read_text(encoding="utf-8", errors="replace"))) - stack)
     }
-    assert not others, f"these name another pgvector tag than the toolkit's {toolkit}: {others}"
+    assert not others, f"these name another pgvector tag than the stack's {stack}: {others}"

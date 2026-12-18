@@ -15,7 +15,7 @@ from search import db
 def pg_container():
     """One disposable database for the session, with the schema applied once through the same apply
     script every deployment runs. Committed, so connections from a pool see it too."""
-    with PostgresContainer("pgvector/pgvector:pg16") as container:
+    with PostgresContainer("pgvector/pgvector:1.0.0-pg16") as container:
         schema_apply.install(container)
         exit_code, output = schema_apply.apply(container, container.dbname)
         assert exit_code == 0, output

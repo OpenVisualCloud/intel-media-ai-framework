@@ -20,10 +20,10 @@ where applicable; the installed configuration depends on the options selected du
 | **uv** | 0.13.13 | Python environment and model preparation | Installer baseline; newer versions accepted |
 | **yq** | v4.44.1 | YAML configuration | Installer fallback; existing v4 accepted |
 | **Python (host)** | 3.12.3 | Setup and model preparation | Verified on reference host |
-| **Intel® Agent Toolkit** | aca53c2 | Model-serving stack | With `plugins/enterprise-agentic-toolkit.patch` |
-| **LiteLLM** | v1.83.14-stable.patch.2 | Model gateway | Image tag (`litellm-non_root`) |
-| **vLLM (CPU)** | v0.28.0 | Local model serving | Image tag |
-| **PostgreSQL + pgvector** | pgvector/pgvector:pg16 | Gateway, search and curation databases | Patch and extension versions not pinned |
+| **Intel® Agent Toolkit** | v2.0.1 (10823d3) | Model-serving stack | With `plugins/enterprise-agentic-toolkit.patch` |
+| **LiteLLM** | v1.105.7 | Model gateway | Image tag (`litellm-non_root`) |
+| **vLLM (CPU)** | v0.35.0 | Local model serving | Image tag |
+| **PostgreSQL + pgvector** | pgvector 1.0.0, PostgreSQL 16 | Gateway, search and curation databases | Image tag `pgvector/pgvector:1.0.0-pg16`; PostgreSQL patch version not pinned |
 | **Redis Stack** | 7.4.0-v8 | LiteLLM cache | Required by current deployment |
 | **Python (Florence-2)** | 3.11 | Florence model service | Image `python:3.11-slim`, pinned by digest |
 | **Python (MCP projects)** | >=3.12,<3.13 | MCP service environments | Project compatibility requirement |

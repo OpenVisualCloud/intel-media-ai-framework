@@ -34,7 +34,7 @@ services:
   # and exits. A differing checksum fails it, and the server below does not start. It uses only the psql
   # client of the image agentic-postgres runs, so the stack pulls no other image for it.
   video-curation-search-schema:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:1.0.0-pg16
     user: "999:999"  # the image's own postgres user
     <<: *hardening
     mem_limit: 512m

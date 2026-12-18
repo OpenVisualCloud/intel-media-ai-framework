@@ -47,32 +47,26 @@ pull:
     used_by: ui/langflow/compose.yaml
   - image: dpage/pgadmin4:9.20.0
     used_by: ui/pgadmin/compose.yaml
-  - image: docker.litellm.ai/berriai/litellm-non_root:v1.83.14-stable.patch.2
+  - image: pgvector/pgvector:1.0.0-pg16
     used_by: >-
-      plugins/enterprise-agentic-toolkit.patch, in place of the toolkit's root image: the toolkit's release, our variant.
-      Its version follows the toolkit's pin, and no toolkit release scans the non-root variant
+      plugins/enterprise-agentic-toolkit.patch, in place of the toolkit's 0.8.7-pg16 (the Postgres that holds the search
+      index in an installed stack), and the MCP servers' standalone database and integration tests
+      (test_scan_images.py keeps them equal)
+  - image: vllm/vllm-openai-cpu:v0.35.0
+    used_by: plugins/enterprise-agentic-toolkit.patch, in place of the toolkit's v0.28.0 (the model servers)
   - image: alpine/socat:1.8.1.3
     used_by: tests/src/maif_bench/contracts.yaml (the benchmark's relay; not part of the installed stack)
 
 skip:
-  - image: pgvector/pgvector:pg16
-    reason: >-
-      The toolkit's own image (its Postgres, which holds the search index in an installed stack), at the tag its
-      releases ship; the toolkit's release scans cover it. This repository runs the same tag, for the schema job's
-      psql, the MCP servers' standalone database and the integration tests (test_scan_images.py keeps it equal).
-  - image: vllm/vllm-openai-cpu:v0.28.0
-    reason: >-
-      The toolkit's own image, at the tag its release-1.1.0 and release-2.0.0 ship; the toolkit's release scans
-      cover it. The patch raises the pinned commit's v0.24.0 to it.
+  - image: ghcr.io/berriai/litellm-non_root:v1.105.7
+    reason: The toolkit's own image at v2.0.1, unchanged by the patch; the toolkit's release scans cover it.
   - image: redis/redis-stack-server:7.4.0-v8
     reason: The toolkit's own image, unchanged by the patch; the toolkit's release scans cover it.
-  - image: flowiseai/flowise:3.1.2
-    reason: The toolkit's flowise profile, which installation.sh never turns on.
-  - image: langfuse/langfuse:3.106.1
+  - image: langfuse/langfuse:4.90.0
     reason: The toolkit's observability profile, which installation.sh turns off.
-  - image: langfuse/langfuse-worker:3.106.1
+  - image: langfuse/langfuse-worker:4.90.0
     reason: The toolkit's observability profile, which installation.sh turns off.
-  - image: bitnamilegacy/clickhouse:25.2.1
+  - image: clickhouse/clickhouse-server:26.3.76.2
     reason: The toolkit's observability profile, which installation.sh turns off.
-  - image: bitnamilegacy/minio:2024.12.18
+  - image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
     reason: The toolkit's observability profile, which installation.sh turns off.

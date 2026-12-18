@@ -44,8 +44,8 @@ testing only: do not deploy it in production or with production data. For threat
   chmod 700 <checkout-directory>
   ```
 
-- Treat the warning `toolkit is not at aca53c2` as a failure. Remove `enterprise-agent-toolkit/` and re-run
-  `installation.sh`, or investigate before proceeding.
+- `installation.sh` moves an earlier install's toolkit checkout forward to the pinned commit (`10823d3`) itself. It
+  stops when the checkout is at any other commit, which means it was changed by hand: investigate before proceeding.
 - Pre-install Docker from approved OS packages, and pre-install `yq` and `uv` in `~/.local/bin` if organizational
   policy prohibits installer downloads.
 - Avoid embedding credentials in proxy URLs; if unavoidable, purge installation logs after deployment.
@@ -320,7 +320,7 @@ Verify the following settings after every `installation.sh` re-run:
 ### Installation
 
 - [ ] Checkout directory mode `0700`, outside shared folders.
-- [ ] Enterprise Agent Toolkit verified at expected revision (`aca53c2`).
+- [ ] Enterprise Agent Toolkit verified at expected revision (`10823d3`, v2.0.1).
 
 ### Network
 

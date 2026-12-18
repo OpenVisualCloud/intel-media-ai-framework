@@ -148,8 +148,8 @@ updates:
       prefix: build(deps)
 
   # External images in the Compose files (image:). Not ui/langflow, updated separately, and not the toolkit's
-  # images, which plugins/enterprise-agentic-toolkit.patch sets. pgvector follows the toolkit's tag
-  # (tests/selftests/test_scan_images.py), so it moves only with the toolkit pin.
+  # images, which plugins/enterprise-agentic-toolkit.patch sets. pgvector follows the tag the patch gives the toolkit
+  # (tests/selftests/test_scan_images.py), so it moves only with the patch.
   - package-ecosystem: docker-compose
     directories:
       - /mcp-servers

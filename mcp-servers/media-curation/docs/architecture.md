@@ -400,7 +400,7 @@ a job. Change a bound there, and `limits.py` changes with it, in the same change
 |---|---|
 | `tests/unit` | The plan model, bundle building, retry and key behavior, and the pipeline against a fake media server, including every end-of-video case |
 | `tests/contract` | The tool surface, and the restated bounds against both servers |
-| `tests/integration` | The job store, schema baseline, worker, lease loss and resume, cancellation, and the tools, against a disposable `pgvector/pgvector:pg16` container |
+| `tests/integration` | The job store, schema baseline, worker, lease loss and resume, cancellation, and the tools, against a disposable `pgvector/pgvector:1.0.0-pg16` container |
 | `tests/fuzz` | Coverage-guided Atheris harnesses for plan limits and tool arguments (replaying committed seeds in ordinary runs) |
 
 `tests/fakes.py` validates every request with media-processing's own request models, answers with

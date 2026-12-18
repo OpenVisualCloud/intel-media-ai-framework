@@ -11,7 +11,7 @@ unset COMPOSE_PROJECT_NAME
 
 # --- Pins and placeholders ---------------------------------------------------
 TK_URL=https://github.com/intel/enterprise-agent-toolkit.git
-TK_REF=aca53c2
+TK_REF=10823d3   # v2.0.1
 # One or more models per category (5 to 10 in all); the first option (throughput-oriented) is the default, and the
 # first picked in a category is the one the MCP servers use by default (a caller may choose another ASR or VLM pick).
 # The model servers publish no port: they are reached through LiteLLM.
@@ -607,6 +607,33 @@ pg_check_passwords() {
   ok "agentic-postgres accepts the vault.yml passwords"
 }
 
+# Where toolkit_to_ref keeps the saved answers while it moves the checkout; --purge deletes a copy an interrupted
+# move left behind.
+tk_cfg_keep() { git -C "$TK" rev-parse --path-format=absolute --git-path imf-config.cfg; }
+# Step 3, for an install from an earlier pin: move its toolkit checkout forward to $TK_REF. The tracked files it changed
+# are the patch's (step 4 applies it again), the generated LiteLLM config and config.cfg. config.cfg is kept when step 4
+# wrote it (the saved answers); one it never wrote is the earlier pin's template and is replaced by $TK_REF's. The
+# secrets (vault.yml, .env) are untracked and stay as they are. A checkout at any other commit was changed by hand: stop.
+toolkit_to_ref() {
+  local keep head
+  keep=$(tk_cfg_keep)
+  head=$(git -C "$TK" rev-parse HEAD)
+  if [[ $head != $(git -C "$TK" rev-parse -q --verify "$TK_REF^{commit}" || true) ]]; then
+    git -C "$TK" rev-parse -q --verify "$TK_REF^{commit}" >/dev/null || git -C "$TK" fetch -q --tags "$TK_URL" ||
+      die "Cannot fetch the toolkit's $TK_REF from $TK_URL into $TK (network or proxy?); re-run when it is reachable."
+    git -C "$TK" merge-base --is-ancestor "$head" "$TK_REF" ||
+      die "The toolkit checkout $TK is at ${head:0:7}, which is not an earlier pin of $TK_REF: it was changed by hand.
+  Check it out at $TK_REF yourself (git -C $TK checkout $TK_REF), keeping docker/config.cfg, vault.yml and .env, then re-run."
+    say "Moving the toolkit checkout from ${head:0:7} to $TK_REF; step 4 patches these tracked files again:"
+    git -C "$TK" diff --name-only HEAD | sed 's/^/  /'
+    ! cfg_written || cp -p "$TK/docker/config.cfg" "$keep"
+    git -C "$TK" sparse-checkout set docker
+    git -C "$TK" checkout -q -f "$TK_REF"
+  fi
+  # Also when an earlier run stopped between the checkout and this line.
+  [[ ! -f $keep ]] || mv "$keep" "$TK/docker/config.cfg"
+}
+
 # --- Uninstall -------------------------------------------------------------------
 # By name, so an install from any checkout goes: the container names are fixed, and the volume and network names
 # come from the Compose project names, which do not depend on the checkout.
@@ -628,7 +655,7 @@ uninstall() {
   # The saved answers and secrets: passwords and keys, the Hugging Face token, proxy and no_proxy, the model picks.
   if [[ $purge == yes ]]; then
     for v in "$TK/docker/vault.yml" "$TK/docker/config.cfg" "$TK/docker/.env" "$MCP/.env" "$CP/.env" \
-      "$ROOT/ui/demo/.env" "$ROOT/ui/langflow/.env" "$ROOT/ui/pgadmin/.env"; do
+      "$ROOT/ui/demo/.env" "$ROOT/ui/langflow/.env" "$ROOT/ui/pgadmin/.env" "$(tk_cfg_keep 2>/dev/null || true)"; do
       [[ ! -f $v ]] || settings+=("$v")
     done
   fi
@@ -886,7 +913,7 @@ fi
 
 mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
 # shortcut: fixed list of the hosts the install downloads from; add any new download host here.
-for u in https://huggingface.co https://registry-1.docker.io/v2/ https://github.com https://pypi.org \
+for u in https://huggingface.co https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://github.com https://pypi.org \
   https://files.pythonhosted.org https://registry.npmjs.org https://astral.sh https://storage.openvinotoolkit.org; do
   rc=0; curl -4 -sS -I --proto =https -o /dev/null --max-time 15 "$u" || rc=$?
   # 60: the certificate is not trusted, 77: the CA file is unreadable; no retry or proxy setting fixes either.
@@ -978,8 +1005,10 @@ ok "IMF_DETERMINISTIC=$DETERMINISTIC IMF_CALL_LOG=$CALL_LOG (kept in config.cfg)
 step "3/13 Fetch sources"
 if [[ ! -d $TK/.git ]]; then
   git clone --filter=blob:none --no-checkout "$TK_URL" "$TK"
-  git -C "$TK" sparse-checkout set docker core/helm-charts/vllm/files
+  git -C "$TK" sparse-checkout set docker
   git -C "$TK" checkout -q "$TK_REF"
+else
+  toolkit_to_ref
 fi
 [[ $(git -C "$TK" rev-parse HEAD) == $(git -C "$TK" rev-parse "$TK_REF^{commit}") ]] ||
   warn "toolkit is not at $TK_REF; $(basename "$TK_PATCH") was made for $TK_REF"
@@ -1107,7 +1136,6 @@ hugging_face_token=$HF_TOKEN
 models=$MODELS
 imf_models=$ALL_MODELS
 deploy_docker_fresh=off
-deploy_agenticai_plugin=off
 deploy_observability=off
 http_proxy=$http_proxy
 https_proxy=$https_proxy
