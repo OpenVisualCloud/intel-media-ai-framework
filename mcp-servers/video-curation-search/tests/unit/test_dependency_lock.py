@@ -160,6 +160,7 @@ def test_the_image_installs_only_the_hashed_runtime_export():
     assert "--no-deps" in install
     assert "-r requirements.txt" in install
     assert "pip check" in dockerfile
+    assert "pip uninstall --yes --no-cache-dir pip" in dockerfile
 
 
 #: The repository's one uv pin. pyproject.toml's [tool.uv] required-version is only a floor, so the uv that

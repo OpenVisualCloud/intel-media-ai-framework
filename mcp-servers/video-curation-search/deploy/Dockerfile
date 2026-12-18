@@ -22,7 +22,9 @@ RUN groupadd -r app --gid 1000 && useradd -r -g app --uid 1000 app
 
 WORKDIR /app
 COPY --from=builder /install /usr/local
-RUN pip check
+# Nothing at runtime installs packages: drop pip, which the image scan reports, once it has checked them.
+RUN pip check \
+    && python -m pip uninstall --yes --no-cache-dir pip
 COPY src/ ./src/
 
 ENV PYTHONPATH=/app/src

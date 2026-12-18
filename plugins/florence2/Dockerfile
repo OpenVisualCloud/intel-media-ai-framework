@@ -18,7 +18,9 @@ RUN groupadd -r florence2 --gid=5000 && \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --require-hashes -r requirements.txt
+# Nothing at runtime installs packages: drop pip, which the image scan reports, once it has installed them.
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
+    && python -m pip uninstall --yes --no-cache-dir pip
 
 COPY app.py images.py metrics.py pool.py ./
 
