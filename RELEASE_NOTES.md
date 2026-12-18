@@ -3,7 +3,7 @@
 The notes for each tagged release of the Intel® Media AI Framework, newest first. How releases are made and named is
 in [Branching and releases](docs/branching-and-releases.md).
 
-## Intel® Media AI Framework 1.0 release candidate (pre-release)
+## Intel® Media AI Framework 26.12-prerelease
 
 > [!CAUTION]
 > **This pre-release is intended for evaluation and testing only, not for production use.** It is a pre-production,
@@ -13,7 +13,7 @@ The Intel® Media AI Framework connects media pipelines to agentic AI: it turns 
 [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) tools that any agent can call, backed by local models
 on Intel® Xeon® processors. Your media and your prompts stay on your host.
 
-This release candidate of version 1.0 is tagged on the `maint-1.0` branch. The `main` branch is under active
+This pre-release is tagged `v26.12`, on the `maint-26.12` branch. The `main` branch is under active
 development and is not production quality: evaluate the tagged release.
 
 ### What is in this release

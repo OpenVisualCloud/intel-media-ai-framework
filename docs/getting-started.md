@@ -5,7 +5,7 @@
 
 | Date | Revision | Description |
 | :--- | :--- | :--- |
-| December 2026 | 1.0 | Initial pre-production release, for evaluation and testing only. |
+| December 2026 | 26.12-prerelease | Initial pre-production release, for evaluation and testing only. |
 
 ---
 

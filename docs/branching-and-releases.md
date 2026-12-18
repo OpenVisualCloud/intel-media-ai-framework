@@ -4,8 +4,8 @@ This document says which branch holds what, how releases are named and tagged, a
 it is tagged.
 
 > [!CAUTION]
-> No production release has been made yet. The `1.0` release candidates (`v1.0.0-rcN`) are pre-production releases,
-> for evaluation and testing only, and are not for production use. The `main` branch is under active development and
+> No production release has been made yet. The `26.12-prerelease` release (tag `v26.12`) is a pre-production release,
+> for evaluation and testing only, and is not for production use. The `main` branch is under active development and
 > is not production quality: use a tagged release, and treat anything else as a development snapshot.
 
 ## Branches
@@ -13,7 +13,7 @@ it is tagged.
 | Branch | What it holds | Rules |
 | --- | --- | --- |
 | `main` | The trunk. All development lands here, and the next release grows here. Active development, not production quality. | Changes only through a pull request. See [Protection of `main`](#protection-of-main). |
-| `maint-X.Y` | One release line, for example `maint-1.0`. It is cut from `main` when the line's first release candidate is ready. Every tag of the line is made on it. | Fixes only, no new features. A fix is merged into `main` first, then cherry-picked (`git cherry-pick -x`) into the maintenance branch through a pull request. A fix that only applies to the old line goes straight to its maintenance branch. |
+| `maint-YY.MM` | One release line, for example `maint-26.12`. It is cut from `main` when the line's first release is ready. Every tag of the line is made on it. | Fixes only, no new features. A fix is merged into `main` first, then cherry-picked (`git cherry-pick -x`) into the maintenance branch through a pull request. A fix that only applies to the old line goes straight to its maintenance branch. |
 | `<type>/<short-description>` | One change for one pull request, for example `fix/no-trust-remote-code`. `<type>` is a [Conventional Commits](https://www.conventionalcommits.org/) type: `feat`, `fix`, `docs`, `test`, `ci`, `chore`, and so on. | Deleted after the pull request is merged. |
 | `dependabot/...` | Dependabot's update pull requests ([`.github/dependabot.yml`](../.github/dependabot.yml)). | Reviewed and merged like any other pull request. |
 
@@ -30,37 +30,43 @@ GitHub enforces these rules on `main`, for administrators too:
   with `main`.
 - Force pushes and deleting the branch are blocked.
 
-Each `maint-X.Y` branch has the same rules, with the `CI` check up to date with that branch. Its tags and GitHub
+Each `maint-YY.MM` branch has the same rules, with the `CI` check up to date with that branch. Its tags and GitHub
 Releases are made on it, and the OpenSSF Scorecard Branch-Protection check scores it as it scores `main`.
 
 ## Versions and tags
 
-The framework version follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`. Each MCP server and
-plugin keeps its own package version in its `pyproject.toml`. Those versions are separate from the framework
-version.
+The framework version is the year and month of its release line: `YY.MM`, for example `26.12` for December 2026. A
+fix release on the same line adds a number: `YY.MM.N`. Each MCP server and plugin keeps its own package version in
+its `pyproject.toml`. Those versions are separate from the framework version.
 
-| Tag | Kind | Meaning |
-| --- | --- | --- |
-| `vX.Y.Z-rcN` | Pre-production | Release candidate `N` of `X.Y.Z`, for testing before the production release. |
-| `vX.Y.Z` | Production | Ready for production use. |
+| Tag | Meaning |
+| --- | --- |
+| `vYY.MM` | The first release of the `YY.MM` line, for example `v26.12`. |
+| `vYY.MM.N` | Fix release `N` of the `YY.MM` line, for example `v26.12.1`. |
+
+The tag does not say whether a release is ready for production. Its name does: a pre-production release is called
+`YY.MM-prerelease`, for example `26.12-prerelease`, in its release notes, its tag message and its GitHub Release. A
+production release is called `YY.MM` (or `YY.MM.N`).
+
+Earlier pre-production tags (`v1.0.0-rcN`) were made before this scheme. They stay as they are.
 
 Rules for every tag:
 
-- Make it on the line's `maint-X.Y` branch.
-- Make it annotated (`git tag -a`), with a message such as `Intel Media AI Framework 1.0.0` or
-  `Intel Media AI Framework 1.0, release candidate 2`.
-- Never move or delete a tag once it is pushed. A fix gets the next tag: a new `-rcN`, or the next `PATCH`.
-- Publish a GitHub Release for it (see [Making a release](#making-a-release)). Mark a release candidate with "Set as
-  a pre-release" so GitHub labels it as not ready for production.
+- Make it on the line's `maint-YY.MM` branch.
+- Make it annotated (`git tag -a`), with the release's name as the message, such as
+  `Intel Media AI Framework 26.12-prerelease` or `Intel Media AI Framework 26.12.1`.
+- Never move or delete a tag once it is pushed. A fix gets the next tag: `vYY.MM.N`.
+- Publish a GitHub Release for it (see [Making a release](#making-a-release)). Mark a pre-production release with
+  "Set as a pre-release" so GitHub labels it as not ready for production.
 
 ## Making a release
 
-1. **Cut the branch.** For the first release candidate of a new `X.Y`, create `maint-X.Y` from `main`. For a later
-   candidate or a patch release, cherry-pick the fixes into the existing branch.
+1. **Cut the branch.** For the first release of a new line, create `maint-YY.MM` from `main`. For a fix release,
+   cherry-pick the fixes into the existing branch.
 2. **Write the release notes.** Add the release's section at the top of [`RELEASE_NOTES.md`](../RELEASE_NOTES.md),
-   in a pull request to `main`, then cherry-pick it into `maint-X.Y`. A release candidate's section starts with:
+   in a pull request to `main`, then cherry-pick it into `maint-YY.MM`. A pre-production release's section starts with:
    "This pre-release is intended for evaluation and testing only, not for production use."
-3. **Meet Intel's SDL requirements for the commit you will tag.** A release candidate needs the pre-production
+3. **Meet Intel's SDL requirements for the commit you will tag.** A pre-production release needs the pre-production
    requirements, and a production release needs the production ones. The tasks are closed in the SDL tool, and the
    static analysis and dependency scan evidence must be less than 90 days old. This repository produces the
    evidence with:
@@ -80,9 +86,9 @@ Rules for every tag:
 4. **Tag and push it:**
 
    ```bash
-   git tag -a vX.Y.Z-rcN -m "Intel Media AI Framework X.Y, release candidate N" origin/maint-X.Y
-   git push origin vX.Y.Z-rcN
+   git tag -a vYY.MM -m "Intel Media AI Framework YY.MM-prerelease" origin/maint-YY.MM
+   git push origin vYY.MM
    ```
 
 5. **Publish the GitHub Release** for the tag, with its section of `RELEASE_NOTES.md` as the notes and no attached
-   files. Mark a release candidate as a pre-release.
+   files. Mark a pre-production release as a pre-release.

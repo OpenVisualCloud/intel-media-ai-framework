@@ -1,6 +1,6 @@
 # Requirements and traceability
 
-This document lists what the Media AI Framework 1.0 must do, and which tests show that it does. It is the project's
+This document lists what the Media AI Framework 26.12 must do, and which tests show that it does. It is the project's
 requirement traceability matrix.
 
 The requirements are the features in the [test plan](test_plan.md) and the security objectives in the
