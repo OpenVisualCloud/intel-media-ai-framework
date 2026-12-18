@@ -59,9 +59,13 @@ pull:
 
 skip:
   - image: ghcr.io/berriai/litellm-non_root:v1.105.7
-    reason: The toolkit's own image at v2.0.1, unchanged by the patch; the toolkit's release scans cover it.
+    reason: >-
+      The toolkit's own image at v2.0.1, unchanged by the patch, so no file here names it. The toolkit repository's CI
+      scans its files, not its images: scan it with scan-images.sh --include-skipped for the SDL evidence.
   - image: redis/redis-stack-server:7.4.0-v8
-    reason: The toolkit's own image, unchanged by the patch; the toolkit's release scans cover it.
+    reason: >-
+      The toolkit's own image, unchanged by the patch, so no file here names it. The toolkit repository's CI scans its
+      files, not its images: scan it with scan-images.sh --include-skipped for the SDL evidence.
   - image: langfuse/langfuse:4.90.0
     reason: The toolkit's observability profile, which installation.sh turns off.
   - image: langfuse/langfuse-worker:4.90.0

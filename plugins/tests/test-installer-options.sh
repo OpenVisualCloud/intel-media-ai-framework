@@ -799,8 +799,62 @@ by_hand() {
   pin_state | sed -n 1p | sed "s|$here_now|LOCAL|"
 }
 expect "toolkit_to_ref: a checkout changed by hand is refused and left as it is" \
-  "[Intel Media AI Framework] ✘ The toolkit checkout pin-tk is at LOCAL, which is not an earlier pin of NEW: it was changed by hand.
+  "[Intel Media AI Framework] ✘ The toolkit checkout pin-tk is at LOCAL, which is not an earlier pin of NEW: it was changed by hand,
 at LOCAL" by_hand
+later_pin() {
+  old_pin_checkout
+  git -C "$pin_tk" fetch -q --tags "$pin_up" && git -C "$pin_tk" checkout -q -f "$pin_new"
+  local old; old=$(git -C "$pin_up" rev-parse --short HEAD~1)
+  (TK=$pin_tk TK_REF=$old TK_URL=$pin_up; toolkit_to_ref) 2>&1 | sed -n 1,2p | sed "s|$scratch/||g; s|$pin_new|NEW|; s|$old|OLD|"
+  pin_state | sed -n 1p | sed "s|$pin_new|NEW|"
+}
+expect "toolkit_to_ref: a checkout at a later pin (a later release) is refused; going back is not supported" \
+  "[Intel Media AI Framework] ✘ The toolkit checkout pin-tk is at NEW, which is not an earlier pin of OLD: it was changed by hand,
+  or comes from a later Intel Media AI Framework release. To put it at OLD, keeping the saved answers (vault.yml
+at TK_REF" later_pin
+unfinished_clone() {
+  old_pin_checkout
+  rm -rf "$pin_tk" && git clone -q --no-checkout "$pin_up" "$pin_tk"   # a first run that stopped before its checkout
+  local old; old=$(git -C "$pin_up" rev-parse --short HEAD~1)
+  (TK=$pin_tk TK_REF=$old TK_URL=$pin_up; toolkit_to_ref) 2>&1 | sed "s|$old|OLD|"
+  [[ $(git -C "$pin_tk" rev-parse --short HEAD) == "$old" ]] && echo "at TK_REF"
+  cat "$pin_tk/docker/deploy.sh"
+}
+expect "toolkit_to_ref: a first clone that stopped before its checkout is finished, not refused" \
+  "[Intel Media AI Framework] Finishing the toolkit checkout at OLD, which an earlier run did not complete.
+at TK_REF
+old" unfinished_clone
+unreachable() {
+  old_pin_checkout
+  # git says why first; the installer's own line comes last.
+  (TK=$pin_tk TK_REF=$pin_new TK_URL=$scratch/no-such-upstream; toolkit_to_ref) 2>&1 | tail -1 | sed "s|$scratch/||g; s|$pin_new|NEW|"
+}
+expect "toolkit_to_ref: a pin it cannot fetch stops, naming the URL" \
+  "exit 1: [Intel Media AI Framework] ✘ Cannot fetch the toolkit's NEW from no-such-upstream into pin-tk (network or proxy?); re-run when it is reachable." \
+  unreachable
+moved_list() {
+  old_pin_checkout
+  git -C "$pin_tk" sparse-checkout set docker core/helm-charts/vllm/files   # what an install from aca53c2 set
+  echo saved-answers >"$pin_tk/docker/config.cfg"
+  (TK=$pin_tk TK_REF=$pin_new TK_URL=$pin_up; toolkit_to_ref) | sed -n '3,$p'
+  git -C "$pin_tk" sparse-checkout list
+}
+expect "toolkit_to_ref: lists the files it resets, not config.cfg; the sparse checkout is narrowed to docker/" \
+  "  docker/deploy.sh
+docker" moved_list
+purge_leftover() {
+  local keep
+  rm -rf "$scratch/purge" && mkdir -p "$scratch/purge/tk/docker" && git -C "$scratch/purge/tk" init -q
+  keep=$(TK=$scratch/purge/tk; tk_cfg_keep) && echo saved-answers >"$keep"
+  # shellcheck disable=SC2329  # uninstall calls it
+  docker() { case "$1 $2" in "ps -a" | "volume ls") ;; *) return 1 ;; esac; }
+  TK=$scratch/purge/tk MCP=$scratch/purge CP=$scratch/purge ROOT=$scratch/purge HOME=$scratch/purge \
+    HF_CACHE_ROOT=$scratch/purge/none \
+    uninstall yes yes >/dev/null
+  unset -f docker
+  [[ -e $keep ]] && echo "copy left" || echo "copy deleted"
+}
+expect "--uninstall --purge --yes: also a copy of the answers an interrupted move left" "copy deleted" purge_leftover
 
 echo "$((cases - failures))/$cases passed"
 ((failures == 0))

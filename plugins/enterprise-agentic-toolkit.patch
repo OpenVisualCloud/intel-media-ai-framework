@@ -1,5 +1,5 @@
 diff --git a/docker/docker-compose.yml b/docker/docker-compose.yml
-index 82f3e3e..19d881b 100644
+index 82f3e3e..40df30d 100644
 --- a/docker/docker-compose.yml
 +++ b/docker/docker-compose.yml
 @@ -24,10 +24,30 @@
@@ -42,8 +42,8 @@ index 82f3e3e..19d881b 100644
    # ===========================================================================
    postgres:
 -    image: pgvector/pgvector:0.8.7-pg16
-+    # Intel Media AI Framework: pgvector 1.0.0, which earlier installs (the pg16 tag) created their extension with.
-+    # pgvector has no downgrade path, so 0.8.7 is not an option for them.
++    # Intel Media AI Framework: pgvector 1.0.0. Installs since 2026-12-08 created their extension with it (the pg16
++    # tag), and pgvector has no downgrade path, so the toolkit's 0.8.7 is not an option for them.
 +    image: pgvector/pgvector:1.0.0-pg16
      container_name: agentic-postgres
      restart: unless-stopped

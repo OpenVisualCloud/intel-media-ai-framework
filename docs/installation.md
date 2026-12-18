@@ -229,6 +229,44 @@ Demo UI:
 
 ![Demo UI](images/demo-opening-the-application.png)
 
+## Upgrading an Existing Install
+
+To upgrade, check out the newer release in the same repository checkout and run `./installation.sh` again. It keeps
+your answers, passwords, databases and downloaded models, and asks only what is new.
+
+- **The toolkit checkout moves with it.** `enterprise-agent-toolkit/` is moved to the toolkit commit the new release
+  pins; your `docker/config.cfg`, `vault.yml` and `.env` stay. The script stops if that checkout was changed by hand,
+  and says how to fix it.
+- **Network:** besides the hosts of the first install, the script now needs `ghcr.io` and
+  `pkg-containers.githubusercontent.com`, where the LiteLLM image comes from.
+- **Disk:** the new images (vLLM, LiteLLM, PostgreSQL) take about 11 GB more. The old images stay until you remove
+  them with `docker image prune -a`.
+- **LiteLLM upgrades its database on first start, and this cannot be undone.** See going back, below.
+- **Installs made before 2026-12-08** also move PostgreSQL to a newer Debian base. If `docker logs agentic-postgres`
+  or pgAdmin then warns that a database `has a collation version mismatch`, rebuild the indexes once:
+
+  ```bash
+  for db in $(docker exec agentic-postgres psql -U postgres -Atc "SELECT datname FROM pg_database WHERE datallowconn"); do
+    docker exec agentic-postgres psql -U postgres -d "$db" -c "REINDEX DATABASE \"$db\"" \
+      -c "ALTER DATABASE \"$db\" REFRESH COLLATION VERSION"
+  done
+  ```
+
+**Going back to an earlier release** is a fresh install of that release:
+
+1. Run `./installation.sh --uninstall`. This **deletes the databases, including the search index**, so videos must be
+   curated again; the models stay.
+2. Check out the earlier release, then put the toolkit at the commit it pins (`TK_REF` in its `installation.sh`),
+   keeping your saved answers:
+
+   ```bash
+   cp -p enterprise-agent-toolkit/docker/config.cfg /tmp/imf-config.cfg
+   git -C enterprise-agent-toolkit checkout -f <TK_REF of that release>
+   cp -p /tmp/imf-config.cfg enterprise-agent-toolkit/docker/config.cfg
+   ```
+
+3. Run `./installation.sh`.
+
 ## Reinstalling on the Same Host
 
 Use a fresh host if you can. If another copy of this repository is already installed on the host, this

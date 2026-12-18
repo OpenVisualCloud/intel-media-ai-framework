@@ -610,28 +610,48 @@ pg_check_passwords() {
 # Where toolkit_to_ref keeps the saved answers while it moves the checkout; --purge deletes a copy an interrupted
 # move left behind.
 tk_cfg_keep() { git -C "$TK" rev-parse --path-format=absolute --git-path imf-config.cfg; }
+# The saved answers toolkit_to_ref set aside, back in config.cfg. Also before step 1, for a run that stopped between
+# its checkout and the end of the move: steps 1 and 2 then read the answers instead of asking again.
+tk_cfg_restore() {
+  local keep
+  [[ -d $TK/.git ]] && keep=$(tk_cfg_keep) && [[ -f $keep ]] || return 0
+  mkdir -p "$TK/docker" && mv "$keep" "$TK/docker/config.cfg"
+}
 # Step 3, for an install from an earlier pin: move its toolkit checkout forward to $TK_REF. The tracked files it changed
 # are the patch's (step 4 applies it again), the generated LiteLLM config and config.cfg. config.cfg is kept when step 4
 # wrote it (the saved answers); one it never wrote is the earlier pin's template and is replaced by $TK_REF's. The
-# secrets (vault.yml, .env) are untracked and stay as they are. A checkout at any other commit was changed by hand: stop.
+# secrets (vault.yml, .env) are untracked and stay as they are. A first clone that stopped before its checkout (no
+# docker/) is finished. A checkout at any other commit, including a later pin, was changed by hand: stop.
 toolkit_to_ref() {
-  local keep head
+  local keep head unfinished=no
   keep=$(tk_cfg_keep)
   head=$(git -C "$TK" rev-parse HEAD)
-  if [[ $head != $(git -C "$TK" rev-parse -q --verify "$TK_REF^{commit}" || true) ]]; then
+  [[ -d $TK/docker ]] || unfinished=yes
+  if [[ $unfinished == yes || $head != $(git -C "$TK" rev-parse -q --verify "$TK_REF^{commit}" || true) ]]; then
     git -C "$TK" rev-parse -q --verify "$TK_REF^{commit}" >/dev/null || git -C "$TK" fetch -q --tags "$TK_URL" ||
       die "Cannot fetch the toolkit's $TK_REF from $TK_URL into $TK (network or proxy?); re-run when it is reachable."
-    git -C "$TK" merge-base --is-ancestor "$head" "$TK_REF" ||
-      die "The toolkit checkout $TK is at ${head:0:7}, which is not an earlier pin of $TK_REF: it was changed by hand.
-  Check it out at $TK_REF yourself (git -C $TK checkout $TK_REF), keeping docker/config.cfg, vault.yml and .env, then re-run."
-    say "Moving the toolkit checkout from ${head:0:7} to $TK_REF; step 4 patches these tracked files again:"
-    git -C "$TK" diff --name-only HEAD | sed 's/^/  /'
-    ! cfg_written || cp -p "$TK/docker/config.cfg" "$keep"
+    if [[ $unfinished == yes ]]; then
+      say "Finishing the toolkit checkout at $TK_REF, which an earlier run did not complete."
+    else
+      git -C "$TK" merge-base --is-ancestor "$head" "$TK_REF" ||
+        die "The toolkit checkout $TK is at ${head:0:7}, which is not an earlier pin of $TK_REF: it was changed by hand,
+  or comes from a later Intel Media AI Framework release. To put it at $TK_REF, keeping the saved answers (vault.yml
+  and .env are untracked and stay):
+    cp -p $TK/docker/config.cfg /tmp/imf-config.cfg
+    git -C $TK checkout -f $TK_REF
+    cp -p /tmp/imf-config.cfg $TK/docker/config.cfg
+  then re-run. From a later release, run $0 --uninstall first (it deletes the databases): its LiteLLM may have
+  migrated its database, and LiteLLM cannot go back."
+      say "Moving the toolkit checkout from ${head:0:7} to $TK_REF; these tracked files go back to it, and step 4 patches"
+      say "them again (config.cfg keeps the saved answers):"
+      git -C "$TK" diff --name-only HEAD -- . ':(exclude)docker/config.cfg' | sed 's/^/  /'
+    fi
+    # Never over a copy an interrupted move left: this config.cfg may be the checkout's half-written one.
+    [[ -f $keep ]] || ! cfg_written || cp -p "$TK/docker/config.cfg" "$keep"
     git -C "$TK" sparse-checkout set docker
     git -C "$TK" checkout -q -f "$TK_REF"
   fi
-  # Also when an earlier run stopped between the checkout and this line.
-  [[ ! -f $keep ]] || mv "$keep" "$TK/docker/config.cfg"
+  tk_cfg_restore
 }
 
 # --- Uninstall -------------------------------------------------------------------
@@ -760,6 +780,9 @@ if [[ $UNINSTALL == yes ]]; then
   uninstall "$PURGE" "$YES"
   exit 0
 fi
+
+# A run that stopped while it moved the toolkit checkout left the saved answers aside (toolkit_to_ref).
+tk_cfg_restore
 
 # --- 1. Prerequisites ----------------------------------------------------------
 step "1/13 Prerequisites"
@@ -913,15 +936,22 @@ fi
 
 mem_gb=$(awk '/MemTotal/ {print int($2/1048576)}' /proc/meminfo)
 # shortcut: fixed list of the hosts the install downloads from; add any new download host here.
-for u in https://huggingface.co https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://github.com https://pypi.org \
-  https://files.pythonhosted.org https://registry.npmjs.org https://astral.sh https://storage.openvinotoolkit.org; do
+# ghcr.io serves the LiteLLM image; its layers come from pkg-containers.githubusercontent.com.
+for u in https://huggingface.co https://registry-1.docker.io/v2/ https://ghcr.io/v2/ https://pkg-containers.githubusercontent.com \
+  https://github.com https://pypi.org https://files.pythonhosted.org https://registry.npmjs.org https://astral.sh \
+  https://storage.openvinotoolkit.org; do
   rc=0; curl -4 -sS -I --proto =https -o /dev/null --max-time 15 "$u" || rc=$?
   # 60: the certificate is not trusted, 77: the CA file is unreadable; no retry or proxy setting fixes either.
   ((rc != 60 && rc != 77)) || die "TLS verification to $u failed (curl exit $rc).
   Your network appears to inspect HTTPS traffic with a certificate this system does not trust.
   Ask your IT team to add your organisation's root CA to the system trust store, then re-run.
   Do not disable certificate checks. See $ROOT/docs/troubleshooting.md (Proxy That Inspects TLS)."
-  ((rc == 0)) || die "Cannot reach $u over IPv4 (proxy? delete $TK/docker/config.cfg and re-run to answer again)."
+  ((rc == 0)) || if cfg_written; then
+    die "Cannot reach $u over IPv4 (curl exit $rc). Allow it through your firewall or proxy, then re-run; the proxy
+  saved in $TK/docker/config.cfg is https_proxy=$(proxy_masked "${https_proxy:-none}")."
+  else
+    die "Cannot reach $u over IPv4 (proxy? delete $TK/docker/config.cfg and re-run to answer again)."
+  fi
 done
 # Docker pulls go through the daemon, not this shell: test that before installing anything.
 docker image inspect python:3.11-slim >/dev/null 2>&1 || docker pull -q python:3.11-slim >/dev/null ||
@@ -1010,8 +1040,9 @@ if [[ ! -d $TK/.git ]]; then
 else
   toolkit_to_ref
 fi
+# A guard: toolkit_to_ref reaches $TK_REF or stops.
 [[ $(git -C "$TK" rev-parse HEAD) == $(git -C "$TK" rev-parse "$TK_REF^{commit}") ]] ||
-  warn "toolkit is not at $TK_REF; $(basename "$TK_PATCH") was made for $TK_REF"
+  die "toolkit is not at $TK_REF; $(basename "$TK_PATCH") was made for $TK_REF"
 ok "toolkit at $TK_REF"
 
 # The MCP servers ship in this repo; their compose file wires them to the toolkit.
