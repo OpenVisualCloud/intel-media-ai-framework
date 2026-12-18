@@ -19,8 +19,8 @@ within. For a guided tour, see the [Demo UI walkthrough video](video-guide.md#7-
 
 Follow these steps in order. Each one depends on the one before.
 
-1. **Upload a video** in the **Video** panel. It is ready when it plays there, a few seconds after the upload bar
-   reaches 100%.
+1. **Upload a video** in the **Video** panel. It is ready when it plays there. After the upload bar reaches 100%, a
+   long video can take a minute or more to appear.
 2. **Curate it:** send `Start the full video curation process`. The agent replies with a job ID.
 3. **Wait for curation to finish:** send `Check the curation job status` until it reports `succeeded` or `partial`.
    A 15-minute video can take a long time to curate.
@@ -86,9 +86,24 @@ Ask for only what you need. Less work finishes sooner.
 - **Let a running curation job finish before you reset.** A reset does not stop it, the job keeps adding to the
   index, and the Demo UI cannot cancel it. Send `Check the curation job status` until it is done.
 - **Stop** in the chat ends the current reply only. It does not cancel a curation job.
-- If the UI hangs: refresh the page, click **Reset All**, then curate again.
+- **If anything goes wrong** (the UI hangs, errors repeat, or results look wrong): refresh the page, click
+  **Reset All**, then curate again.
 
 ## Writing Prompts That Work
+
+> [!CAUTION]
+> **The agent can report results it never got.** It is a language model, and it can make up an answer instead of
+> calling a tool. This is a known limitation of SLM agents.
+>
+> - **What it can make up:** job IDs, job status and progress, search results, timestamps, frames, captions, file
+>   names and tool errors.
+> - **What you can trust:** the tools and the index. Their results are real; only the agent's retelling can be wrong.
+> - **How to check:** open **Langflow Execution**. Every real tool call is listed there, highlighted in green, with
+>   what it returned.
+> - **No tool call listed?** The answer is a guess. Ask again and name the tool, e.g.
+>   `Use the search tool to find scenes with a car`.
+>
+> It is suggested to check every answer you rely on in **Langflow Execution** before you trust it.
 
 The agent answers best when it uses its tools. A vague prompt can make it guess, and a guess may describe things
 that are not in the video. Name the action and the subject.
@@ -100,8 +115,6 @@ that are not in the video. Name the action and the subject.
 | `red hat` | `Search the curated video for a person wearing a red hat` |
 | `what happens?` | `Summarize the curated video` |
 | `any cars?` | `Use the search tool to find scenes with a car` |
-
-- If an answer looks invented, check **Langflow Execution**. If no tool was called, ask again and name the tool.
 
 ## Changing the Flow in Langflow
 

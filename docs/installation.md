@@ -132,6 +132,16 @@ WAIT_SECS=10800 ./installation.sh
    | Langflow | `LANGFLOW_SUPERUSER_PASSWORD` | `ui/langflow/.env` |
    | pgAdmin | `PGADMIN_PASSWORD` | `ui/pgadmin/.env` |
 
+   To print a password, run its command from the repo root:
+
+   ```bash
+   grep '^IMF_CP_PASSWORD=' ui/control-plane/.env                    # Control plane
+   grep '^IMF_DEMO_PASSWORD=' ui/demo/.env                           # Demo UI
+   grep '^LITELLM_MASTER_KEY=' enterprise-agent-toolkit/docker/.env  # LiteLLM
+   grep '^LANGFLOW_SUPERUSER_PASSWORD=' ui/langflow/.env             # Langflow
+   grep '^PGADMIN_PASSWORD=' ui/pgadmin/.env                         # pgAdmin
+   ```
+
    ![Installation Summary and Completed Endpoints](images/installation-9.png)
 
    > **Note:** If setup stops at step 8/13 (Wait for models) because a model fails to start after 3 retries, check

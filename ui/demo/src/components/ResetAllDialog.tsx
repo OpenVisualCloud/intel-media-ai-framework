@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { resetAll, uploadVideo } from "../api/video";
+import { useUploadLabel } from "./useUploadLabel";
 
 type ResetAllDialogProps = {
   /** Set to replace the video: upload it, then Reset All (the upload already removes the old video). */
@@ -16,6 +17,7 @@ export default function ResetAllDialog({ file, onClose, onDone }: ResetAllDialog
   const [deleteVideo, setDeleteVideo] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const uploadLabel = useUploadLabel(progress);
   const [uploaded, setUploaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,7 +81,15 @@ export default function ResetAllDialog({ file, onClose, onDone }: ResetAllDialog
           </label>
         )}
         {progress !== null && (
-          <progress value={progress} max={1} aria-label="Upload progress" className="mt-3 h-2 w-full accent-blue-600" />
+          <>
+            <progress
+              value={progress}
+              max={1}
+              aria-label="Upload progress"
+              className="mt-3 h-2 w-full accent-blue-600"
+            />
+            <p className="mt-1 h-5 truncate text-sm text-slate-700 tabular-nums">{uploadLabel}</p>
+          </>
         )}
         <p className="mt-2 text-xs text-slate-500">
           Frame images, audit records and the embedding model choice are kept.
@@ -105,13 +115,7 @@ export default function ResetAllDialog({ file, onClose, onDone }: ResetAllDialog
             disabled={busy}
             className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
           >
-            {progress !== null
-              ? `Uploading… ${Math.round(progress * 100)}%`
-              : busy
-                ? "Resetting…"
-                : file
-                  ? "Replace and reset"
-                  : "Reset All"}
+            {progress !== null ? "Uploading…" : busy ? "Resetting…" : file ? "Replace and reset" : "Reset All"}
           </button>
         </div>
       </div>
