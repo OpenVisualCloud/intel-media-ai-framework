@@ -229,17 +229,6 @@ Demo UI:
 
 ![Demo UI](images/demo-opening-the-application.png)
 
-## Upgrading an Existing Install
-
-Check out the newer release in the same checkout and run `./installation.sh` again. It keeps your answers, passwords,
-databases and models, moves `enterprise-agent-toolkit/` to the toolkit commit the release pins, and pulls any new
-images; `docker image prune -a` removes the old ones. The release notes list anything else a release needs.
-
-Going back to an earlier release is a fresh install, because components such as LiteLLM may have upgraded their
-databases: run `./installation.sh --uninstall` (this deletes the databases, including the search index), check out the
-earlier release, reset the toolkit checkout to the commit it pins (`TK_REF` in its `installation.sh`) while keeping
-`docker/config.cfg`, then run `./installation.sh`.
-
 ## Reinstalling on the Same Host
 
 Use a fresh host if you can. If another copy of this repository is already installed on the host, this

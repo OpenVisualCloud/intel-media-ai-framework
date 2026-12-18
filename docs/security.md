@@ -44,9 +44,8 @@ testing only: do not deploy it in production or with production data. For threat
   chmod 700 <checkout-directory>
   ```
 
-- `installation.sh` moves an earlier install's toolkit checkout forward to the pinned commit (`10823d3`) itself. It
-  stops when the checkout is at a commit that is not an earlier pin (changed by hand, or from a later release):
-  investigate before proceeding.
+- If `installation.sh` stops because the toolkit checkout is not at the pinned commit (`10823d3`), investigate
+  before proceeding.
 - Pre-install Docker from approved OS packages, and pre-install `yq` and `uv` in `~/.local/bin` if organizational
   policy prohibits installer downloads.
 - Avoid embedding credentials in proxy URLs; if unavoidable, purge installation logs after deployment.
@@ -306,7 +305,6 @@ Verify the following settings after every `installation.sh` re-run:
 | LiteLLM keys (`media-processing`, `video-curation-search`, Langflow, Demo UI) | Regenerated and scoped to selected models (Langflow: all models, model routes only) | None; manually broadened keys are re-scoped ([section 4](#restricted-keys-one-per-component)) |
 | `enterprise-agent-toolkit/docker/postgres/init.sql` | Restricted to `0600` after DB start | Re-verify `0600` if `deploy.sh` is run standalone |
 | Toolkit LiteLLM `config.yaml` and patched files | Regenerated / reset | Re-apply custom changes |
-| Toolkit checkout, on a release that pins a newer toolkit | Moved to that commit; edits to its tracked files are discarded (`config.cfg` is kept) | Re-apply custom changes |
 | Langflow container | Recreated from `ui/langflow/compose.yaml` | Maintain custom settings in `ui/langflow/compose.yaml` |
 | `ui/control-plane/.env` | Preserved | None |
 | Firewall rules | Unchanged | Verify with `sudo iptables -L DOCKER-USER -n` |
