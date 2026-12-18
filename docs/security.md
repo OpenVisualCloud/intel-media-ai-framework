@@ -44,8 +44,11 @@ testing only: do not deploy it in production or with production data. For threat
   chmod 700 <checkout-directory>
   ```
 
-- If `installation.sh` stops because the toolkit checkout is not at the pinned commit (`10823d3`), investigate
-  before proceeding.
+- The installer runs the toolkit only at the commit it pins (`TK_REF` in `installation.sh`), with
+  `plugins/enterprise-agentic-toolkit.patch` applied. Do not edit `enterprise-agent-toolkit/` or check out other
+  commits there; make changes in this repository instead. If the installer stops because that checkout is at another
+  commit, follow the steps it prints. To check it yourself, compare `git -C enterprise-agent-toolkit rev-parse --short
+  HEAD` with `TK_REF`.
 - Pre-install Docker from approved OS packages, and pre-install `yq` and `uv` in `~/.local/bin` if organizational
   policy prohibits installer downloads.
 - Avoid embedding credentials in proxy URLs; if unavoidable, purge installation logs after deployment.
