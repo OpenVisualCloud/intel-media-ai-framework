@@ -11,7 +11,7 @@ from curation.jobs import StoredJob
 from curation.pipeline import UnitReport
 from curation.upstream import REFUSED, error_envelope
 from curation.worker import Worker
-from tests.fakes import SECOND, SOURCE_SHA256, SOURCE_URI, FakeMedia, FakeSearch, media_error
+from tests.fakes import MEDIA_TOOLS, SECOND, SOURCE_SHA256, SOURCE_URI, FakeMedia, FakeSearch, media_error
 
 
 def _worker(store, media, search, **overrides):
@@ -57,6 +57,32 @@ async def test_a_job_runs_to_succeeded_with_its_counts_recorded(store):
     assert sorted(finished["completed_units"]) == ["frames:0000", "speech:0000", "speech:0001"]
     assert finished["lease_owner"] is None and finished["finished_at"] is not None
     assert len(search.moments) == 64
+
+
+async def test_without_detect_objects_full_succeeds_with_whole_frames_and_records_why(store):
+    job = await _queue(store, "full")
+    media = FakeMedia(offered=MEDIA_TOOLS - {"detect_objects"})
+    worker = _worker(store, media, FakeSearch())
+    finished = await _finish(worker, await _claim(store, worker.owner))
+    assert finished["job_id"] == job["job_id"]
+    assert finished["status"] == "succeeded"
+    assert finished["indexed"] == 64 and finished["failed"] == 0
+    assert finished["warnings"] == [media_warning()]
+    assert not media.calls_to("detect_objects")
+
+
+async def test_without_detect_objects_a_plan_with_nothing_else_fails_with_the_reason(store):
+    await _queue(store, plans.Plan(frames=plans.FramesPlan(), detect=plans.DetectPlan()))
+    worker = _worker(store, FakeMedia(offered=MEDIA_TOOLS - {"detect_objects"}), FakeSearch())
+    finished = await _finish(worker, await _claim(store, worker.owner))
+    assert finished["status"] == "failed"
+    assert finished["fatal_error"]["code"] == "DETECTION_UNAVAILABLE"
+    assert "cannot run without it" in finished["fatal_error"]["message"]
+
+
+def media_warning() -> str:
+    _, warnings = plans.without_unavailable_steps(plans.PRESETS["full"], MEDIA_TOOLS - {"detect_objects"})
+    return warnings[0]
 
 
 async def test_failures_alongside_indexed_moments_finish_partial(store):

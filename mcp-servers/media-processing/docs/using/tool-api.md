@@ -1246,9 +1246,10 @@ artifact references it returned — this tool takes **published artifacts, not a
 **Pass** one to thirty-two images, each as the `artifact_uri` and the `sha256` a producing call handed
 you (note the `sha256:` prefix, unlike a source's bare digest), plus an installed
 `detection_profile_id` and its `detection_profile_version`. Which profiles a server has installed is an
-operator's choice; the one this repository installs by default is `coco-detection-v1`, version 1, over
-the eighty COCO classes. Optionally a `min_confidence` to thin the
-reply, and `publish_crops` to get a JPEG of each detection as its own artifact.
+operator's choice; the one this repository commits is `coco-detection-v1`, version 1, over the eighty
+COCO classes. It is AGPL-3.0, so it is not in the default bundle and is installed only on request
+(`make prepare-models MODELS=ultralytics`, or the top-level installer's `IMF_YOLO=1`). Optionally a
+`min_confidence` to thin the reply, and `publish_crops` to get a JPEG of each detection as its own artifact.
 
 **Get back** one entry per image in the order you submitted them, each with the instant in the original
 video it came from, its pixel size, and its detections — label, class id, confidence, and a box as

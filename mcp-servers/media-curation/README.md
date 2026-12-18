@@ -31,8 +31,17 @@ directly for a closer look at a time range.
 | `full` | `frames-full` plus `transcript` |
 
 `frames-full` and `full` detect objects with media-processing's `coco-detection-v1`, an Ultralytics YOLO model
-(AGPL-3.0) that is not installed by default: `make -C ../media-processing prepare-models MODELS=ultralytics`. Without
-it, their frames are still captioned and indexed, and the job reports the failed detection calls.
+(AGPL-3.0) that is not installed by default. The installer adds it when you accept its license (`IMF_YOLO=1
+./installation.sh`, see [Object Detection Models](../../docs/installation.md#object-detection-models-agpl-30)); outside
+the installer, `make -C ../media-processing prepare-models MODELS=ultralytics`, then restart media-processing.
+
+Without a detection model media-processing offers no `detect_objects`. A job then leaves out the steps that need it:
+its frames are captioned whole (no detect step, no region captions), `frames-full` runs as `frames-captioned`, and
+`full` as `frames-captioned` plus `transcript`. Each job asks media-processing for its tools when it starts, and
+records a warning when it leaves a step out; `start_curation` returns the same warning at once. A plan that cannot
+run without detection, such as frames with detection but no caption, is refused. If media-processing cannot be asked,
+the plan runs as given: then each detection call fails, and search refuses every frame bundle that carries the
+failure.
 
 ```json
 {

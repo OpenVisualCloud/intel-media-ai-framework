@@ -2,7 +2,8 @@ Third-party terms for the programs and assets this repository distributes, or th
 carries onward. No model weights of any kind are distributed here; each entry below records where
 bytes come from and on whose terms, so that bytes acquired later can be shown to be the right ones.
 
-This repository uses no assets admitted for internal evaluation only.
+This repository uses no assets admitted for internal evaluation only, except the optional Ultralytics
+YOLO26 models below, which are installed only when the user accepts their license terms.
 
 Open Model Zoo person-vehicle-bike-detection-crossroad-0078 sample asset
 Committed test fixture: tests/media/h264-omz-crossroad-1f.mp4
@@ -45,6 +46,7 @@ Ultralytics YOLO26s, exported to OpenVINO IR
 Committed profile: coco-detection-v1
 Upstream weights: ultralytics/assets release v8.4.0, asset yolo26s.pt
 Not in the default bundle: installed only on request, by `make prepare-models MODELS=ultralytics`
+or by the top-level installation.sh when the user accepts the AGPL-3.0 license (IMF_YOLO=1)
 Declared model metadata license: AGPL-3.0 License (https://ultralytics.com/license)
 Model card: https://github.com/ultralytics/assets/releases/tag/v8.4.0
 
@@ -70,6 +72,7 @@ Ultralytics YOLO26s-pose, exported to OpenVINO IR
 Committed profile: person-pose-v1
 Upstream weights: ultralytics/assets release v8.4.0, asset yolo26s-pose.pt
 Not in the default bundle: installed only on request, by `make prepare-models MODELS=ultralytics`
+or by the top-level installation.sh when the user accepts the AGPL-3.0 license (IMF_YOLO=1)
 Declared model metadata license: AGPL-3.0 License (https://ultralytics.com/license)
 Model card: https://github.com/ultralytics/assets/releases/tag/v8.4.0
 

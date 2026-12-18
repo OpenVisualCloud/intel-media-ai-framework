@@ -186,10 +186,19 @@ class NoWorker:
         pass
 
 
+class UnaskedMedia:
+    """media-processing, never reached: which tools it offers is unknown, so plans run as given."""
+
+    async def tool_names(self, timeout_s: float) -> frozenset[str] | None:
+        del timeout_s
+        return None
+
+
 LOOP = asyncio.new_event_loop()
 STORE = SpyStore()
 server.store = STORE
 server.worker = NoWorker()
+server.media = UnaskedMedia()
 CLIENT = Client(server.mcp)
 _SESSION = contextlib.AsyncExitStack()
 LOOP.run_until_complete(_SESSION.enter_async_context(CLIENT))

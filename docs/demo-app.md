@@ -58,12 +58,13 @@ configured workspace directory.
 The `start_curation` tool accepts options based on prompt requests:
 
 - `frames-captioned`: Curates video frames only.
-- `frames-full`: Curates video frames and executes object detection. Needs the Ultralytics YOLO models (AGPL-3.0),
-  which are not installed by default: `make -C mcp-servers/media-processing prepare-models MODELS=ultralytics`, then
-  `docker compose -f mcp-servers/docker-compose.yaml restart media-processing`.
+- `frames-full`: Curates video frames and executes object detection. Object detection uses the Ultralytics YOLO
+  models (AGPL-3.0), which the installer installs only if you agree to their license (to add them:
+  `IMF_YOLO=1 ./installation.sh`). Without them the frames are captioned whole, without object detection, and the job
+  says so. See [Object Detection Models (AGPL-3.0)](installation.md#object-detection-models-agpl-30).
 - `transcript`: Processes audio and extracts transcripts only.
-- `full`: Performs frame curation, object detection, and speech transcription. Needs the same models as
-  `frames-full`.
+- `full`: Performs frame curation, object detection, and speech transcription. Without the YOLO models, it runs like
+  `frames-full` without them, plus the transcription.
 
 Inspect extracted frames and JSON records under the **Extracted Frames** tab once complete.
 

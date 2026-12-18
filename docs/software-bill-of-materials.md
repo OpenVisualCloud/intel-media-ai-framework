@@ -33,7 +33,9 @@ where applicable; the installed configuration depends on the options selected du
 | **Intel DL Streamer** | 2026.2.0 | Media-processing base | Declared model-profile compatibility |
 | **GStreamer** | 1.28.2 | Media pipelines | Declared model-profile compatibility |
 | **OpenVINO** | Supplied by DL Streamer | Local model inference | Exact version not verified |
-| **yolo26s (FP32)** | Weights release v8.4.0 | Object detection | Optional: AGPL-3.0, installed only on request (`MODELS=ultralytics`) |
+| **yolo26s (FP32)** | Weights release v8.4.0 | Object detection | Optional, AGPL-3.0, downloaded from Ultralytics; the user accepts its license terms (installer question or `IMF_YOLO=1`) |
+| **yolo26s-pose (FP32)** | Weights release v8.4.0 | Person tracking | Optional, AGPL-3.0, downloaded from Ultralytics; the user accepts its license terms (installer question or `IMF_YOLO=1`) |
+| **Ultralytics** | 8.4.57 | Exports the YOLO26 models to OpenVINO IR | Optional, AGPL-3.0, downloaded from Ultralytics (PyPI) only with the YOLO26 models; the user accepts its license terms |
 | **horizontal-text-detection-0001 (FP32)**| Open Model Zoo 2023.0 | Text detection | Default local model bundle |
 | **Control plane** | Repository source | Platform management | Included in installer |
 | **Demo UI** | Repository source | Interactive media curation | Installed with Langflow |

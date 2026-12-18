@@ -41,6 +41,9 @@ class Paced:
     order: list[str] = field(default_factory=list)
     cancelled: list[str] = field(default_factory=list)
 
+    async def tool_names(self, timeout_s: float) -> frozenset[str] | None:
+        return await self.inner.tool_names(timeout_s)
+
     async def call(self, tool: str, arguments: dict, timeout_s: float) -> dict:
         number = self.started[tool]
         self.started[tool] += 1

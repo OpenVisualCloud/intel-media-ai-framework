@@ -159,6 +159,13 @@ class StartCurationResult(BaseModel):
         description="True when an identical job was already queued or running and is returned instead."
     )
     plan_hash: str = Field(description="Identifies the resolved plan.")
+    warnings: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Steps of the plan media-processing cannot run now, which the job skips, such as object "
+            "detection when no detection model is installed. Tell the user."
+        ),
+    )
 
 
 class StageProgress(BaseModel):

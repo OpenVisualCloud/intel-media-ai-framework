@@ -7,14 +7,13 @@ the end-to-end scenarios, and uses the same configuration (see the README's Conf
 
 ## Before a run
 
-- **Install the stack with the measuring options:** `IMF_DETERMINISTIC=1 IMF_CALL_LOG=1 ./installation.sh`. The
+- **Install the stack with the measuring options:** `IMF_DETERMINISTIC=1 IMF_CALL_LOG=1 IMF_YOLO=1 ./installation.sh`. The
   first makes the LLM and Whisper decode at temperature 0, so answers can be compared. The second makes
   media-curation log one line per upstream call, which the curation timeline is built from. A benchmark that needs
   an option that is off fails and names the fix.
 - **Add the Ultralytics YOLO models:** the curation step runs the `full` plan, which detects objects, and the
-  detector is not in the default model bundle (it is AGPL-3.0). Run
-  `make -C mcp-servers/media-processing prepare-models MODELS=ultralytics`, then
-  `docker compose -f mcp-servers/docker-compose.yaml restart media-processing`.
+  detector is AGPL-3.0, so the installer installs it only on request. `IMF_YOLO=1` above is that request; see
+  [Object Detection Models (AGPL-3.0)](../../docs/installation.md#object-detection-models-agpl-30).
 - **A quiet host.** Every step checks that nothing outside the stack used more than 2 cores, or 2 % of the host's
   CPUs if that is more, and that no engine received requests the benchmark did not send. A step that fails either
   check is reported as invalid, with the processes that caused it. A step is also invalid when the measured

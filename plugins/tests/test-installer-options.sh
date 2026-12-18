@@ -59,8 +59,25 @@ overrides() {
     sed -n 's/^\([^ ]*\) .*--override-generation-config \({[^}]*}\).*/\1 \2/p'
 }
 
-unset IMF_DETERMINISTIC IMF_CALL_LOG
+unset IMF_DETERMINISTIC IMF_CALL_LOG IMF_YOLO
 expect "no config.cfg answers yet: off" 0 saved_flag IMF_DETERMINISTIC
+# yolo_choice sets YOLO; without a terminal (as here: expect captures stdout) it asks nothing.
+yolo() { yolo_choice; echo "$YOLO"; }
+expect "no Ultralytics YOLO answer yet, no terminal: not installed" 0 yolo
+IMF_YOLO=1 expect "IMF_YOLO=1: installed" 1 yolo
+IMF_YOLO=yes expect "IMF_YOLO=yes: refused" \
+  "exit 1: [Intel Media AI Framework] ✘ IMF_YOLO=yes: use 1 (install the Ultralytics YOLO models) or 0 (do not)" yolo
+mp=$ROOT/mcp-servers/media-processing
+expect "YOLO_PROFILES are the profiles of the ultralytics bundle" \
+  "$(grep -l '"bundles": \[[^]]*"ultralytics"' "$mp"/models/recipes/*.json | xargs -n1 basename | sed 's/\.json$//')" \
+  printf '%s\n' "${YOLO_PROFILES[@]}"
+# Step 7 finds an installed profile by its directory: every file of its document lies in the one of its name.
+outside_own_directory() {
+  local p
+  for p in "$@"; do grep -o '"path": "[^"]*"' "$mp/src/media_mcp/profiles/$p.json" | grep -v "\"$p/" || true; done
+}
+expect "each YOLO profile installs into the cache directory of its own name" "" \
+  outside_own_directory "${YOLO_PROFILES[@]}"
 IMF_DETERMINISTIC=1 expect "IMF_DETERMINISTIC=1: on" 1 saved_flag IMF_DETERMINISTIC
 IMF_DETERMINISTIC=yes expect "IMF_DETERMINISTIC=yes: refused" \
   "exit 1: [Intel Media AI Framework] ✘ IMF_DETERMINISTIC=yes: use 1 (on) or 0 (off)" saved_flag IMF_DETERMINISTIC
@@ -68,13 +85,14 @@ IMF_DETERMINISTIC=yes expect "IMF_DETERMINISTIC=yes: refused" \
 # Step 4 on a first run: config.cfg is the toolkit's template, then save_cfg.
 MODELS=RedHatAI/Qwen3.5-9B-quantized.w8a8,BAAI/bge-m3,BAAI/bge-reranker-v2-m3,openai/whisper-large-v3,Qwen/Qwen3-VL-30B-A3B-Instruct
 ALL_MODELS=$MODELS,microsoft/Florence-2-base no_proxy=localhost,agentic-litellm
-DETERMINISTIC=0 CALL_LOG=0
+DETERMINISTIC=0 CALL_LOG=0 YOLO=0
 save_cfg
 expect "saved: every answer, the missing ones added" "models=$MODELS
 no_proxy=localhost,agentic-litellm
 imf_models=$ALL_MODELS
+imf_yolo=0
 imf_deterministic=0
-imf_call_log=0" grep -E '^(models|imf_models|no_proxy|imf_deterministic|imf_call_log)=' "$cfg"
+imf_call_log=0" grep -E '^(models|imf_models|no_proxy|imf_yolo|imf_deterministic|imf_call_log)=' "$cfg"
 expect "off: no engine has the override" "" overrides
 cp "$TK/docker/docker-compose.vllm.yml" "$scratch/off.yml"
 
@@ -87,6 +105,19 @@ expect "on: the chat, Whisper and vision engines decode at temperature 0" \
 vllm-whisper-large-v3 {"temperature": 0}
 vllm-qwen3-vl-30b-a3b-instruct {"temperature": 0}' overrides
 expect "on: saved once, not appended again" 1 grep -c '^imf_deterministic=' "$cfg"
+
+IMF_YOLO=1 yolo_choice
+save_cfg
+expect "IMF_YOLO=1 is kept for a later plain run" 1 yolo
+REPICK=yes expect "--models without a terminal keeps the saved answer" 1 yolo
+sed -i 's/^imf_yolo=1$/imf_yolo=maybe/' "$cfg"
+expect "a bad saved answer is refused, naming config.cfg" \
+  "exit 1: [Intel Media AI Framework] ✘ imf_yolo=maybe in $cfg: use 1 or 0, or delete the line to answer the question again" yolo
+sed -i '/^imf_yolo=/d' "$cfg"
+expect "an earlier install's config.cfg, without imf_yolo=; no terminal: not installed" 0 yolo
+IMF_YOLO=0 yolo_choice
+save_cfg
+expect "IMF_YOLO=0 clears the kept answer" 0 yolo
 
 DETERMINISTIC=$(IMF_DETERMINISTIC=0 saved_flag IMF_DETERMINISTIC)
 save_cfg

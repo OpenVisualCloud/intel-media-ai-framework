@@ -119,4 +119,7 @@ Run the following command to uninstall the Media AI Framework:
 ## License
 
 [Apache License 2.0](LICENSE). The third-party software, models and media the framework uses, and their licenses, are
-listed in [THIRD-PARTY-PROGRAMS](THIRD-PARTY-PROGRAMS). To report a security issue, see [SECURITY.md](SECURITY.md).
+listed in [THIRD-PARTY-PROGRAMS](THIRD-PARTY-PROGRAMS). The Ultralytics YOLO26 models for object detection, and the
+Ultralytics package that prepares them, are optional, AGPL-3.0, and downloaded from Ultralytics only when you accept
+their license terms; see [Object Detection Models (AGPL-3.0)](docs/installation.md#object-detection-models-agpl-30).
+To report a security issue, see [SECURITY.md](SECURITY.md).

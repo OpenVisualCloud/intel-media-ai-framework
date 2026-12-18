@@ -242,3 +242,34 @@ def test_a_refused_merge_names_the_field_without_pydantic_s_text():
     assert "caption.model_profile" in str(raised.value)
     assert "validation error for" not in str(raised.value)
     assert "Not A Profile" not in str(raised.value)
+
+
+NO_DETECTOR = frozenset({"probe_video", "sample_frames", "caption_image", "extract_audio", "transcribe_audio"})
+
+
+@pytest.mark.parametrize("name", list(plans.PRESETS))
+def test_a_plan_runs_as_given_when_detect_objects_is_offered_or_the_tools_are_unknown(name):
+    preset = plans.PRESETS[name]
+    assert plans.without_unavailable_steps(preset, NO_DETECTOR | {"detect_objects"}) == (preset, [])
+    assert plans.without_unavailable_steps(preset, None) == (preset, [])
+
+
+@pytest.mark.parametrize(
+    ("name", "becomes"),
+    [
+        ("frames-full", plans.PRESETS["frames-captioned"]),
+        ("full", Plan(frames=FramesPlan(), caption=CaptionPlan(), transcript=TranscriptPlan())),
+        ("frames-captioned", plans.PRESETS["frames-captioned"]),
+    ],
+)
+def test_without_detect_objects_frames_are_captioned_whole(name, becomes):
+    plan, warnings = plans.without_unavailable_steps(plans.PRESETS[name], NO_DETECTOR)
+    assert plan.digest() == becomes.digest()
+    assert len(warnings) == (0 if name == "frames-captioned" else 1)
+    assert all("object detection is unavailable" in warning for warning in warnings)
+
+
+def test_without_detect_objects_a_plan_whose_frames_had_detection_only_is_refused():
+    plan = Plan(frames=FramesPlan(), detect=plans.DetectPlan(), transcript=TranscriptPlan())
+    with pytest.raises(ValueError, match="cannot run without it: frames alone carry no text"):
+        plans.without_unavailable_steps(plan, NO_DETECTOR)

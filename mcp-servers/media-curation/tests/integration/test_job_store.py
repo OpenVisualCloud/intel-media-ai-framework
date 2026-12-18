@@ -99,6 +99,16 @@ async def test_units_accumulate_counts_and_cap_recorded_errors(store):
     assert view["error_kinds"] == row["error_kinds"]
 
 
+async def test_a_warning_reported_again_is_kept_once(store):
+    job, _ = await store.create(**_job())
+    await store.claim("w1", 60)
+    await store.note(job["job_id"], "w1", UnitReport(warnings=["object detection is unavailable"]))
+    # A resumed job reports its job-level warnings again.
+    await store.note(job["job_id"], "w1", UnitReport(warnings=["object detection is unavailable", "other"]))
+    row = await store.get(job["job_id"])
+    assert row["warnings"] == ["object detection is unavailable", "other"]
+
+
 @pytest.mark.security
 async def test_error_kinds_merge_across_units_and_survive_the_error_cap(store):
     job, _ = await store.create(**_job())

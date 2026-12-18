@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 from curation.pipeline import UnitReport
+from curation.upstream import REFUSED, error_envelope
 from media_mcp.contracts.artifact import ArtifactRef
 from media_mcp.contracts.audio import ExtractAudioRequest, ExtractAudioResult
 from media_mcp.contracts.caption import CaptionImageRequest, CaptionImageResult
@@ -92,8 +93,18 @@ def _digest(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
 
+MEDIA_TOOLS = frozenset(
+    {"probe_video", "sample_frames", "detect_objects", "caption_image", "extract_audio", "transcribe_audio"}
+)
+
+
 @dataclass
 class FakeMedia:
+    # The tools media-processing registers: detect_objects only when a detection model is installed.
+    # A call to another tool is refused, as an MCP server refuses an unknown tool.
+    offered: frozenset[str] = MEDIA_TOOLS
+    # tool_names cannot reach the server, so whether a tool is offered is unknown.
+    listing_fails: bool = False
     duration_ns: int | None = 60 * SECOND
     has_audio: bool = True
     has_video: bool = True
@@ -112,9 +123,14 @@ class FakeMedia:
     timeouts: list[tuple[str, float]] = field(default_factory=list)
     _artifacts: dict[str, dict] = field(default_factory=dict)
 
+    async def tool_names(self, timeout_s: float) -> frozenset[str] | None:
+        return None if self.listing_fails else self.offered
+
     async def call(self, tool: str, arguments: dict, timeout_s: float) -> dict:
         self.calls.append((tool, arguments))
         self.timeouts.append((tool, timeout_s))
+        if tool not in self.offered:
+            return error_envelope(REFUSED, f"Unknown tool: '{tool}'", retryable=False)
         queue = self.scripted.get(tool)
         if queue:
             entry = queue.pop(0)

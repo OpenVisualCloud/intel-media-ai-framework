@@ -530,10 +530,34 @@ saved_flag() {
   [[ ${v:-0} == [01] ]] || die "$1=$v: use 1 (on) or 0 (off)"
   echo "${v:-0}"
 }
+YOLO_LICENSE_URL=https://ultralytics.com/license
+# The profiles of media-processing's ultralytics bundle (AGPL-3.0); test-installer-options.sh checks them against its
+# recipes. Each one installs into the model cache directory of its own name (its document in src/media_mcp/profiles/).
+YOLO_PROFILES=(coco-detection-v1 person-pose-v1)
+# Whether to install the Ultralytics YOLO models. They are AGPL-3.0, so the user decides: IMF_YOLO=1 or 0 when set,
+# else the question when there is no saved answer or --models asks again, else imf_yolo= in config.cfg. Without a
+# terminal there is no question: the saved answer, else no. Sets YOLO to 1 or 0.
+yolo_choice() {
+  local saved=""
+  YOLO=${IMF_YOLO:-}
+  [[ ${YOLO:-0} == [01] ]] || die "IMF_YOLO=$YOLO: use 1 (install the Ultralytics YOLO models) or 0 (do not)"
+  [[ -n $YOLO ]] || ! cfg_written || saved=$(cfgval imf_yolo)
+  [[ ${saved:-0} == [01] ]] ||
+    die "imf_yolo=$saved in $TK/docker/config.cfg: use 1 or 0, or delete the line to answer the question again"
+  if [[ -z $YOLO && ( -z $saved || ${REPICK:-no} == yes ) && -t 0 && -t 1 ]]; then
+    echo
+    echo "Object detection and tracking use the Ultralytics YOLO models, licensed under AGPL-3.0: $YOLO_LICENSE_URL"
+    echo "For internal evaluation only (see mcp-servers/media-processing/THIRD-PARTY-PROGRAMS)."
+    echo "Without them, everything else works, but no objects are detected or tracked."
+    YOLO=0
+    if ask "Install the Ultralytics YOLO models and accept the AGPL-3.0 license? (y/N)"; then YOLO=1; fi
+  fi
+  YOLO=${YOLO:-${saved:-0}}
+}
 # The answers config.cfg keeps up to date (step 4); deploy.sh reads models= and no_proxy=.
 save_cfg() {
   local kv
-  for kv in models="$MODELS" imf_models="$ALL_MODELS" no_proxy="$no_proxy" \
+  for kv in models="$MODELS" imf_models="$ALL_MODELS" no_proxy="$no_proxy" imf_yolo="$YOLO" \
             imf_deterministic="$DETERMINISTIC" imf_call_log="$CALL_LOG" imf_cpus="${CPUS-}"; do
     kv_set "$TK/docker/config.cfg" "${kv%%=*}" "${kv#*=}"
   done
@@ -693,6 +717,8 @@ Environment (see docs/installation.md):
   IMF_HF_CACHE=DIR    where the models download on the host (default ~/.cache/imf-models)
   IMF_DETERMINISTIC=1 decode at temperature 0 (saved; 0 clears)
   IMF_CALL_LOG=1      media-curation logs one JSON line per upstream call (saved; 0 clears)
+  IMF_YOLO=1          install the Ultralytics YOLO models (AGPL-3.0) for object detection and tracking,
+                      without the question (saved; 0: do not install them)
   WAIT_SECS=5400      how long to wait for the engines to come up
   MAX_RESTARTS=3      restarts of an engine (e.g. out of memory) before the install stops
 EOF
@@ -922,6 +948,12 @@ elif [[ -t 0 && -t 1 ]]; then
   done
 else
   ok "no terminal: default models (set IMF_MODELS=a,b,... to choose)"
+fi
+yolo_choice
+if [[ $YOLO == 1 ]]; then
+  ok "Ultralytics YOLO models: will be installed (AGPL-3.0, $YOLO_LICENSE_URL; IMF_YOLO=0 or --models stops installing them)"
+else
+  ok "Ultralytics YOLO models: will not be installed (IMF_YOLO=1 or --models to change)"
 fi
 # picks: every picked model, in category order. prim[i]: the one the MCP servers use for category i.
 picks=() prim=()
@@ -1174,14 +1206,20 @@ fi
 # --- 7. MCP servers -------------------------------------------------------------
 step "7/13 MCP servers"
 # Same as `make prepare-models`, minus media-processing's 1 h export cap (too short behind slow proxies), without editing it,
-# and skipping the profiles a previous run installed. The default bundle leaves out the Ultralytics YOLO models (AGPL-3.0).
+# and skipping the profiles a previous run installed. The default bundle leaves out the Ultralytics YOLO models
+# (AGPL-3.0); the ultralytics bundle adds them when the user accepted their license in step 2.
+bundles=default; [[ $YOLO == 0 ]] || bundles=default,ultralytics
 (cd "$MCP/media-processing" && uv sync --locked --all-groups --inexact -q &&
   .venv/bin/python -c 'import runpy, sys; sys.path.insert(0, "."); import acquisition.containers as c; c.EXPORT_TIMEOUT_SECONDS = None; runpy.run_path("scripts/prepare_models.py", run_name="__main__")' \
-    --skip-installed --output-root "$PWD/.models" --build-root "$PWD/.model-build")
-[[ -d $MCP/media-processing/.models/coco-detection-v1 ]] ||
-  say "detect_objects and track_objects need the Ultralytics YOLO models (AGPL-3.0), which are not installed by default." \
-  "To add them: make -C mcp-servers/media-processing prepare-models MODELS=ultralytics," \
-  "then: docker compose -f mcp-servers/docker-compose.yaml restart media-processing"
+    --skip-installed --models "$bundles" --output-root "$PWD/.models" --build-root "$PWD/.model-build")
+# A run that declined them can still find them, from an earlier run or a manual `make prepare-models`: it removes
+# nothing, and says how to.
+YOLO_FOUND=()
+for p in "${YOLO_PROFILES[@]}"; do [[ ! -d $MCP/media-processing/.models/$p ]] || YOLO_FOUND+=("$p"); done
+if ((${#YOLO_FOUND[@]})) && [[ $YOLO == 0 ]]; then
+  warn "The Ultralytics YOLO models (AGPL-3.0) are still installed from an earlier run, and media-processing uses them: IMF_YOLO=0 removes nothing. To remove them: (cd $MCP/media-processing/.models && rm -rf ${YOLO_FOUND[*]}) && docker compose -f $MCP/docker-compose.yaml restart media-processing"
+fi
+((${#YOLO_FOUND[@]} == ${#YOLO_PROFILES[@]})) || say "No object detection or tracking: the Ultralytics YOLO models are not installed. To add them: IMF_YOLO=1 $0"
 # Each server's own LiteLLM key, limited to the models it calls: search embeds and reranks, media-processing
 # captions and transcribes. media-curation calls no model.
 wait_http http://127.0.0.1:4000/health/liveliness
@@ -1222,6 +1260,22 @@ done
 [[ -z $old_emb || $old_emb == "${prim[1]}" ]] || warn "Embedding model changed from $old_emb: an existing index needs the MCP reindex tool (mcp-servers/video-curation-search/docs/api-reference.md)."
 # up.sh does not rebuild, so updated mcp-servers/ code would run from a stale image; a no-op when nothing changed.
 (cd "$MCP" && docker compose up -d --build --wait) && ok "MCP servers up to date"
+# media-processing finds its models only when it starts, and compose recreates it only when its image or settings
+# change. So when an installed YOLO model is not among those it loaded (this run added it, or an earlier run or a
+# manual `make prepare-models` did and stopped before a restart), it is restarted once, and checked again.
+yolo_not_loaded() {
+  local loaded p
+  # The line it prints when it starts; the last start is the last line.
+  loaded=$(cd "$MCP" && docker compose logs --no-log-prefix media-processing 2>/dev/null | grep 'model profiles installed:' | tail -1) || true
+  for p in "${YOLO_FOUND[@]}"; do [[ $loaded == *" $p@"* ]] || echo "$p"; done
+}
+if [[ -n $(yolo_not_loaded) ]]; then
+  (cd "$MCP" && docker compose up -d --wait --no-deps --force-recreate media-processing) &&
+    ok "media-processing restarted, to load the Ultralytics YOLO models"
+  for p in $(yolo_not_loaded); do
+    warn "media-processing has not loaded $p, which is installed: check docker compose -f $MCP/docker-compose.yaml logs media-processing"
+  done
+fi
 SEARCH_PORT=$(envval VIDEO_SEARCH_PORT) MEDIA_PORT=$(envval MEDIA_PROCESSING_PORT) CURATION_PORT=$(envval MEDIA_CURATION_PORT)
 
 # --- 8. Wait and validate models ---------------------------------------------------
@@ -1593,6 +1647,8 @@ $( [[ $LANGFLOW == yes ]] && echo "  Langflow        http://127.0.0.1:7860      
 $( [[ $PGADMIN == yes ]] && echo "  pgAdmin         http://127.0.0.1:5050      (username: $(cenv imf-pgadmin PGADMIN_DEFAULT_EMAIL), password: PGADMIN_PASSWORD in $ROOT/ui/pgadmin/.env; server agentic-postgres pre-registered)" )
 $(for i in 0 1 2 3 4; do for m in ${sel[i]}; do printf '  %-15s %s\n' "${CATS[i]}" "$m"; done; done)
   (served through LiteLLM; the model servers publish no port)
+$( if ((${#YOLO_FOUND[@]} == ${#YOLO_PROFILES[@]})); then echo "  Detection       Ultralytics YOLO models, AGPL-3.0 ($YOLO_LICENSE_URL)"
+   else echo "  Detection       not installed (add: IMF_YOLO=1 $0)"; fi )
 
   Keys (not printed)
     LiteLLM master key: LITELLM_MASTER_KEY in $TK/docker/.env and $CP/.env

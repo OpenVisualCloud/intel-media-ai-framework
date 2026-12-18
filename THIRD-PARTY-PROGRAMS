@@ -18,7 +18,8 @@ publishers when they run, and each component is used under its publisher's licen
 media-processing model profiles and test fixtures
 The model profiles and committed test media of the media-processing MCP server, and the terms each one is
 used under, are recorded in mcp-servers/media-processing/THIRD-PARTY-PROGRAMS. Two of those profiles, the
-Ultralytics YOLO26 models, are AGPL-3.0 and restricted to internal evaluation; that file explains why.
+Ultralytics YOLO26 models, are optional, AGPL-3.0 and restricted to internal evaluation; that file explains why.
+They are not installed by default (see the optional models in section 2).
 
 Open Model Zoo sample images
 Committed test fixtures: mcp-servers/media-processing/tests/media/h264-omz-crossroad-1f.mp4 and
@@ -172,6 +173,18 @@ Model: florence-community/Florence-2-base, the transformers-format checkpoint of
 Offered as: microsoft/Florence-2-base, the name the installer's model menu shows
 License: MIT
 Source: https://huggingface.co/florence-community/Florence-2-base
+
+Optional models. The installer downloads these only when the user accepts their license terms, at its question
+or with IMF_YOLO=1; the default install leaves them out. Use is restricted to internal evaluation; see
+mcp-servers/media-processing/THIRD-PARTY-PROGRAMS.
+
+Optional model: Ultralytics YOLO26s and YOLO26s-pose (media-processing profiles coco-detection-v1 and person-pose-v1)
+License: AGPL-3.0
+Source: https://github.com/ultralytics/assets/releases/tag/v8.4.0, downloaded from Ultralytics
+
+Optional package: ultralytics 8.4.57, which DL Streamer's model script installs to export the YOLO26 models
+License: AGPL-3.0
+Source: https://pypi.org/project/ultralytics/
 
 
 3. Used by the test harness

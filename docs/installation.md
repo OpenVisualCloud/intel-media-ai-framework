@@ -29,11 +29,12 @@ git checkout <tag>    # the release to install, from the repository's Releases p
 
 | Setting | Purpose |
 | :--- | :--- |
-| `--models` | Opens the model menu again to change models after the initial setup. |
+| `--models` | Opens the model menu again to change models after the initial setup, and asks again whether to install the Ultralytics YOLO models. |
 | `IMF_MODELS=<model>,<model>` | Selects models directly and skips the menu for those categories. |
 | `IMF_CPUS=<cpulist>` | Pins model engines to specific CPUs. Use `auto` for vLLM defaults, or `IMF_CPUS=` to clear. You may refer to [Hardware Optimization](hardware_optimization.md) for guidance on CPU selection. |
 | `IMF_DETERMINISTIC=1` | Sets chat, vision, and Whisper temperature to `0` for repeatable results. Required for [benchmarks](../tests/docs/benchmarks.md). Use `0` to turn off. |
 | `IMF_CALL_LOG=1` | Logs one JSON line per upstream call (`CURATION_CALL_LOG=1` in `mcp-servers/.env`). Required for [benchmarks](../tests/docs/benchmarks.md). Use `0` to turn off. |
+| `IMF_YOLO=1` | Installs the Ultralytics YOLO models for object detection and tracking without asking. By setting it you accept their AGPL-3.0 license, see [Object Detection Models (AGPL-3.0)](#object-detection-models-agpl-30). Use `0` to not install them. The answer is saved for later runs. |
 | `WAIT_SECS=<seconds>` | Max wait time for models to start. Default: 90 minutes (12 hours when a 30B model is selected). |
 
 ### Usage Examples
@@ -49,7 +50,10 @@ IMF_MODELS=Qwen/Qwen3-30B-A3B,Qwen/Qwen3-VL-30B-A3B-Instruct ./installation.sh
 IMF_CPUS=0-63,128-191 ./installation.sh
 
 # Prepare for benchmarks in tests/scenarios/bench/
-IMF_DETERMINISTIC=1 IMF_CALL_LOG=1 ./installation.sh
+IMF_DETERMINISTIC=1 IMF_CALL_LOG=1 IMF_YOLO=1 ./installation.sh
+
+# Add the object detection models (AGPL-3.0) to an existing setup
+IMF_YOLO=1 ./installation.sh
 
 # Wait up to 3 hours for model downloads
 WAIT_SECS=10800 ./installation.sh
@@ -99,12 +103,17 @@ WAIT_SECS=10800 ./installation.sh
 
    ![Interactive Model Selection Menu](images/installation-7.png)
 
-6. **Model downloading:** Model download status and resource check. Before downloading, the installer stops if a
+6. **Choose the object detection models:** The installer asks whether to install the Ultralytics YOLO models
+   (AGPL-3.0). Read [Object Detection Models (AGPL-3.0)](#object-detection-models-agpl-30) before you answer. The
+   default is **No**. Without these models, object detection and tracking are unavailable. Without a terminal, the
+   installer does not ask: it uses `IMF_YOLO`, else the answer an earlier run saved, else **No**.
+
+7. **Model downloading:** Model download status and resource check. Before downloading, the installer stops if a
    port it publishes on `127.0.0.1` is taken and names what holds it.
 
    ![Model Download status and Resource Check](images/installation-8.png)
 
-7. **Wait for setup:** Wait for images and models to download and start. The first run **can take over an hour depending
+8. **Wait for setup:** Wait for images and models to download and start. The first run **can take over an hour depending
     on your network speed**.
 
     Run this in a **new separate terminal session** to check the status of the container builds (all containers should
@@ -156,6 +165,38 @@ WAIT_SECS=10800 ./installation.sh
    > Tradeoff: with NUMA turned off, the kernel treats all memory as one pool, so processes often read memory from
    > the other socket. This adds memory latency and lowers inference throughput. Use this only to get the stack
    > running, and remove `numa=off` when node 0 has enough free memory.
+
+## Object Detection Models (AGPL-3.0)
+
+Object detection and tracking use two Ultralytics YOLO models, `yolo26s` (profile `coco-detection-v1`) and
+`yolo26s-pose` (profile `person-pose-v1`). Ultralytics licenses them under the
+[GNU Affero General Public License v3.0 (AGPL-3.0)](https://ultralytics.com/license), not under this project's
+Apache-2.0 license. The AGPL-3.0 sets conditions on distributing the models and on offering them to others over a
+network. Check that these terms work for you before you install them. Their rights review is pending, so use them
+for internal evaluation only. The details are in
+[mcp-servers/media-processing/THIRD-PARTY-PROGRAMS](../mcp-servers/media-processing/THIRD-PARTY-PROGRAMS).
+
+For that reason the installer does not install them unless you agree. If you answer **Yes** (or set `IMF_YOLO=1`),
+it downloads and converts them together with the other media-processing models, and saves your answer for later runs.
+
+Without them, the rest of the stack works, but these features are unavailable:
+
+- The `detect_objects` and `track_objects` tools of the media-processing MCP server.
+- Object detection in curation. The `frames-full` and `full` plans still run, but caption whole frames, without
+  the objects in them and their captions, so a search for an object finds only what the frame captions mention.
+  `start_curation` and the job's warnings say so.
+- The benchmarks in `tests/scenarios/bench/`, which run the `full` plan with object detection.
+
+Curation, search, the Demo UI and the Control Plane work without them.
+
+The installer asks the question once, on the first install and on the first run after an upgrade from a version that
+did not ask, and keeps the answer in `enterprise-agent-toolkit/docker/config.cfg` (`imf_yolo=`). Without a terminal it
+does not ask: it uses `IMF_YOLO` when set, else the kept answer, else **No**.
+
+To add them later, run `IMF_YOLO=1 ./installation.sh`, or `./installation.sh --models` and answer **Yes**. The
+installer restarts media-processing so that it loads them, and warns if it did not. Answering **No** later does not
+remove models that an earlier run installed: the installer warns that they are still in use, and prints the command
+that removes them.
 
 ## Open the UIs
 
@@ -251,7 +292,8 @@ The uninstaller matches Docker items by name, so it works from any copy of the r
 
 - **Container images:** Run `docker image prune -a` to delete unused images.
 - **Settings and secrets**, unless `--purge` deleted them (see above). A later run reuses them without prompts.
-- **Other files:** the `enterprise-agent-toolkit/` checkout, `mcp-servers/media-processing/.models`, and the Docker
+- **Other files:** the `enterprise-agent-toolkit/` checkout, `mcp-servers/media-processing/.models` (with the
+  Ultralytics YOLO models, if installed), and the Docker
   daemon proxy drop-in (`/etc/systemd/system/docker.service.d/imf-proxy.{conf,env}`).
 
 ## Expected results and notes

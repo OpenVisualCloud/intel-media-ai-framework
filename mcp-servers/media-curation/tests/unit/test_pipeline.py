@@ -17,6 +17,7 @@ from curation.pipeline import (
 from curation.upstream import REFUSED, error_envelope
 from search.contracts import IndexChunkResult
 from tests.fakes import (
+    MEDIA_TOOLS,
     SECOND,
     SOURCE_ID,
     SOURCE_SHA256,
@@ -53,6 +54,39 @@ async def test_full_plan_indexes_every_frame_and_segment():
     assert kinds == ["frame", "segment"]
     frame_moment = next(m for k, m in search.moments.items() if k.startswith("frame:"))
     assert "person" in frame_moment["fused_caption"]
+
+
+NO_DETECTOR = MEDIA_TOOLS - {"detect_objects"}
+
+
+@pytest.mark.parametrize(("plan", "indexed"), [("full", 60 + 2 * 2), ("frames-full", 60)])
+async def test_without_detect_objects_the_frames_are_captioned_whole_and_the_job_says_so(plan, indexed):
+    media, search, job = await _run(plan, media=FakeMedia(offered=NO_DETECTOR))
+    assert media.calls_to("detect_objects") == []
+    assert job.total("indexed") == indexed and job.total("failed") == 0
+    assert job.errors() == []
+    assert len(job.warnings()) == 1 and "object detection is unavailable" in job.warnings()[0]
+    captioned = [image for call in media.calls_to("caption_image") for image in call["images"]]
+    assert len(captioned) == 60, "one image per frame: no region crops"
+    assert sum(chunk_id.startswith("frame:") for chunk_id in search.moments) == 60
+
+
+async def test_when_the_tools_cannot_be_listed_the_plan_runs_as_given_and_search_refuses_every_frame():
+    # Why the plan is fitted first: a failed detect_objects call makes search refuse each frame bundle.
+    media, search, job = await _run("full", media=FakeMedia(offered=NO_DETECTOR, listing_fails=True))
+    assert media.calls_to("detect_objects")
+    assert job.warnings() == []
+    assert job.total("indexed") == 2 * 2 and job.total("failed") == 60
+    assert not any(chunk_id.startswith("frame:") for chunk_id in search.moments)
+
+
+async def test_without_detect_objects_a_plan_with_nothing_else_to_run_fails_before_any_work():
+    media = FakeMedia(offered=NO_DETECTOR)
+    plan = plans.Plan(frames=plans.FramesPlan(), detect=plans.DetectPlan())
+    with pytest.raises(FatalJobError) as raised:
+        await _pipeline(media, FakeSearch(), MemoryJob(), plan).run()
+    assert raised.value.code == "DETECTION_UNAVAILABLE"
+    assert not media.calls
 
 
 @pytest.mark.security

@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
+
 import pytest
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
@@ -68,6 +70,28 @@ async def test_invalid_arguments_become_a_permanent_error():
     payload = await McpToolCaller(_server()).call("ok", {"value": "three"}, 10)
     assert payload["error"]["code"] == upstream.REFUSED
     assert not upstream.is_retryable(payload)
+
+
+async def test_tool_names_lists_what_the_server_offers():
+    names = await McpToolCaller(_server()).tool_names(10)
+    assert names is not None and {"ok", "refuses", "envelope_error"} <= names
+
+
+async def test_tool_names_of_an_unreachable_server_is_unknown_not_an_error():
+    assert await McpToolCaller("http://127.0.0.1:9/mcp").tool_names(5) is None
+
+
+async def test_tool_names_gives_up_at_its_timeout():
+    async def never_answers(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read()
+        writer.close()
+
+    listener = await asyncio.start_server(never_answers, "127.0.0.1", 0)
+    port = listener.sockets[0].getsockname()[1]
+    async with listener:
+        started = asyncio.get_running_loop().time()
+        assert await McpToolCaller(f"http://127.0.0.1:{port}/mcp").tool_names(0.5) is None
+        assert asyncio.get_running_loop().time() - started < 5
 
 
 async def test_an_unreachable_server_becomes_a_retryable_error():

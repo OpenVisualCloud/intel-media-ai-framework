@@ -121,6 +121,8 @@ the job ends when it has no steps left.
 A job is a fixed list of steps. The list is known once the source is probed.
 
 ```text
+ 0. list media-processing's tools (if the plan detects): without detect_objects, drop the
+    detect step and the region captions, with a warning (fatal when nothing is left to run)
  1. probe_video            identity, duration, seekable, streams
  2. extract_audio once, split into pieces (if the plan has a transcript)
  3. side by side, each side one unit at a time:
@@ -311,6 +313,7 @@ shape, so the pipeline branches on one thing: `status` and `error.retryable`.
 | A retryable upstream failure | Retried under a new key, up to 3 attempts |
 | A permanent upstream failure on one stage | Recorded as an error; the job continues |
 | A caption or detection call fails | The affected moments reach search as `upstream_failed` |
+| media-processing offers no `detect_objects` (no detection model installed) | The job runs without the detect step and the region captions, and records a warning; `start_curation` returns the same warning. A plan that cannot run without detection is refused, or fails with `fatal_error` code `DETECTION_UNAVAILABLE` |
 | An `index_chunk` call fails | Its bundles count as failed; later batches still run |
 | `index_chunk` refuses the plan's `embedding_model` as not the tenant's | The job fails at once with `fatal_error` code `EMBEDDING_MODEL_MISMATCH`, since every later call would be refused the same way |
 | One bundle over 128 KiB | That bundle fails alone |

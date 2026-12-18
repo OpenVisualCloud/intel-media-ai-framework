@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from .jobs import JobStore, LeaseLost, StoredJob, final_status
 from .pipeline import CurationPipeline, FatalJobError, JobCancelled, SourceRequest
 from .plan import Plan
-from .upstream import ToolCaller
+from .upstream import MediaCaller, ToolCaller
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class Worker:
     def __init__(  # pylint: disable=too-many-arguments
         self,
         store: JobStore,
-        media: ToolCaller,
+        media: MediaCaller,
         search: ToolCaller,
         *,
         concurrency: int,

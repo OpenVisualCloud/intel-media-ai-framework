@@ -321,3 +321,31 @@ def resolve(plan: str | dict | Plan) -> Plan:
             raise ValueError(f"unknown preset; choose one of {', '.join(PRESETS)}")
         return PRESETS[plan].model_copy(deep=True)
     return Plan.model_validate(plan)
+
+
+DETECTION_UNAVAILABLE = (
+    "object detection is unavailable: media-processing offers no detect_objects, because no object detection "
+    "model is installed (its Ultralytics YOLO models are installed only on request, as they are AGPL-3.0)"
+)
+
+
+def without_unavailable_steps(plan: Plan, offered: frozenset[str] | None) -> tuple[Plan, list[str]]:
+    """The plan a job can run with the tools media-processing offers (None: unknown, so the plan as given),
+    and a warning for each step it leaves out.
+
+    media-processing offers detect_objects only when an object detection model is installed. Without it every
+    detect call fails, and search refuses each frame bundle that carries the failure, so the frames are
+    captioned whole instead: the detect step and the region captions go. Raises ValueError when what is left
+    cannot run, such as frames with detection only."""
+    if offered is None or plan.detect is None or "detect_objects" in offered:
+        return plan, []
+    fields = plan.model_dump(mode="json")
+    fields["detect"] = None
+    if fields["caption"] is not None:
+        fields["caption"]["regions"] = False
+    try:
+        fitted = Plan.model_validate(fields)
+    except ValidationError as exc:
+        reason = exc.errors()[0]["msg"].removeprefix("Value error, ")
+        raise ValueError(f"{DETECTION_UNAVAILABLE}, and this plan cannot run without it: {reason}") from exc
+    return fitted, [f"{DETECTION_UNAVAILABLE}; this job captions whole frames without it"]

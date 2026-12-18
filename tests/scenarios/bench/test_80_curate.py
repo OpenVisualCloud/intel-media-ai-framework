@@ -18,8 +18,8 @@ from maif_tests.wait import poll_curation_job
 JOB_TIMEOUT_S = 1800.0
 # Plan full detects objects, with a model the default install leaves out (AGPL-3.0).
 NO_DETECTOR = (
-    "media-processing serves no detect_objects, which plan full needs; fix: make -C mcp-servers/media-processing "
-    "prepare-models MODELS=ultralytics, then docker compose -f mcp-servers/docker-compose.yaml restart media-processing"
+    "media-processing serves no detect_objects, which plan full needs; fix: IMF_YOLO=1 ./installation.sh "
+    "(installs the Ultralytics YOLO models and restarts media-processing)"
 )
 
 

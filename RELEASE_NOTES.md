@@ -64,7 +64,8 @@ walks through the user interfaces.
   [Not production-ready yet](ui/control-plane/README.md#not-production-ready-yet).
 - The stack runs on a single host.
 - Object detection and tracking need the Ultralytics YOLO models, which are AGPL-3.0 and not installed by default. The
-  installer says how to add them.
+  installer asks whether to install them (`IMF_YOLO=1` answers yes); without them these features are unavailable. See
+  [Object Detection Models (AGPL-3.0)](docs/installation.md#object-detection-models-agpl-30).
 - Known installation problems and their fixes are in
   [Troubleshooting and Known Limitations](docs/troubleshooting.md).
 

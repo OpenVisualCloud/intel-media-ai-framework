@@ -28,6 +28,10 @@ class ToolCaller(Protocol):
     async def call(self, tool: str, arguments: dict[str, Any], timeout_s: float) -> dict: ...
 
 
+class MediaCaller(ToolCaller, Protocol):
+    async def tool_names(self, timeout_s: float) -> frozenset[str] | None: ...
+
+
 def error_envelope(code: str, message: str, retryable: bool) -> dict:
     return {
         "status": "error",
@@ -80,6 +84,17 @@ class McpToolCaller:
         if result.is_error:
             return error_envelope(REFUSED, text or f"{tool} refused the call", retryable=False)
         return error_envelope(REFUSED, f"{tool} returned no structured result", retryable=False)
+
+    async def tool_names(self, timeout_s: float) -> frozenset[str] | None:
+        """The names of the tools the server offers now, or None when it cannot be asked in time."""
+        try:
+            async with asyncio.timeout(timeout_s), self._client(timeout_s) as client:
+                tools = await client.list_tools()
+        # Unknown rather than fatal: the job's own calls report an unreachable server.
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            logger.warning("listing the tools at %s failed: %s: %s", self._target, type(exc).__name__, exc)
+            return None
+        return frozenset(tool.name for tool in tools)
 
 
 async def _attempt(  # pylint: disable=too-many-arguments,too-many-positional-arguments

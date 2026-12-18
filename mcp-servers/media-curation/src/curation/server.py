@@ -68,9 +68,10 @@ pool = AsyncConnectionPool(
     kwargs={"autocommit": True},
 )
 store = JobStore(pool, config.MAX_RECORDED_ERRORS)
+media = McpToolCaller(config.MEDIA_MCP_URL)
 worker = Worker(
     store,
-    McpToolCaller(config.MEDIA_MCP_URL),
+    media,
     McpToolCaller(config.SEARCH_MCP_URL),
     concurrency=config.MAX_CONCURRENT_JOBS,
     poll_interval_s=config.POLL_INTERVAL_S,
@@ -132,6 +133,9 @@ async def start_curation(  # pylint: disable=too-many-arguments,too-many-positio
     vision_model and speech_model choose media-processing's captioning and speech models by name,
     and embedding_model is a check that the tenant embeds with the model you expect; each applies on
     top of a preset as well as a plan object.
+
+    A step media-processing cannot run now is skipped and listed in warnings: without an object
+    detection model, frames-full and full caption whole frames, with no object detection.
     """
     try:
         resolved = plans.with_models(
@@ -140,6 +144,11 @@ async def start_curation(  # pylint: disable=too-many-arguments,too-many-positio
             speech_model=speech_model,
             embedding_model=embedding_model,
         )
+        # Checked again when the job starts; here so the caller learns it now, and a plan with
+        # nothing it can run is refused before a job exists.
+        warnings: list[str] = []
+        if resolved.detect is not None:
+            _, warnings = plans.without_unavailable_steps(resolved, await media.tool_names(config.TOOL_LIST_TIMEOUT_S))
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     row, deduplicated = await store.create(
@@ -156,6 +165,7 @@ async def start_curation(  # pylint: disable=too-many-arguments,too-many-positio
         status=row["status"],
         deduplicated=deduplicated,
         plan_hash=row["plan_hash"],
+        warnings=warnings,
     )
 
 

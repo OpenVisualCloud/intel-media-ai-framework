@@ -19,9 +19,9 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from . import bundles, calllog, limits
-from .plan import Plan
-from .upstream import REFUSED, ToolCaller, call_media, call_once, describe, failed, media_timeout
+from . import bundles, calllog, config, limits
+from .plan import Plan, without_unavailable_steps
+from .upstream import REFUSED, MediaCaller, ToolCaller, call_media, call_once, describe, failed, media_timeout
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +180,7 @@ class CurationPipeline:
     # One job's collaborators.
     def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
-        media: ToolCaller,
+        media: MediaCaller,
         search: ToolCaller,
         job: JobContext,
         source: SourceRequest,
@@ -213,10 +213,29 @@ class CurationPipeline:
         media-processing refuses a call that finds its gate full. extract_audio, sample_frames and
         detect_objects share one gate, while caption_image and transcribe_audio each have their
         own. So the audio is extracted first, and then no two calls of the job meet at a gate."""
+        await self._fit_plan_to_media()
         probe = await self._probe()
         start_ns, end_ns = self._resolve_range(probe)
         pieces = await self._extract(probe, start_ns, end_ns) if self._plan.transcript is not None else []
         await run_together(self._frames(start_ns, end_ns), self._speech(pieces))
+
+    async def _fit_plan_to_media(self) -> None:
+        """Drop the steps media-processing cannot run, with a warning, before any work.
+
+        Without an object detection model media-processing offers no detect_objects, and every detect
+        call would fail, and search would then refuse every frame bundle carrying the failure: the
+        frames are captioned whole instead. A job resumed after a restart asks again."""
+        if self._plan.detect is None:
+            return
+        offered = await self._media.tool_names(config.TOOL_LIST_TIMEOUT_S)
+        try:
+            plan, warnings = without_unavailable_steps(self._plan, offered)
+        except ValueError as exc:
+            raise FatalJobError("DETECTION_UNAVAILABLE", str(exc)) from exc
+        if warnings:
+            logger.warning("job %s: %s", self._job.job_id, "; ".join(warnings))
+            self._plan = plan
+            await self._job.note(UnitReport(warnings=warnings))
 
     async def _frames(self, start_ns: int, end_ns: int) -> None:
         if self._plan.frames is None:

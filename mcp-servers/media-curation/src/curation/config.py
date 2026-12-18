@@ -109,6 +109,9 @@ UPSTREAM_RETRY_BACKOFF_S = _positive_float("CURATION_UPSTREAM_RETRY_BACKOFF_S", 
 # reports a structured error, always fires first.
 UPSTREAM_CALL_MARGIN_S = _positive_float("CURATION_UPSTREAM_CALL_MARGIN_S", "30")
 INDEX_CALL_TIMEOUT_S = _positive_float("CURATION_INDEX_CALL_TIMEOUT_S", "300")
+# How long asking media-processing which tools it offers may take: start_curation waits for it, and a job asks
+# again when it starts. Past it the answer is unknown, and the plan runs as given.
+TOOL_LIST_TIMEOUT_S = 10.0
 
 # Writes one JSON line per upstream call to stderr (see calllog.py). Off unless set to 1.
 CALL_LOG = _get("CURATION_CALL_LOG", "0") == "1"

@@ -14,6 +14,7 @@ from fastmcp import Client
 from starlette.requests import Request
 
 from curation import server
+from tests.fakes import MEDIA_TOOLS, FakeMedia
 
 pytestmark = pytest.mark.security
 
@@ -268,3 +269,25 @@ async def test_a_model_choice_that_cannot_run_is_refused_before_any_job_exists(s
     assert reason in _text(result)
     assert "validation error for" not in _text(result)
     assert store.calls == []
+
+
+async def test_start_curation_says_at_once_that_object_detection_is_unavailable(store, monkeypatch):
+    monkeypatch.setattr(server, "media", FakeMedia(offered=MEDIA_TOOLS - {"detect_objects"}))
+    result = await _call("start_curation", {**START, "plan": "full"})
+    assert result.structured_content is not None
+    warnings = result.structured_content["warnings"]
+    assert len(warnings) == 1 and "object detection is unavailable" in warnings[0]
+    assert store.calls[0][1]["plan"]["detect"] is not None, "the job keeps the plan asked for and fits it when it runs"
+
+
+async def test_start_curation_refuses_a_plan_with_nothing_to_run_without_detect_objects(store, monkeypatch):
+    monkeypatch.setattr(server, "media", FakeMedia(offered=MEDIA_TOOLS - {"detect_objects"}))
+    result = await _call("start_curation", {**START, "plan": {"frames": {}, "detect": {}}})
+    assert result.is_error and "cannot run without it" in _text(result)
+    assert store.calls == []
+
+
+async def test_start_curation_warns_of_nothing_when_every_tool_is_offered(store):
+    result = await _call("start_curation", {**START, "plan": "full"})
+    assert result.structured_content is not None
+    assert not result.structured_content["warnings"]

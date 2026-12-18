@@ -184,7 +184,7 @@ class JobStore:
             "errors = errors || " + _capped("errors") + ", "
             "error_count = error_count + %s, "
             "error_kinds = " + _MERGED_KINDS + ", "
-            "warnings = warnings || " + _capped("warnings")
+            "warnings = warnings || " + _capped("warnings", new_only=True)
         )
 
     def _report_params(self, report: UnitReport) -> tuple:
@@ -239,12 +239,14 @@ _MERGED_KINDS: LiteralString = (
 )
 
 
-def _capped(column: LiteralString) -> LiteralString:
-    """Append the elements of a JSON array parameter while the column holds fewer than the cap."""
+def _capped(column: LiteralString, *, new_only: bool = False) -> LiteralString:
+    """Append the elements of a JSON array parameter while the column holds fewer than the cap; with new_only,
+    only those it does not hold yet (a job resumed after a restart reports its job-level warnings again)."""
+    unheld: LiteralString = f" AND NOT {column} @> jsonb_build_array(item)" if new_only else ""
     return (
         "(SELECT COALESCE(jsonb_agg(item ORDER BY position), '[]'::jsonb) "
         "FROM jsonb_array_elements(%s::jsonb) WITH ORDINALITY AS added(item, position) "
-        f"WHERE position <= %s - jsonb_array_length({column}))"
+        f"WHERE position <= %s - jsonb_array_length({column}){unheld})"
     )
 
 

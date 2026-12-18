@@ -61,9 +61,12 @@ Ask for only what you need. Less work finishes sooner.
 | `Curate the video frames with object detection` | Frames with captions and objects |
 | `Curate the transcript only` | Speech |
 
-- Object detection needs the optional YOLO models, which are not installed by default. Without them, the frames are
-  still captioned and indexed, and the job reports the failed detection steps. To install them, see
-  [Curating the Video](demo-app.md#curating-the-video).
+- Object detection needs the optional YOLO models, which are not installed by default. Without them, a request with
+  object detection, including "Start the full video curation process", still curates the video: the frames are
+  captioned whole, without the objects in them, and the agent says that object detection is unavailable. An install
+  that already had the Langflow flow keeps its older prompt, which does not pass this on; the job still records it
+  in its warnings (`get_curation_job`). To install them, see
+  [Object Detection Models (AGPL-3.0)](installation.md#object-detection-models-agpl-30).
 - **One curation per video.** If the video already has anything indexed, the agent says so and does not curate again.
   To use another option, click **Reset All**, keep the video, then ask again.
 
