@@ -2,9 +2,10 @@
 
 [← Back to Getting Started](getting-started.md#32-user-guides)
 
-The Demo UI is a showcase, not a product. It works on **one video at a time**: you upload it, curate it once, then
-search and summarize it through chat. This page lists what it can do, the one way to use it, and the limits to stay
-within. For a guided tour, see the [Demo UI walkthrough video](video-guide.md#7-navigating-the-demo-ui).
+The Demo UI is used to test the functionality of the video curation and search pipelines. It works on **one video at a
+time**: you upload a video and curate it once. Once the video has been curated, search and summarize can be performed on
+the curated video via LLM chat. This page lists what it can do, the one way to use it, and the limits to stay within.
+For a guided tour, see the [Demo UI walkthrough video](video-guide.md#7-navigating-the-demo-ui).
 
 ## Before You Start
 
@@ -35,6 +36,9 @@ Follow these steps in order. Each one depends on the one before.
   off.
 
 ## Your Video
+
+In the initial preview release the following limitations apply for the video format supported. These limitations are for
+initial preview release only.
 
 | Rule | Limit |
 | --- | --- |
@@ -85,14 +89,19 @@ you get one depends on the captioning model:
 - `frame-caption-v2` cuts the object out first, so both models caption the object itself. It is not supported in
   this demo and is planned for a future release. Details: [media-curation README](../mcp-servers/media-curation/README.md#plans).
 
-## One Video, One Job, Shared by Everyone
+## Single Session Support Only
 
-- **One video at a time.** Uploading a new one replaces the current video. The UI asks first.
+In the initial preview release single session usage is supported only. In future releases multi session support will be
+added. For now the following limitations apply
+
+- **One video at a time.** Uploading a new video replaces the current video.
 - **One job at a time.** A second curation request waits until the first one finishes.
 - **Shared by everyone.** All browsers and sessions see the same video, search index and frames. It is a single-user
   demo.
 
-## Starting Over
+## Starting new Job or Session
+
+To start a new job or session follow these methods
 
 | Action | Clears | Keeps |
 | --- | --- | --- |

@@ -40,8 +40,9 @@ configuration files, environment variables, port lists, and third-party license 
 appendices.
 
 > [!CAUTION]
-> This release is for evaluation and testing only, and is not for production use. It is a pre-production,
-> proof-of-concept release: do not deploy it in a production capacity.
+> **This release is meant for evaluation and functional testing only.** It is a pre-production,
+> proof-of-concept release. The `main` branch is under active development
+> with additional functionality and performance optimizations to be delivered in future releases.
 
 ### 1.2 Intended Audience
 
@@ -147,12 +148,12 @@ After installing the Media AI Framework, review the
 ### 3.2 User Guides
 
 - [Navigating the Control Plane](control-plane.md): built-in applications, readiness checks and the MCP tools catalog
+- [Video Curation, Search and Summarization Demo](demo-app.md): curate, search and summarize a video in the demo UI
+- [Demo UI: Usage Boundaries](demo-app-boundaries.md): how to use the demo UI and the limits to stay within
 - [Database Monitoring with pgAdmin](pgadmin.md): browse the indexed media tables
 - [Model and MCP Server Management with LiteLLM](litellm.md): manage registered model and MCP server endpoints,
   optionally adding a custom model or MCP server
 - [Langflow Pipeline Designer Walkthrough](langflow.md): add a test video, open and run the reference graph
-- [Video Curation, Search and Summarization Demo](demo-app.md): curate, search and summarize a video in the demo UI
-- [Demo UI: Usage Boundaries](demo-app-boundaries.md): how to use the demo UI and the limits to stay within
 - [Video Walkthroughs](video-guide.md) (additional guide): a collection of short demo videos for installing, using and
   uninstalling the framework
 

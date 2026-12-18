@@ -2,10 +2,11 @@
 
 **Media pipelines meet agentic AI, running on your own Intel® Xeon® servers.**
 
-> [!CAUTION]
-> **This release is for evaluation and testing only, and is not for production use.** It is a pre-production,
-> proof-of-concept release: do not deploy it in a production capacity. The `main` branch is under active development
-> and is not production quality. Releases are tagged on the `maint-X.Y` branches; see
+> [!Caution]
+> **This release is meant for evaluation and functional testing only.** It is a pre-production,
+> proof-of-concept release. The `main` branch is under active development
+> with additional functionality and performance optimizations to be delivered in future releases.
+> Releases are tagged on the `maint-X.Y` branches; see
 > [Branching and releases](docs/branching-and-releases.md).
 
 The Media AI Framework, powered by Intel® Agent Toolkit, connects media pipelines to agentic AI. It turns video and
