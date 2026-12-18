@@ -6,7 +6,7 @@
 > **This release is meant for evaluation and functional testing only.** It is a pre-production,
 > proof-of-concept release. The `main` branch is under active development
 > with additional functionality and performance optimizations to be delivered in future releases.
-> Releases are tagged on the `maint-X.Y` branches; see
+> Releases are tagged on the `maint-YY.MM` branches; see
 > [Branching and releases](docs/branching-and-releases.md).
 
 The Media AI Framework, powered by Intel® Agent Toolkit, connects media pipelines to agentic AI. It turns video and
