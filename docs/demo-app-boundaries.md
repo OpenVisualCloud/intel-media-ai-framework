@@ -67,6 +67,21 @@ Ask for only what you need. Less work finishes sooner.
 - **One curation per video.** If the video already has anything indexed, the agent says so and does not curate again.
   To use another option, click **Reset All**, keep the video, then ask again.
 
+### Object Captions
+
+With object detection, curation also asks for a caption of each frame's most confident objects (up to 8). Whether
+you get one depends on the captioning model:
+
+| Captioning model | What each object gets |
+| --- | --- |
+| `Qwen/Qwen3-VL-30B-A3B-Instruct` | A caption aimed at the object. Best effort: it may also describe the scene around the object. |
+| `microsoft/Florence-2-base` | No caption of its own. You get one caption per frame, and the object is still found by its label, e.g. `person`. |
+
+- **Why:** by default, media-curation server uses the `frame-caption-v1` prompt, which sends the whole frame plus
+  the object's box, not the object alone. `Qwen/Qwen3-VL-30B-A3B-Instruct` follows the box; Florence-2-base ignores it.
+- `frame-caption-v2` cuts the object out first, so both models caption the object itself. It is not supported in
+  this demo and is planned for a future release. Details: [media-curation README](../mcp-servers/media-curation/README.md#plans).
+
 ## One Video, One Job, Shared by Everyone
 
 - **One video at a time.** Uploading a new one replaces the current video. The UI asks first.

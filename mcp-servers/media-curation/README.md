@@ -54,6 +54,10 @@ it, their frames are still captioned and indexed, and the job reports the failed
   `..`, and no backslash or control character, the rule media-processing applies.
 - `detect` and `caption` need `frames`; `caption.regions` needs `detect`; frames alone are refused
   because they carry no text to index.
+- `caption.prompt_profile` is `frame-caption-v1` by default, and v1 captioned results are sufficient for the
+  search function. With `frame-caption-v1`, an object's caption is requested from the whole frame plus its box, so a
+  model that ignores the box can describe the whole frame. `frame-caption-v2` cuts the object out first. What this
+  means in the Demo UI: [Object Captions](../../docs/demo-app-boundaries.md#object-captions).
 - `caption.images_per_call` counts a frame and its regions together, and a frame never splits across
   calls. The default is media-processing's maximum of 64. A caption call that overruns its 300 s
   deadline loses every caption in it, so on a captioner with few workers lower it until a call fits
