@@ -48,7 +48,7 @@ Read the [security guide](docs/security.md) first, then:
 ```bash
 git clone https://github.com/OpenVisualCloud/intel-media-ai-framework.git
 cd intel-media-ai-framework
-git checkout <tag>    # this release's tag
+git checkout v26.12
 ./installation.sh
 ```
 
@@ -58,11 +58,16 @@ walks through the user interfaces.
 
 ### Known limitations
 
-- The MCP servers and the model servers have no login. Run the stack on a dedicated, trusted host, and firewall the
-  model ports.
+- The MCP servers and the model servers have no login. Run the stack on a dedicated, trusted host. Every published port
+  binds to `127.0.0.1`; firewall any port you open beyond it. See
+  [Firewall configuration](docs/security.md#firewall-configuration).
 - The Control Plane has one shared login, no roles and no rate limit, and its optional edge serves plain HTTP. See
   [Not production-ready yet](ui/control-plane/README.md#not-production-ready-yet).
 - The stack runs on a single host.
+- The Demo UI supports a single session: one video and one curation job at a time, shared by everyone who uses it.
+  Demo videos must be `.mp4`, up to 15 minutes, 1920×1080, 60 fps and 2 GiB.
+- The agent can make up results. Check its tool calls in **Langflow Execution** before you rely on an answer. See
+  [Demo UI usage boundaries](docs/demo-app-boundaries.md).
 - Object detection and tracking need the Ultralytics YOLO models, which are AGPL-3.0 and not installed by default. The
   installer asks whether to install them (`IMF_YOLO=1` answers yes); without them these features are unavailable. See
   [Object Detection Models (AGPL-3.0)](docs/installation.md#object-detection-models-agpl-30).

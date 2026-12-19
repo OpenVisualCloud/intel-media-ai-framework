@@ -70,8 +70,8 @@ git checkout <tag>    # the release to install, from the repository's Releases p
 ```
 
 > [!WARNING]
-> The MCP servers and model servers have no login. Run the stack on a trusted host, firewall the model ports, and
-> read the [security guide](docs/security.md) before you connect an agent.
+> The MCP servers and model servers have no login. Run the stack on a trusted host, keep the published ports on
+> `127.0.0.1` (the default), and read the [security guide](docs/security.md) before you connect an agent.
 
 The first installation downloads container images and models, which can take an hour or more depending on network
 connectivity. When it finishes, five services will be available: **Control Plane**, **Demo App UI**, **Langflow**,
