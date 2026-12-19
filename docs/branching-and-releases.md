@@ -26,12 +26,18 @@ GitHub enforces these rules on `main`, for administrators too:
 
 - Every change comes through a pull request, approved by at least one reviewer other than its author.
 - A new push to a pull request dismisses earlier approvals, and the most recent push must be approved.
+- Every review thread is resolved.
+- Pull requests are merged by squash or rebase; there are no merge commits.
 - The `CI` check ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) must pass, on a branch that is up to date
   with `main`.
 - Force pushes and deleting the branch are blocked.
 
-Each `maint-YY.MM` branch has the same rules, with the `CI` check up to date with that branch. Its tags and GitHub
-Releases are made on it, and the OpenSSF Scorecard Branch-Protection check scores it as it scores `main`.
+Each `maint-YY.MM` branch has the same rules, with the `CI` check up to date with that branch, except that review
+threads need not be resolved and administrators may push to it directly, for example to fast-forward it to `main`.
+Its tags and GitHub Releases are made on it, and the OpenSSF Scorecard Branch-Protection check scores it as it scores
+`main`.
+
+Release tags (`v*`) cannot be moved or deleted, except by an administrator.
 
 ## Versions and tags
 
@@ -47,8 +53,6 @@ its `pyproject.toml`. Those versions are separate from the framework version.
 The tag does not say whether a release is ready for production. Its name does: a pre-production release is called
 `YY.MM-prerelease`, for example `26.12-prerelease`, in its release notes, its tag message and its GitHub Release. A
 production release is called `YY.MM` (or `YY.MM.N`).
-
-Earlier pre-production tags (`v1.0.0-rcN`) were made before this scheme. They stay as they are.
 
 Rules for every tag:
 
