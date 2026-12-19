@@ -87,9 +87,8 @@ exported `requirements*.txt` files: regenerate them on the update's branch as de
 
 The same checks run in CI (`.github/workflows/ci.yml`) on the files a pull request changes, and then
 `./check.sh --test` runs both projects' test suites in full: media-processing's unit, contract and
-protocol layers and all of video-curation-search, its pgvector integration tests included. They use the
-self-hosted `innersource.prod.amr.dind` runner, because the organization's IP allow list keeps
-GitHub-hosted runners from reaching this repository.
+protocol layers and all of video-curation-search, its pgvector integration tests included. They run on
+GitHub's `ubuntu-24.04` runners.
 
 ## Image vulnerability scans
 
