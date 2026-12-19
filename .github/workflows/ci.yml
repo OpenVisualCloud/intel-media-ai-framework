@@ -19,7 +19,7 @@ concurrency:
 jobs:
   ci:
     name: CI
-    runs-on: innersource.prod.amr.dind
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,8 +78,9 @@ jobs:
           fi
 
       # media-processing's suites run through its Makefile (make check-fast), and some of its tests run the
-      # Makefile's targets themselves; the runner image has no make. -E keeps the proxy variables, which apt
-      # honours; skipping the translation indexes shortens the update.
+      # Makefile's targets themselves. GitHub's ubuntu-24.04 image has make; this installs it on an image
+      # without it. -E keeps any proxy variables, which apt honours; skipping the translation indexes
+      # shortens the update.
       - name: Install make
         if: ${{ !cancelled() }}
         env:

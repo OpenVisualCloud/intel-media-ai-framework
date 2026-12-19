@@ -364,9 +364,9 @@ check-sign-off:
 	bash ../../.github/scripts/test-check-sign-off.sh
 	bash ../../.github/scripts/check-sign-off.sh "$(SIGN_OFF_BASE)" HEAD
 
-# What a pull request must pass before it is opened: GitHub-hosted runners cannot reach this
-# repository (the organization's IP allow list), so these run on a contributor's machine. The
-# integration and fault layers are separate (`make test-integration`, `make test-fault`).
+# What a pull request must pass before it is opened. CI runs only `check-fast` (through
+# `./check.sh --test`), so run these on your machine. The integration and fault layers are separate
+# (`make test-integration`, `make test-fault`).
 check-all: lint-python check-fast test-python-package image check-sign-off
 
 # The HTTP transport, in the pinned image. Run `make image` first; this target deliberately does not
