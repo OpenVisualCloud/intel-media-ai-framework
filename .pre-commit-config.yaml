@@ -11,7 +11,7 @@ default_language_version:
 repos:
   # Python formatting (black-compatible), import order (isort) and flake8's pycodestyle/pyflakes/mccabe rules.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         name: ruff check (flake8 + isort rules)
@@ -56,7 +56,7 @@ repos:
         args: [--rcfile=.github/linters/.shellcheckrc]
 
   - repo: https://github.com/AleksaC/hadolint-py
-    rev: v2.15.1
+    rev: v2.16.1
     hooks:
       - id: hadolint
         args: [--config, .github/linters/.hadolint.yaml]
