@@ -4,8 +4,8 @@
 
 ## Before You Begin
 
-Review the security guide [Choose and Prepare the Host](docs/security.md#1-choose-and-prepare-the-host)
-and [Run the Installer Safely](docs/security.md#2-run-the-installer-safely) before proceeding with the installation.
+Review the security guide [Choose and Prepare the Host](security.md#1-choose-and-prepare-the-host)
+and [Run the Installer Safely](security.md#2-run-the-installer-safely) before proceeding with the installation.
 
 ## Install
 
